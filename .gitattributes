@@ -1,0 +1,6 @@
+* text=auto eol=lf
+
+# Encoding and newline fixtures are binary test inputs.
+tests/fixtures/** -text !eol
+tests/fixtures/m1/crlf.txt -diff
+tests/fixtures/m1/empty.txt -diff

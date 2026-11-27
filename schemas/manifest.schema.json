@@ -1,0 +1,200 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Evidence Atlas manifest",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "untrusted": {
+      "const": true
+    },
+    "topic": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "tool_version": {
+      "type": "string"
+    },
+    "limits": {
+      "additionalProperties": false,
+      "properties": {
+        "depth": {
+          "default": 0,
+          "maximum": 2,
+          "minimum": 0,
+          "title": "Depth",
+          "type": "integer"
+        },
+        "max_urls": {
+          "default": 1,
+          "maximum": 40,
+          "minimum": 1,
+          "title": "Max Urls",
+          "type": "integer"
+        },
+        "max_bytes": {
+          "default": 5242880,
+          "maximum": 5242880,
+          "minimum": 1,
+          "title": "Max Bytes",
+          "type": "integer"
+        },
+        "caps_applied": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Caps Applied",
+          "type": "array"
+        }
+      },
+      "title": "Limits",
+      "type": "object"
+    },
+    "counts": {
+      "type": "object",
+      "propertyNames": {
+        "enum": [
+          "ok",
+          "blocked_robots",
+          "blocked_policy",
+          "teaser",
+          "unsupported_type",
+          "empty",
+          "render_required",
+          "deferred",
+          "size_capped",
+          "network_error"
+        ]
+      },
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "sources": {
+      "type": "array",
+      "maxItems": 40,
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^S[1-9][0-9]{0,8}$"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "final_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "domain": {
+            "type": "string"
+          },
+          "fetched_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "outcome": {
+            "enum": [
+              "ok",
+              "blocked_robots",
+              "blocked_policy",
+              "teaser",
+              "unsupported_type",
+              "empty",
+              "render_required",
+              "deferred",
+              "size_capped",
+              "network_error"
+            ]
+          },
+          "tokens_est": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "text_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "path": {
+            "type": "string",
+            "pattern": "^sources/S[1-9][0-9]{0,8}\\.md$"
+          },
+          "depth": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2
+          },
+          "reached_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^S[1-9][0-9]{0,8}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "injection_suspected": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "url",
+          "final_url",
+          "domain",
+          "fetched_at",
+          "outcome",
+          "tokens_est",
+          "text_sha256",
+          "path",
+          "depth",
+          "reached_from",
+          "injection_suspected"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "next_steps": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "schema_version",
+    "untrusted",
+    "topic",
+    "created_at",
+    "tool_version",
+    "limits",
+    "counts",
+    "warnings",
+    "sources",
+    "next_steps"
+  ],
+  "additionalProperties": false
+}

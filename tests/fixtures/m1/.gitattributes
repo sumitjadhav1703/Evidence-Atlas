@@ -1,0 +1,4 @@
+meta-windows-1252.html -text
+bom-priority.html -text
+crlf.txt -text
+invalid-utf8.txt -text

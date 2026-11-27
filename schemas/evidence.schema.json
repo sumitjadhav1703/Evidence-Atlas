@@ -1,0 +1,515 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Block": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^B[1-9][0-9]{0,8}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "heading",
+            "paragraph",
+            "list_item",
+            "table_cell",
+            "code",
+            "quote"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "level": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Level"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "normalized_text_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Normalized Text Sha256",
+          "type": "string"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "pattern": "^B[1-9][0-9]{0,8}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Parent"
+        },
+        "spans": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TableSpan"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "table_id": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Table Id"
+        },
+        "inline_marks": {
+          "items": {
+            "$ref": "#/$defs/InlineMark"
+          },
+          "title": "Inline Marks",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "text",
+        "normalized_text_sha256"
+      ],
+      "title": "Block",
+      "type": "object"
+    },
+    "CapturedLink": {
+      "additionalProperties": false,
+      "properties": {
+        "target": {
+          "title": "Target",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "in_main_content": {
+          "title": "In Main Content",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "target",
+        "text",
+        "in_main_content"
+      ],
+      "title": "CapturedLink",
+      "type": "object"
+    },
+    "Diagnostic": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "count": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Count"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "title": "Diagnostic",
+      "type": "object"
+    },
+    "InlineMark": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "enum": [
+            "strong",
+            "emphasis",
+            "code",
+            "link",
+            "subscript",
+            "superscript",
+            "strike"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "start": {
+          "minimum": 0,
+          "title": "Start",
+          "type": "integer"
+        },
+        "end": {
+          "minimum": 1,
+          "title": "End",
+          "type": "integer"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target"
+        }
+      },
+      "required": [
+        "type",
+        "start",
+        "end"
+      ],
+      "title": "InlineMark",
+      "type": "object"
+    },
+    "Limits": {
+      "additionalProperties": false,
+      "properties": {
+        "depth": {
+          "default": 0,
+          "maximum": 2,
+          "minimum": 0,
+          "title": "Depth",
+          "type": "integer"
+        },
+        "max_urls": {
+          "default": 1,
+          "maximum": 40,
+          "minimum": 1,
+          "title": "Max Urls",
+          "type": "integer"
+        },
+        "max_bytes": {
+          "default": 5242880,
+          "maximum": 5242880,
+          "minimum": 1,
+          "title": "Max Bytes",
+          "type": "integer"
+        },
+        "caps_applied": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Caps Applied",
+          "type": "array"
+        }
+      },
+      "title": "Limits",
+      "type": "object"
+    },
+    "Source": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^S[1-9][0-9]{0,8}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "requested_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Requested Url"
+        },
+        "final_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Final Url"
+        },
+        "fetched_at": {
+          "title": "Fetched At",
+          "type": "string"
+        },
+        "http_status": {
+          "anyOf": [
+            {
+              "maximum": 599,
+              "minimum": 100,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Http Status"
+        },
+        "content_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Content Type"
+        },
+        "charset": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Charset"
+        },
+        "parser_version": {
+          "title": "Parser Version",
+          "type": "string"
+        },
+        "sha256_raw": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sha256 Raw"
+        },
+        "outcome": {
+          "enum": [
+            "ok",
+            "blocked_robots",
+            "blocked_policy",
+            "teaser",
+            "unsupported_type",
+            "empty",
+            "render_required",
+            "deferred",
+            "size_capped",
+            "network_error"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
+        "bytes_kept": {
+          "default": 0,
+          "maximum": 5242880,
+          "minimum": 0,
+          "title": "Bytes Kept",
+          "type": "integer"
+        },
+        "diagnostics": {
+          "items": {
+            "$ref": "#/$defs/Diagnostic"
+          },
+          "title": "Diagnostics",
+          "type": "array"
+        },
+        "excluded_blocks": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Excluded Blocks",
+          "type": "integer"
+        },
+        "injection_suspected": {
+          "default": false,
+          "title": "Injection Suspected",
+          "type": "boolean"
+        },
+        "links": {
+          "items": {
+            "$ref": "#/$defs/CapturedLink"
+          },
+          "title": "Links",
+          "type": "array"
+        },
+        "depth": {
+          "default": 0,
+          "maximum": 2,
+          "minimum": 0,
+          "title": "Depth",
+          "type": "integer"
+        },
+        "reached_from": {
+          "anyOf": [
+            {
+              "pattern": "^S[1-9][0-9]{0,8}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reached From"
+        },
+        "why": {
+          "default": "",
+          "title": "Why",
+          "type": "string"
+        },
+        "relevance_score": {
+          "default": 0,
+          "title": "Relevance Score",
+          "type": "number"
+        },
+        "text_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Text Sha256",
+          "type": "string"
+        },
+        "blocks": {
+          "items": {
+            "$ref": "#/$defs/Block"
+          },
+          "title": "Blocks",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "fetched_at",
+        "parser_version",
+        "outcome",
+        "text_sha256"
+      ],
+      "title": "Source",
+      "type": "object"
+    },
+    "TableSpan": {
+      "additionalProperties": false,
+      "properties": {
+        "row": {
+          "minimum": 1,
+          "title": "Row",
+          "type": "integer"
+        },
+        "col": {
+          "minimum": 1,
+          "title": "Col",
+          "type": "integer"
+        },
+        "rowspan": {
+          "minimum": 1,
+          "title": "Rowspan",
+          "type": "integer"
+        },
+        "colspan": {
+          "minimum": 1,
+          "title": "Colspan",
+          "type": "integer"
+        },
+        "header": {
+          "title": "Header",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "row",
+        "col",
+        "rowspan",
+        "colspan",
+        "header"
+      ],
+      "title": "TableSpan",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "untrusted": {
+      "const": true,
+      "title": "Untrusted",
+      "type": "boolean"
+    },
+    "topic": {
+      "default": "",
+      "title": "Topic",
+      "type": "string"
+    },
+    "created_at": {
+      "title": "Created At",
+      "type": "string"
+    },
+    "limits": {
+      "$ref": "#/$defs/Limits"
+    },
+    "sources": {
+      "items": {
+        "$ref": "#/$defs/Source"
+      },
+      "maxItems": 40,
+      "title": "Sources",
+      "type": "array"
+    }
+  },
+  "required": [
+    "created_at",
+    "sources",
+    "schema_version",
+    "untrusted"
+  ],
+  "title": "Evidence",
+  "type": "object"
+}
