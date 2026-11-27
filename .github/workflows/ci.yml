@@ -1,0 +1,41 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest, macos-15-intel]
+        python: ['3.11', '3.12', '3.13']
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: '0.12.5'
+          enable-cache: false
+      - name: Install locked dependency wheels
+        run: |
+          uv venv
+          uv export --locked --no-emit-project --output-file wheel-requirements.txt --quiet
+          uv pip install --python .venv --only-binary :all: --require-hashes -r wheel-requirements.txt
+      - name: Build and install the package wheel
+        run: |
+          uv build --python .venv --wheel --no-build-isolation
+          uv pip install --python .venv --only-binary :all: --no-index --no-deps --find-links dist evidence-atlas
+          uv pip check --python .venv
+      - name: Check and test the installed package
+        run: |
+          uv run --no-sync ruff check .
+          uv run --no-sync ruff format --check .
+          uv run --no-sync pytest -q

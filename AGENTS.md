@@ -1,0 +1,7 @@
+# Evidence Atlas repository instructions
+
+This independent clean-room repository implements the workspace's CODEX_PLAN.md. Work on feat/evidence-atlas-v0.1 with no Git remotes. The coordinator keeps every commit and tag local. Never push, publish, create remote accounts or repositories, or modify either existing Frontier Atlas checkout or the internship assessment repository and any of its refs. Do not use its code, data, specs, credentials, or submission evidence.
+
+Work M0 through M5 in order. The verifier owns test-first checks, fixtures and benchmarks. The core engineer owns runtime code. The packager owns setup, doctor, dependency metadata, manifests, CI and release workflows. Assign disjoint write paths. Use at most three active subagents. Independent security and final reviewers are read-only. The coordinator commits a milestone only after targeted checks, cumulative checks and review approval. Record commands, actual results, environment, untested cases and verdict in docs/evidence/. Hosted CI is untested until it runs, and locally reviewed milestones may advance. Green cross-platform CI is a release gate. Stop and report any milestone blocked for 30 minutes.
+
+Use synthetic or licensed fixtures. Keep provider calls, telemetry and credentials out of the tool and its test suite. Verify defaults, async bounds, connect-time destination policy, inert export and atomic writes. Never auto-download and execute software. Keep Windows, macOS and Linux paths and line endings portable.

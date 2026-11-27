@@ -1,0 +1,40 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "evidence-atlas"
+version = "0.1.0"
+description = "Capture source evidence and verify citations in agent-written reports."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = ["aiohttp==3.14.5", "click==8.5.1"]
+
+[project.scripts]
+eatlas = "evidence_atlas.cli:main"
+
+[dependency-groups]
+dev = [
+    "hatchling==1.33.0",
+    "pytest==8.4.2",
+    "ruff==0.17.4",
+]
+
+[tool.uv]
+exclude-newer = "14 days"
+# Hatchling requests editables when uv installs a checkout in editable mode.
+build-constraint-dependencies = ["editables==0.6"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/evidence_atlas"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py311"
+
+[tool.ruff.lint]
+extend-select = ["I"]
