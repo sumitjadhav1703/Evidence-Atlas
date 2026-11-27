@@ -231,23 +231,31 @@ def show(
 
 @main.command()
 @click.argument("run", type=_RUN_PATH)
-@click.option("--to", "kind", type=click.Choice(["md", "json"]), required=True)
+@click.option("--to", "kind", type=click.Choice(["md", "json", "docx"]), required=True)
 @_json_option
 def export(run: Path, kind: str, machine: bool) -> None:
-    """Export canonical JSON or rendered Markdown."""
+    """Export canonical JSON, rendered Markdown, or a Word document."""
     from .pack import load
     from .render import evidence_markdown
     from .storage import atomic_write
 
     with _errors():
         run, evidence, canonical = load(run)
-        data = (
-            canonical if kind == "json" else evidence_markdown(evidence).encode("utf-8")
-        )
-        if _as_json(machine):
-            path = run / f"evidence.{kind}"
-            if kind == "md":
-                atomic_write(path, data)
+        path = run / f"evidence.{kind}"
+        as_json = _as_json(machine)
+        if kind == "docx":
+            from .docx_export import evidence_docx
+
+            data = evidence_docx(evidence)
+        elif kind == "md":
+            data = evidence_markdown(evidence).encode("utf-8")
+        else:
+            data = canonical
+        if kind != "json" and (as_json or kind == "docx"):
+            atomic_write(path, data)
+        if as_json:
             _write_json({"path": str(path)})
+        elif kind == "docx":
+            click.echo(path)
         else:
             click.echo(data, nl=False)

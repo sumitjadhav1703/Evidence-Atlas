@@ -12,6 +12,7 @@ Run these commands from the repository with Python 3.11–3.13 and `uv`. Use a f
 uv run --locked eatlas capture tests/fixtures/m1/article.html --format html --out artifacts/demo-run
 uv run --locked eatlas read artifacts/demo-run --source S1 --json
 uv run --locked eatlas export artifacts/demo-run --to md --json
+uv run --locked eatlas export artifacts/demo-run --to docx --json
 ```
 
 Open `artifacts/demo-run/INDEX.md` for the reading order and caveats. Each source document provides anchors such as `[S1#B2]` that identify blocks in `evidence.json`. The pack includes a manifest, a report template, and a combined Markdown export. Captured text is untrusted evidence. The default capture keeps the evidence and hashes without retaining the original bytes.
