@@ -1,8 +1,8 @@
 # Evidence Atlas
 
-Evidence Atlas is an evidence layer for AI agents. The project aims to capture source text with stable citation anchors and verify quotes in agent-written reports against that evidence.
+Evidence Atlas captures source text with stable citation anchors and checks quotes in agent-written reports against that evidence.
 
-The `eatlas` CLI captures local HTML and plain text into a source-linked evidence pack.
+The `eatlas` CLI captures local HTML, plain text, and approved public URLs into source-linked evidence packs.
 
 ## Try an offline evidence pack
 
@@ -17,6 +17,32 @@ uv run --locked eatlas export artifacts/demo-run --to docx --json
 
 Open `artifacts/demo-run/INDEX.md` for the reading order and caveats. Each source document provides anchors such as `[S1#B2]` that identify blocks in `evidence.json`. The pack includes a manifest, a report template, and a combined Markdown export. Captured text is untrusted evidence. The default capture keeps the evidence and hashes without retaining the original bytes.
 
+## Verify a report
+
+Save this line to `artifacts/demo-run/report.md` after running the offline example.
+
+```markdown
+"The median leaf width was 32 mm in week four." [S1#B4]
+```
+
+```text
+uv run --locked eatlas check artifacts/demo-run/report.md --run artifacts/demo-run
+uv run --locked eatlas cite artifacts/demo-run "The median leaf width was 32 mm in week four."
+```
+
+`check` resolves bare anchors and matches adjacent double-quoted phrases against the cited block. It returns exit code 4 when verification fails. Use `--fuzzy 0.92` for separate approximate suggestions. Bare-anchor resolution checks that a block exists. Establishing whether that block supports a paraphrase requires reading the evidence.
+
+## Collect approved URLs
+
+Supply a seed file containing `url` and `why` for each approved page, or repeat `--url` for individual URLs.
+
+```text
+uv run --locked eatlas collect --seeds seeds.json --topic "wetland bird surveys" --depth standard --out artifacts/survey-run
+uv run --locked eatlas collect --resume artifacts/survey-run
+```
+
+The default scope follows relevant links within the registrable domains in the seeds. Use `--scope seeds-only` to collect only seed pages and their guarded redirects. Collection enforces HTTPS by default, checks robots policy, and records link decisions in `links.json`. When a run is interrupted, use its original `--out` path with `--resume`.
+
 ## Run from a checkout
 
 With Python 3.11–3.13 and `uv` installed, run these commands from the repository directory in macOS Terminal, Windows PowerShell, or Linux.
@@ -30,3 +56,7 @@ uv run --locked ruff format --check .
 ```
 
 The hosted workflow is configured for Windows, Linux, and Apple Silicon and Intel macOS. Hosted runs and agent integrations are untested.
+
+## Project guide
+
+This checkout contains the Evidence Atlas project. Open this directory directly when working in Codex or another editor. The [implementation plan](CODEX_PLAN.md), [agent instructions](AGENTS.md), and [milestone evidence](docs/evidence/) travel with the repository.

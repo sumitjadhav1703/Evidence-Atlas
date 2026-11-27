@@ -62,13 +62,27 @@ def _build(
         atomic_write(path, data)
 
 
-def create(run: Path | None, evidence: Evidence, *, raw: bytes | None = None) -> Path:
+def create(
+    run: Path | None,
+    evidence: Evidence,
+    *,
+    raw: bytes | None = None,
+    links: list[dict] | None = None,
+    run_state: dict | None = None,
+    staging_parent: Path | None = None,
+) -> Path:
     run = directory_path(run or Path(f"run-{uuid4().hex[:12]}"), fresh=True)
     run.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     directory_path(run.parent)
-    with TemporaryDirectory(dir=run.parent, prefix=".eatlas-") as staging:
+    with TemporaryDirectory(
+        dir=staging_parent or run.parent, prefix=".eatlas-"
+    ) as staging:
         staged = Path(staging) / "run"
         staged.mkdir(mode=0o700)
+        if links is not None:
+            atomic_write(staged / "links.json", json_bytes(links))
+        if run_state is not None:
+            atomic_write(staged / "run.json", json_bytes(run_state))
         _build(staged, evidence, canonical=True, raw=raw)
         directory_path(run, fresh=True)
         try:

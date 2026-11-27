@@ -219,7 +219,10 @@ REPORT_TEMPLATE = """# Evidence report
 
 ## Summary
 
-Each factual claim needs a source anchor such as `[S3#B12]`. Quote source text verbatim.
+Use a source anchor such as `[S3#B12]` after each factual claim. For verbatim quotes,
+use double quotation marks and place the anchor directly after the closing mark, as
+in `"Verbatim source phrase" [S3#B12]`. Use Markdown backslash escapes for literal
+quotation marks or anchor examples.
 
 ## Findings
 

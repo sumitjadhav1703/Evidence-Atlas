@@ -1,14 +1,19 @@
 """Command-line entry point for Evidence Atlas."""
 
+import asyncio
 import sys
+from collections import Counter
 from contextlib import contextmanager
 from pathlib import Path
+from uuid import uuid4
 
 import click
 
 _MAX_INPUT_BYTES = 5 * 1024 * 1024
+_MAX_FETCH_BYTES = 5_000_000
 _MAX_PAGE_TOKENS = 4000
 _RUN_PATH = click.Path(file_okay=False, path_type=Path)
+_DEPTHS = {"0": 0, "quick": 0, "1": 1, "standard": 1, "2": 2, "deep": 2}
 
 
 class EnvironmentProblem(click.ClickException):
@@ -22,7 +27,7 @@ def _errors(machine: bool = False):
     try:
         yield
     except OutputExists as exc:
-        next_action = "Choose a new path for --out or let capture generate one."
+        next_action = "Choose a new path for --out or use --resume with a saved run."
         if _as_json(machine):
             _write_json(
                 {
@@ -70,39 +75,76 @@ def main() -> None:
 
 
 @main.command()
-@click.argument("input_source")
+@click.argument("input_source", required=False)
 @click.option("--format", "format_name", type=click.Choice(["html", "text"]))
 @click.option(
     "--out", type=click.Path(path_type=Path), help="Path for a new run directory."
 )
+@click.option("--resume", type=_RUN_PATH, help="Resume an interrupted URL capture.")
+@click.option("--allow-http", is_flag=True, help="Allow unencrypted HTTP URLs.")
 @click.option(
     "--high-recall", is_flag=True, help="Retain nonprimary, nonboilerplate blocks."
 )
 @click.option(
     "--keep-raw", is_flag=True, help="Keep a copy of the retained input bytes."
 )
-@click.option(
-    "--max-bytes", type=click.IntRange(1, _MAX_INPUT_BYTES), default=_MAX_INPUT_BYTES
-)
+@click.option("--max-bytes", type=click.IntRange(1, _MAX_INPUT_BYTES))
 @_json_option
 def capture(
-    input_source: str,
+    input_source: str | None,
     format_name: str | None,
     out: Path | None,
+    resume: Path | None,
+    allow_http: bool,
     high_recall: bool,
     keep_raw: bool,
-    max_bytes: int,
+    max_bytes: int | None,
     machine: bool,
 ) -> None:
-    """Capture a local file or standard input (-)."""
+    """Capture a URL, local file, or standard input (-)."""
     from .capture import CAP_DIAGNOSTICS, capture_source, captured_at
     from .models import Evidence, Limits
     from .pack import create
 
-    if input_source.startswith(("http://", "https://")):
-        raise click.UsageError(
-            "This capture command accepts a local file or standard input"
-        )
+    if resume is not None:
+        if any(
+            (
+                input_source,
+                out,
+                format_name,
+                allow_http,
+                high_recall,
+                keep_raw,
+                max_bytes,
+            )
+        ):
+            raise click.UsageError("Use --resume without other capture options")
+        _capture_url(resume, None, machine)
+        return
+    if input_source is None:
+        raise click.UsageError("Provide a URL, local file, stdin (-), or --resume")
+    if input_source.lower().startswith(("http://", "https://")):
+        from .crawl import Seed, Settings
+
+        with _errors(machine):
+            settings = Settings(
+                mode="capture",
+                seeds=[Seed(url=input_source, why="")],
+                topic="",
+                depth=0,
+                max_urls=1,
+                max_bytes=max_bytes or _MAX_FETCH_BYTES,
+                scope="seeds-only",
+                allow_http=allow_http,
+                high_recall=high_recall,
+                format_name=format_name,
+                keep_raw=keep_raw,
+            )
+        _capture_url(out or Path(f"run-{uuid4().hex[:12]}"), settings, machine)
+        return
+    if allow_http:
+        raise click.UsageError("--allow-http applies to URL capture")
+    max_bytes = max_bytes or _MAX_INPUT_BYTES
     with _errors(machine):
         if input_source == "-":
             with click.open_file("-", "rb") as stream:
@@ -146,6 +188,128 @@ def capture(
         )
     else:
         click.echo(f"{run} ({source.outcome})")
+
+
+def _capture_url(run: Path, settings, machine: bool) -> None:
+    from .crawl import collect, exit_status
+
+    with _errors(machine):
+        run, evidence = asyncio.run(collect(run, settings, mode="capture"))
+    source = evidence.sources[0]
+    if _as_json(machine):
+        _write_json(
+            {"run": str(run), "outcome": source.outcome, "source_id": source.id}
+        )
+    else:
+        click.echo(f"{run} ({source.outcome})")
+    if status := exit_status(evidence):
+        raise click.exceptions.Exit(status)
+
+
+@main.command()
+@click.option("--seeds", type=click.Path(dir_okay=False, path_type=Path))
+@click.option(
+    "--url", "urls", multiple=True, help="Approve a seed URL. May be repeated."
+)
+@click.option("--topic", help="Research topic used to rank discovered links.")
+@click.option(
+    "--depth", type=click.Choice(list(_DEPTHS)), help="Defaults to standard (1)."
+)
+@click.option(
+    "--max-urls",
+    type=click.IntRange(1, 40),
+    help="Defaults to the depth preset's limit.",
+)
+@click.option("--max-bytes", type=click.IntRange(1, _MAX_FETCH_BYTES))
+@click.option(
+    "--scope", type=click.Choice(["seeds-only", "same-origin", "same-domain"])
+)
+@click.option("--out", type=_RUN_PATH, help="Path for a new run directory.")
+@click.option(
+    "--resume", type=_RUN_PATH, help="Resume a previously started collection."
+)
+@click.option("--allow-http", is_flag=True, help="Allow unencrypted HTTP URLs.")
+@click.option(
+    "--high-recall", is_flag=True, help="Retain nonprimary, nonboilerplate blocks."
+)
+@_json_option
+def collect(
+    seeds: Path | None,
+    urls: tuple[str, ...],
+    topic: str | None,
+    depth: str | None,
+    max_urls: int | None,
+    max_bytes: int | None,
+    scope: str | None,
+    out: Path | None,
+    resume: Path | None,
+    allow_http: bool,
+    high_recall: bool,
+    machine: bool,
+) -> None:
+    """Collect approved seeds and bounded topic-relevant links."""
+    from pydantic import TypeAdapter
+
+    from .crawl import Seed, Settings, exit_status, preset_urls
+    from .crawl import collect as run_collection
+
+    with _errors(machine):
+        if resume is not None:
+            if any(
+                (
+                    seeds,
+                    urls,
+                    topic,
+                    depth,
+                    max_urls,
+                    max_bytes,
+                    scope,
+                    out,
+                    allow_http,
+                    high_recall,
+                )
+            ):
+                raise ValueError("Use --resume without other collection options")
+            run, evidence = asyncio.run(run_collection(resume, None, mode="collect"))
+        else:
+            if (seeds is None) == (not urls):
+                raise ValueError("Choose either --seeds or one or more --url options")
+            if out is None or not topic or not topic.strip():
+                raise ValueError("Collect requires --topic and --out")
+            if seeds is not None:
+                if not seeds.is_file():
+                    raise ValueError("--seeds must be a regular JSON file")
+                with seeds.open("rb") as stream:
+                    seed_data = stream.read(_MAX_FETCH_BYTES + 1)
+                if len(seed_data) > _MAX_FETCH_BYTES:
+                    raise ValueError("--seeds exceeds the size limit")
+                approved = TypeAdapter(list[Seed]).validate_json(seed_data)
+            else:
+                approved = [Seed(url=url, why="") for url in urls]
+            level = _DEPTHS[depth or "standard"]
+            settings = Settings(
+                mode="collect",
+                seeds=approved,
+                topic=topic.strip(),
+                depth=level,
+                max_urls=max_urls or preset_urls(level),
+                max_bytes=max_bytes or _MAX_FETCH_BYTES,
+                scope=scope or "same-domain",
+                allow_http=allow_http,
+                high_recall=high_recall,
+            )
+            run, evidence = asyncio.run(run_collection(out, settings, mode="collect"))
+    counts = dict(
+        sorted(Counter(source.outcome for source in evidence.sources).items())
+    )
+    if _as_json(machine):
+        _write_json({"run": str(run), "counts": counts})
+    else:
+        click.echo(
+            f"{run} ({', '.join(f'{count} {outcome}' for outcome, count in counts.items())})"
+        )
+    if status := exit_status(evidence):
+        raise click.exceptions.Exit(status)
 
 
 @main.command()
@@ -227,6 +391,66 @@ def show(
 ) -> None:
     """Show a bounded excerpt with its anchor."""
     _page(run, source_id, block_id, max_tokens, cursor, machine, escaped=True)
+
+
+@main.command()
+@click.argument("report", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--run", type=_RUN_PATH, required=True)
+@click.option(
+    "--fuzzy",
+    type=click.FloatRange(0, 1, min_open=True),
+    help="Set the minimum similarity for bounded approximate suggestions.",
+)
+@_json_option
+def check(report: Path, run: Path, fuzzy: float | None, machine: bool) -> None:
+    """Verify report citations and adjacent double-quoted phrases."""
+    from .check import verify_report
+    from .pack import load
+
+    with _errors(machine):
+        if not report.is_file():
+            raise ValueError("Report must be a regular Markdown file.")
+        _, evidence, _ = load(run)
+        result = verify_report(evidence, report.read_text(encoding="utf-8-sig"), fuzzy)
+    if _as_json(machine):
+        _write_json(result)
+    elif not result["checks"]:
+        click.echo("No citations or quotes found.")
+    else:
+        for item in result["checks"]:
+            target = f" [{item['anchor']}]" if item["anchor"] else ""
+            click.echo(f"{item['line']}:{item['column']} {item['status']}{target}")
+            if item["suggested_anchor"]:
+                click.echo(f"  Exact match in [{item['suggested_anchor']}]")
+            if match := item["approximate"]:
+                click.echo(
+                    f"  Approximate match in [{match['anchor']}] ({match['score']:.4f})"
+                )
+    if result["status"] != "verified":
+        raise click.exceptions.Exit(4)
+
+
+@main.command()
+@click.argument("run", type=_RUN_PATH)
+@click.argument("quote")
+@_json_option
+def cite(run: Path, quote: str, machine: bool) -> None:
+    """Find all source blocks containing a verbatim phrase."""
+    from .check import find_anchors
+    from .pack import load
+
+    with _errors(machine):
+        _, evidence, _ = load(run)
+        result = find_anchors(evidence, quote)
+    if _as_json(machine):
+        _write_json(result)
+    elif result["anchors"]:
+        for anchor in result["anchors"]:
+            click.echo(f"[{anchor}]")
+    else:
+        click.echo("No exact match found.")
+    if result["status"] != "verified":
+        raise click.exceptions.Exit(4)
 
 
 @main.command()

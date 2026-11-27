@@ -1,0 +1,985 @@
+import asyncio
+import gzip
+import json
+import os
+import socket
+import ssl
+from collections import Counter
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from email.utils import formatdate
+from itertools import pairwise
+
+import pytest
+from click.testing import CliRunner
+
+ORIGIN = "https://evidence.test"
+PAGE = f"{ORIGIN}/research"
+ROBOTS = f"{ORIGIN}/robots.txt"
+
+
+@dataclass
+class Response:
+    status: int = 200
+    data: bytes = b"<p>Fixture page.</p>"
+    headers: dict[str, str] = field(
+        default_factory=lambda: {"Content-Type": "text/html"}
+    )
+
+    @property
+    def content(self):
+        return self
+
+    async def iter_chunked(self, size):
+        for offset in range(0, len(self.data), size):
+            yield self.data[offset : offset + size]
+
+
+class ScriptedRequests:
+    def __init__(self, routes):
+        self.routes = {url: list(responses) for url, responses in routes.items()}
+        self.calls = []
+
+    @asynccontextmanager
+    async def __call__(self, url):
+        key = str(url)
+        self.calls.append(key)
+        assert self.routes.get(key), f"Unexpected request: {key}"
+        yield self.routes[key].pop(0)
+
+
+def fetch_once(url, request, *, fetch_options=None, **kwargs):
+    from evidence_atlas.fetch import Fetcher
+
+    async def single_fetch():
+        async with Fetcher(request=request, **kwargs) as fetcher:
+            return await asyncio.wait_for(
+                fetcher.fetch(url, **(fetch_options or {})), timeout=3
+            )
+
+    return asyncio.run(single_fetch())
+
+
+def test_fetch_rejects_plain_http_by_default() -> None:
+    request = ScriptedRequests({})
+
+    result = fetch_once("http://evidence.test/research", request)
+
+    assert result.outcome == "blocked_policy"
+    assert request.calls == []
+
+
+def test_fetch_accepts_plain_http_only_when_enabled() -> None:
+    robots = "http://evidence.test/robots.txt"
+    page = "http://evidence.test/research"
+    request = ScriptedRequests({robots: [Response(404)], page: [Response()]})
+
+    result = fetch_once(page, request, allow_http=True)
+
+    assert result.outcome == "ok"
+    assert request.calls == [robots, page]
+
+
+@pytest.mark.parametrize(
+    "limits",
+    [
+        {"max_requests": 7},
+        {"per_origin": 3},
+        {"deadline_seconds": 241},
+        {"max_bytes": 5_000_001},
+    ],
+)
+def test_fetch_limits_cannot_exceed_documented_ceilings(limits) -> None:
+    from evidence_atlas.fetch import FetchLimits
+
+    with pytest.raises(ValueError):
+        FetchLimits(**limits)
+
+
+@pytest.mark.parametrize(
+    "literal",
+    [
+        "127.0.0.1",
+        "10.2.3.4",
+        "169.254.169.254",
+        "100.64.0.1",
+        "224.0.0.1",
+        "[::1]",
+        "[fe80::1]",
+        "[fd00:ec2::254]",
+        "[ff02::1]",
+        "[::ffff:1.1.1.1]",
+    ],
+)
+def test_fetch_blocks_reserved_destination_literals_before_any_request(literal) -> None:
+    request = ScriptedRequests({})
+
+    result = fetch_once(f"https://{literal}/research", request)
+
+    assert result.outcome == "blocked_policy"
+    assert request.calls == []
+
+
+@pytest.mark.parametrize(
+    ("target", "allow_http"),
+    [("https://127.0.0.1/hidden", True), ("http://evidence.test/hidden", False)],
+)
+def test_fetch_blocks_redirect_destinations_before_reaching_them(
+    target, allow_http
+) -> None:
+    request = ScriptedRequests(
+        {ROBOTS: [Response(404)], PAGE: [Response(302, headers={"Location": target})]}
+    )
+
+    result = fetch_once(PAGE, request, allow_http=allow_http)
+
+    assert result.outcome == "blocked_policy"
+    assert request.calls == [ROBOTS, PAGE]
+
+
+def test_fetch_follows_cross_origin_redirect_only_after_target_robots() -> None:
+    other = "https://other.test"
+    destination = f"{other}/new"
+    request = ScriptedRequests(
+        {
+            ROBOTS: [Response(404)],
+            PAGE: [Response(302, headers={"Location": destination})],
+            f"{other}/robots.txt": [Response(403)],
+        }
+    )
+
+    result = fetch_once(PAGE, request)
+
+    assert result.outcome == "blocked_robots"
+    assert request.calls == [ROBOTS, PAGE, f"{other}/robots.txt"]
+
+
+def test_fetch_checks_crawl_scope_before_redirect_target_robots() -> None:
+    destination = "https://other.test/new"
+    request = ScriptedRequests(
+        {
+            ROBOTS: [Response(404)],
+            PAGE: [Response(302, headers={"Location": destination})],
+        }
+    )
+
+    result = fetch_once(
+        PAGE,
+        request,
+        fetch_options={"page_scope": lambda url: url.host == "evidence.test"},
+    )
+
+    assert result.outcome == "blocked_policy"
+    assert request.calls == [ROBOTS, PAGE]
+
+
+def test_fetch_redirect_can_reuse_an_already_completed_destination() -> None:
+    from evidence_atlas.fetch import FetchResult
+
+    destination = "https://other.test/completed"
+    request = ScriptedRequests(
+        {
+            ROBOTS: [Response(404)],
+            PAGE: [Response(302, headers={"Location": destination})],
+        }
+    )
+    completed = FetchResult("ok", destination, destination, 200, "text/plain")
+
+    result = fetch_once(
+        PAGE,
+        request,
+        fetch_options={
+            "redirect_lookup": lambda url: {destination: completed}[str(url)]
+        },
+    )
+
+    assert result.outcome == "ok"
+    assert result.requested_url == PAGE
+    assert result.final_url == destination
+    assert result.redirect_chain == (destination,)
+    assert request.calls == [ROBOTS, PAGE]
+
+
+@pytest.mark.parametrize("explicit_seed", [False, True])
+def test_crawl_checks_unsuitable_redirect_paths_only_for_followed_links(
+    tmp_path, explicit_seed
+) -> None:
+    from evidence_atlas.crawl import Seed, Settings, collect
+
+    relevant = f"{ORIGIN}/wetlands-station"
+    unsuitable = f"{ORIGIN}/account"
+    request = ScriptedRequests(
+        {
+            ROBOTS: [Response(404)],
+            PAGE: [
+                Response(
+                    data=(
+                        b"<html><body><main><p>Wetland birds are monitored weekly.</p>"
+                        b'<p><a href="/wetlands-station">Wetlands bird station</a></p>'
+                        b"</main></body></html>"
+                    )
+                )
+            ],
+            relevant: [Response(302, headers={"Location": unsuitable})],
+            unsuitable: [Response(data=b"<p>Explicitly selected fixture page.</p>")],
+        }
+    )
+    settings = Settings(
+        mode="collect",
+        seeds=[Seed(url=relevant if explicit_seed else PAGE, why="Fixture seed")],
+        topic="wetlands birds",
+        scope="same-domain",
+        depth=1,
+        max_urls=4,
+        max_bytes=5_000_000,
+    )
+
+    _, evidence = asyncio.run(
+        collect(tmp_path / "run", settings, mode="collect", request=request)
+    )
+
+    if explicit_seed:
+        assert request.calls == [ROBOTS, relevant, unsuitable]
+        assert [(source.final_url, source.outcome) for source in evidence.sources] == [
+            (unsuitable, "ok")
+        ]
+    else:
+        assert request.calls == [ROBOTS, PAGE, relevant]
+        assert [source.outcome for source in evidence.sources] == [
+            "ok",
+            "blocked_policy",
+        ]
+
+
+def test_capture_url_allows_a_guarded_cross_domain_redirect(
+    monkeypatch, tmp_path
+) -> None:
+    from evidence_atlas import crawl
+    from evidence_atlas.cli import main
+
+    other = "https://reference.test"
+    destination = f"{other}/wetlands"
+    request = ScriptedRequests(
+        {
+            ROBOTS: [Response(404)],
+            PAGE: [Response(302, headers={"Location": destination})],
+            f"{other}/robots.txt": [Response(404)],
+            destination: [
+                Response(
+                    data=b"Synthetic wetland readings.",
+                    headers={"Content-Type": "text/plain"},
+                )
+            ],
+        }
+    )
+    fetcher = crawl.Fetcher
+
+    def fixture_fetcher(**options):
+        return fetcher(**{**options, "request": request})
+
+    monkeypatch.setattr(crawl, "Fetcher", fixture_fetcher)
+    run = tmp_path / "redirect pack"
+    result = CliRunner().invoke(main, ["capture", PAGE, "--out", str(run), "--json"])
+
+    assert result.exit_code == 0, (result.output, result.exception)
+    assert request.calls == [ROBOTS, PAGE, f"{other}/robots.txt", destination]
+    assert json.loads(result.stdout)["outcome"] == "ok"
+    [source] = json.loads((run / "evidence.json").read_bytes())["sources"]
+    assert source["requested_url"] == PAGE
+    assert source["final_url"] == destination
+
+
+def test_collect_overlaps_six_pages_across_origins_and_keeps_seed_order(
+    tmp_path,
+) -> None:
+    from evidence_atlas.crawl import Seed, Settings, collect
+
+    hosts = ("first.test", "second.test", "third.test")
+    urls = [
+        f"https://{host}/wetlands-{number}" for number in range(3) for host in hosts
+    ]
+    settings = Settings(
+        mode="collect",
+        seeds=[Seed(url=url, why="Synthetic seed") for url in urls],
+        topic="wetlands",
+        scope="same-domain",
+        depth=1,
+        max_urls=len(urls),
+        max_bytes=5_000_000,
+    )
+
+    async def exercise():
+        started = asyncio.Queue()
+        finished = asyncio.Queue()
+        release = {url: asyncio.Event() for url in urls}
+        active = Counter()
+        peak_by_origin = Counter()
+        global_peak = 0
+
+        @asynccontextmanager
+        async def request(url):
+            nonlocal global_peak
+            if url.path == "/robots.txt":
+                yield Response(404)
+                return
+
+            address = str(url)
+            active[url.host] += 1
+            peak_by_origin[url.host] = max(peak_by_origin[url.host], active[url.host])
+            global_peak = max(global_peak, active.total())
+            started.put_nowait(address)
+            try:
+                await release[address].wait()
+                yield Response(data=b"<p>Synthetic wetland reading.</p>")
+            finally:
+                active[url.host] -= 1
+                finished.put_nowait(address)
+
+        run = asyncio.create_task(
+            collect(
+                tmp_path / "parallel run", settings, mode="collect", request=request
+            )
+        )
+        first_wave = []
+        try:
+            async with asyncio.timeout(3):
+                for _ in range(6):
+                    first_wave.append(await started.get())
+            assert len(set(first_wave)) == 6
+            async with asyncio.timeout(3):
+                for url in reversed(first_wave):
+                    release[url].set()
+                    assert await finished.get() == url
+            for gate in release.values():
+                gate.set()
+            _, evidence = await asyncio.wait_for(run, timeout=5)
+        except TimeoutError:
+            if run.done() and not run.cancelled():
+                run.result()
+            pytest.fail(
+                f"Collection timed out with {len(first_wave)} pages in its first wave"
+            )
+        finally:
+            if not run.done():
+                run.cancel()
+            await asyncio.gather(run, return_exceptions=True)
+
+        assert global_peak == 6
+        assert peak_by_origin == dict.fromkeys(hosts, 2)
+        assert [source.requested_url for source in evidence.sources] == urls
+        assert [source.id for source in evidence.sources] == [
+            f"S{index}" for index in range(1, len(urls) + 1)
+        ]
+
+    asyncio.run(exercise())
+
+
+def test_collect_preserves_a_saved_page_from_an_interrupted_wave(
+    monkeypatch, tmp_path
+) -> None:
+    from evidence_atlas import crawl
+
+    second = f"{ORIGIN}/second-reading"
+    run = tmp_path / "interrupted wave"
+    settings = crawl.Settings(
+        mode="collect",
+        seeds=[crawl.Seed(url=url, why="Synthetic seed") for url in (PAGE, second)],
+        topic="wetlands",
+        scope="same-domain",
+        depth=1,
+        max_urls=2,
+        max_bytes=5_000_000,
+    )
+    write = crawl.atomic_write
+    calls = Counter()
+
+    async def exercise():
+        release_first = asyncio.Event()
+        second_saved = asyncio.Event()
+
+        def observe_written_file(path, data):
+            write(path, data)
+            if path.parent.name == "observations" and json.loads(data)["url"] == second:
+                second_saved.set()
+
+        monkeypatch.setattr(crawl, "atomic_write", observe_written_file)
+
+        @asynccontextmanager
+        async def request(url):
+            address = str(url)
+            calls[address] += 1
+            if address == ROBOTS:
+                yield Response(404)
+                return
+            if address == PAGE:
+                await release_first.wait()
+            yield Response(data=b"<p>Synthetic wetland reading.</p>")
+
+        first = asyncio.create_task(
+            crawl.collect(run, settings, mode="collect", request=request)
+        )
+        try:
+            await asyncio.wait_for(second_saved.wait(), timeout=3)
+            assert calls == Counter([ROBOTS, PAGE, second])
+            assert not run.exists()
+        finally:
+            first.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await first
+
+        release_first.set()
+        _, evidence = await asyncio.wait_for(
+            crawl.collect(run, None, mode="collect", request=request), timeout=5
+        )
+
+        assert calls == {ROBOTS: 2, PAGE: 2, second: 1}
+        assert [(source.id, source.requested_url) for source in evidence.sources] == [
+            ("S1", PAGE),
+            ("S2", second),
+        ]
+
+    asyncio.run(exercise())
+
+
+def test_collect_fetches_shared_redirect_target_only_once(tmp_path) -> None:
+    from evidence_atlas.crawl import Seed, Settings, collect
+
+    alias = f"{ORIGIN}/alias"
+    target = f"{ORIGIN}/target"
+    settings = Settings(
+        mode="collect",
+        seeds=[Seed(url=url, why="Synthetic seed") for url in (alias, target)],
+        topic="wetlands",
+        scope="same-domain",
+        depth=1,
+        max_urls=2,
+        max_bytes=5_000_000,
+    )
+    calls = Counter()
+
+    async def exercise():
+        target_started = asyncio.Event()
+        release_target = asyncio.Event()
+        redirect_sent = asyncio.Event()
+
+        @asynccontextmanager
+        async def request(url):
+            address = str(url)
+            calls[address] += 1
+            if address == ROBOTS:
+                yield Response(404)
+            elif address == target:
+                target_started.set()
+                await release_target.wait()
+                yield Response(data=b"<p>Synthetic wetland reading.</p>")
+            else:
+                assert address == alias
+                await target_started.wait()
+                try:
+                    yield Response(302, headers={"Location": target})
+                finally:
+                    redirect_sent.set()
+
+        task = asyncio.create_task(
+            collect(tmp_path / "alias run", settings, mode="collect", request=request)
+        )
+        try:
+            await asyncio.wait_for(redirect_sent.wait(), timeout=3)
+            await asyncio.sleep(0)
+            release_target.set()
+            _, evidence = await asyncio.wait_for(task, timeout=5)
+        finally:
+            if not task.done():
+                task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+        assert calls == Counter([ROBOTS, alias, target])
+        assert [
+            (source.id, source.requested_url, source.final_url, source.outcome)
+            for source in evidence.sources
+        ] == [("S1", alias, target, "ok")]
+
+    asyncio.run(exercise())
+
+
+def test_fetch_checks_relative_redirect_and_reports_final_response() -> None:
+    new = f"{ORIGIN}/updated"
+    request = ScriptedRequests(
+        {
+            ROBOTS: [Response(410)],
+            PAGE: [Response(307, headers={"Location": "/updated"})],
+            new: [Response(headers={"Content-Type": "text/plain; charset=utf-8"})],
+        }
+    )
+
+    result = fetch_once(PAGE, request)
+
+    assert result.outcome == "ok"
+    assert result.requested_url == PAGE
+    assert result.final_url == new
+    assert result.redirect_chain == (new,)
+    assert result.status == 200
+    assert result.content_type == "text/plain"
+    assert result.charset == "utf-8"
+    assert result.data == b"<p>Fixture page.</p>"
+
+
+def test_fetch_does_not_issue_a_sixth_redirect() -> None:
+    urls = [f"{ORIGIN}/hop-{index}" for index in range(7)]
+    request = ScriptedRequests(
+        {
+            ROBOTS: [Response(404)],
+            **{
+                previous: [Response(301, headers={"Location": following})]
+                for previous, following in pairwise(urls)
+            },
+        }
+    )
+
+    result = fetch_once(urls[0], request)
+
+    assert result.outcome != "ok"
+    assert request.calls == [ROBOTS, *urls[:6]]
+
+
+def test_robots_redirect_applies_destination_policy() -> None:
+    request = ScriptedRequests(
+        {ROBOTS: [Response(302, headers={"Location": "https://[::1]/robots.txt"})]}
+    )
+
+    result = fetch_once(PAGE, request)
+
+    assert result.outcome == "blocked_policy"
+    assert request.calls == [ROBOTS]
+
+
+@pytest.mark.parametrize(
+    ("status", "outcome", "page_attempted"),
+    [
+        (401, "blocked_robots", False),
+        (403, "blocked_robots", False),
+        (404, "ok", True),
+        (410, "ok", True),
+        (429, "deferred", False),
+        (503, "deferred", False),
+    ],
+)
+def test_robots_http_status_controls_page_eligibility(
+    status, outcome, page_attempted
+) -> None:
+    request = ScriptedRequests(
+        {
+            ROBOTS: [Response(status, headers={"Retry-After": "9999"})],
+            PAGE: [Response()],
+        }
+    )
+
+    result = fetch_once(PAGE, request)
+
+    assert result.outcome == outcome
+    assert request.calls == ([ROBOTS, PAGE] if page_attempted else [ROBOTS])
+
+
+def test_robots_applies_specific_rule_and_caches_its_origin() -> None:
+    from evidence_atlas.fetch import Fetcher
+
+    deny = f"{ORIGIN}/research/archived-dataset"
+    allow = f"{ORIGIN}/research/archived-dataset/released"
+    body = b"User-agent: *\nDisallow: /research/archive*\nAllow: /research/archived-dataset/released$\n"
+    request = ScriptedRequests({ROBOTS: [Response(data=body)], allow: [Response()]})
+
+    async def visits():
+        async with Fetcher(request=request) as fetcher:
+            return await fetcher.fetch(deny), await fetcher.fetch(allow)
+
+    deny_result, allow_result = asyncio.run(visits())
+
+    assert deny_result.outcome == "blocked_robots"
+    assert allow_result.outcome == "ok"
+    assert request.calls == [ROBOTS, allow]
+
+
+def test_robots_does_not_broaden_an_explicit_index_allowance_to_root() -> None:
+    root = f"{ORIGIN}/"
+    body = b"User-agent: *\nDisallow: /\nAllow: /index.html\n"
+    request = ScriptedRequests({ROBOTS: [Response(data=body)]})
+
+    result = fetch_once(root, request)
+
+    assert result.outcome == "blocked_robots"
+    assert request.calls == [ROBOTS]
+
+
+def test_robots_merges_specific_product_groups_in_preference_to_wildcard() -> None:
+    from evidence_atlas.fetch import Fetcher
+
+    first = f"{ORIGIN}/unreleased-a"
+    second = f"{ORIGIN}/unreleased-b"
+    allowed = f"{ORIGIN}/public"
+    body = (
+        b"User-agent: *\nDisallow: /\n\n"
+        b"User-agent: EvidenceAtlas\nDisallow: /unreleased-a\n\n"
+        b"User-agent: eViDeNcEaTlAs\nDisallow: /unreleased-b\n"
+    )
+    request = ScriptedRequests({ROBOTS: [Response(data=body)], allowed: [Response()]})
+
+    async def visits():
+        async with Fetcher(request=request) as fetcher:
+            return [await fetcher.fetch(url) for url in (first, second, allowed)]
+
+    assert [item.outcome for item in asyncio.run(visits())] == [
+        "blocked_robots",
+        "blocked_robots",
+        "ok",
+    ]
+    assert request.calls == [ROBOTS, allowed]
+
+
+def test_robots_distinguishes_percent_encoded_reserved_path_characters() -> None:
+    from evidence_atlas.fetch import Fetcher
+
+    encoded = f"{ORIGIN}/records%2Fprivate"
+    literal = f"{ORIGIN}/records/private"
+    body = b"User-agent: *\nDisallow: /records%2fprivate\n"
+    request = ScriptedRequests({ROBOTS: [Response(data=body)], literal: [Response()]})
+
+    async def visits():
+        async with Fetcher(request=request) as fetcher:
+            return await fetcher.fetch(encoded), await fetcher.fetch(literal)
+
+    deny_result, allow_result = asyncio.run(visits())
+
+    assert deny_result.outcome == "blocked_robots"
+    assert allow_result.outcome == "ok"
+    assert request.calls == [ROBOTS, literal]
+
+
+@pytest.mark.parametrize("use_http_date", [False, True])
+def test_robots_honors_retry_after_within_the_crawl_deadline(use_http_date) -> None:
+    from evidence_atlas.fetch import FetchLimits
+
+    wall_clock = 1_800_000_000
+    retry_after = formatdate(wall_clock + 3, usegmt=True) if use_http_date else "3"
+    request = ScriptedRequests(
+        {
+            ROBOTS: [
+                Response(429, headers={"Retry-After": retry_after}),
+                Response(404),
+            ],
+            PAGE: [Response()],
+        }
+    )
+    waits = []
+
+    async def sleep(seconds):
+        waits.append(seconds)
+
+    result = fetch_once(
+        PAGE,
+        request,
+        limits=FetchLimits(deadline_seconds=10),
+        wall_clock=lambda: wall_clock,
+        sleep=sleep,
+    )
+
+    assert result.outcome == "ok"
+    assert waits == [3]
+    assert request.calls == [ROBOTS, ROBOTS, PAGE]
+
+
+@pytest.mark.parametrize("compression", [None, "gzip"])
+def test_fetch_caps_decoded_data_and_preserves_the_prefix(compression) -> None:
+    from evidence_atlas.fetch import FetchLimits
+
+    payload = b"synthetic observations; " * 220
+    encoded = gzip.compress(payload, mtime=0) if compression else payload
+    headers = {"Content-Type": "text/plain", "Content-Length": str(len(encoded))}
+    if compression:
+        headers["Content-Encoding"] = compression
+    request = ScriptedRequests(
+        {ROBOTS: [Response(404)], PAGE: [Response(data=encoded, headers=headers)]}
+    )
+
+    result = fetch_once(PAGE, request, limits=FetchLimits(max_bytes=100))
+
+    assert result.outcome == "size_capped"
+    assert result.data == payload[:100]
+
+
+def test_fetch_exactly_at_decoded_cap_is_not_truncated() -> None:
+    from evidence_atlas.fetch import FetchLimits
+
+    payload = b"x" * 100
+    request = ScriptedRequests(
+        {
+            ROBOTS: [Response(404)],
+            PAGE: [
+                Response(
+                    data=gzip.compress(payload, mtime=0),
+                    headers={"Content-Type": "text/plain", "Content-Encoding": "gzip"},
+                )
+            ],
+        }
+    )
+
+    result = fetch_once(PAGE, request, limits=FetchLimits(max_bytes=100))
+
+    assert result.outcome == "ok"
+    assert result.data == payload
+
+
+def test_fetch_deadline_includes_the_response_body() -> None:
+    from evidence_atlas.fetch import FetchLimits
+
+    closed = False
+
+    class StalledResponse(Response):
+        async def iter_chunked(self, size):
+            yield b"first chunk"
+            await asyncio.Future()
+
+    @asynccontextmanager
+    async def request(url):
+        nonlocal closed
+        if str(url) == ROBOTS:
+            yield Response(404)
+        else:
+            assert str(url) == PAGE
+            try:
+                yield StalledResponse()
+            finally:
+                closed = True
+
+    result = fetch_once(PAGE, request, limits=FetchLimits(deadline_seconds=0.15))
+
+    assert result.outcome in {"deferred", "network_error"}
+    assert closed
+
+
+def test_fetch_deadline_is_shared_by_all_requests_in_the_run() -> None:
+    from evidence_atlas.fetch import Fetcher, FetchLimits
+
+    clock = 10
+    late = f"{ORIGIN}/late"
+    request = ScriptedRequests({ROBOTS: [Response(404)], PAGE: [Response()]})
+
+    async def visits():
+        nonlocal clock
+        async with Fetcher(
+            request=request,
+            limits=FetchLimits(deadline_seconds=2),
+            monotonic=lambda: clock,
+        ) as fetcher:
+            first = await fetcher.fetch(PAGE)
+            clock = 13
+            return first, await fetcher.fetch(late)
+
+    early_result, late_result = asyncio.run(visits())
+
+    assert early_result.outcome == "ok"
+    assert late_result.outcome == "deferred"
+    assert request.calls == [ROBOTS, PAGE]
+
+
+def test_fetch_waiting_on_one_origin_does_not_occupy_shared_capacity() -> None:
+    from evidence_atlas.fetch import Fetcher, FetchLimits
+
+    async def run():
+        entered = asyncio.Queue()
+        released = asyncio.Event()
+        active = set()
+
+        @asynccontextmanager
+        async def request(url):
+            if url.path == "/robots.txt":
+                yield Response(404)
+                return
+            assert url.host not in active, f"Per-origin limit exceeded for {url.host}"
+            active.add(url.host)
+            assert len(active) <= 2
+            entered.put_nowait(str(url))
+            try:
+                await released.wait()
+                yield Response()
+            finally:
+                active.remove(url.host)
+
+        a1, a2 = f"{ORIGIN}/one", f"{ORIGIN}/two"
+        b1 = "https://other.test/three"
+        async with Fetcher(
+            request=request, limits=FetchLimits(max_requests=2, per_origin=1)
+        ) as fetcher:
+            async with asyncio.TaskGroup() as group:
+                first = group.create_task(fetcher.fetch(a1))
+                assert await asyncio.wait_for(entered.get(), timeout=2) == a1
+                same_origin = group.create_task(fetcher.fetch(a2))
+                other_origin = group.create_task(fetcher.fetch(b1))
+                assert await asyncio.wait_for(entered.get(), timeout=2) == b1
+                released.set()
+            return [task.result() for task in (first, same_origin, other_origin)]
+
+    assert [result.outcome for result in asyncio.run(run())] == ["ok"] * 3
+
+
+def test_guarded_resolver_filters_foreign_and_disallowed_addresses() -> None:
+    from evidence_atlas.netguard import GuardedResolver
+
+    def answer(host, address, port, family):
+        return {
+            "hostname": host,
+            "host": address,
+            "port": port,
+            "family": family,
+            "proto": socket.IPPROTO_TCP,
+            "flags": socket.AI_NUMERICHOST,
+        }
+
+    class MixedResolver:
+        async def resolve(self, host, port=0, family=socket.AF_UNSPEC):
+            return [
+                answer(host, "127.0.0.1", port, socket.AF_INET),
+                answer(host, "internal.test", port, socket.AF_INET),
+                answer(host, "1.1.1.1", port, socket.AF_INET),
+                answer(host, "2606:4700:4700::1111", port, socket.AF_INET6),
+            ]
+
+        async def close(self):
+            pass
+
+    async def resolve():
+        resolver = GuardedResolver(MixedResolver())
+        try:
+            return await resolver.resolve("evidence.test", 443)
+        finally:
+            await resolver.close()
+
+    assert [item["host"] for item in asyncio.run(resolve())] == [
+        "1.1.1.1",
+        "2606:4700:4700::1111",
+    ]
+
+
+def test_socket_boundary_refuses_disallowed_candidate_before_allocation(
+    monkeypatch,
+) -> None:
+    from evidence_atlas.netguard import PolicyBlocked, guarded_socket
+
+    def no_allocation(*args, **kwargs):
+        raise AssertionError("Disallowed transport candidate reached socket allocation")
+
+    monkeypatch.setattr(socket, "socket", no_allocation)
+    with pytest.raises(PolicyBlocked):
+        guarded_socket(
+            (
+                socket.AF_INET,
+                socket.SOCK_STREAM,
+                socket.IPPROTO_TCP,
+                "",
+                ("127.0.0.1", 443),
+            )
+        )
+
+
+def test_production_connector_blocks_dns_change_before_second_dial(monkeypatch) -> None:
+    import aiohttp
+
+    from evidence_atlas import netguard
+
+    class ChangingResolver:
+        lookups = 0
+
+        async def resolve(self, host, port=0, family=socket.AF_UNSPEC):
+            self.lookups += 1
+            return [
+                {
+                    "hostname": host,
+                    "host": "1.1.1.1" if self.lookups == 1 else "127.0.0.1",
+                    "port": port,
+                    "family": socket.AF_INET,
+                    "proto": socket.IPPROTO_TCP,
+                    "flags": socket.AI_NUMERICHOST,
+                }
+            ]
+
+        async def close(self):
+            pass
+
+    resolver = ChangingResolver()
+    dial_intents = []
+    tls = []
+
+    async def inspect_dial(self, sock, address):
+        dial_intents.append(address)
+
+    async def inspect_protocol(self, *args, **kwargs):
+        context = kwargs["ssl"]
+        tls.append(
+            (kwargs["server_hostname"], context.verify_mode, context.check_hostname)
+        )
+        kwargs["sock"].close()
+        raise OSError("Offline test stops before dialing")
+
+    async def run():
+        loop = asyncio.get_running_loop()
+        monkeypatch.setattr(type(loop), "sock_connect", inspect_dial)
+        monkeypatch.setattr(type(loop), "create_connection", inspect_protocol)
+        guarded = netguard.GuardedResolver(resolver)
+        async with aiohttp.ClientSession(
+            connector=netguard.create_guarded_connector(guarded)
+        ) as session:
+            with pytest.raises(aiohttp.ClientConnectorError) as first_error:
+                await session.get(PAGE)
+            assert (
+                str(first_error.value.os_error) == "Offline test stops before dialing"
+            )
+            with pytest.raises(netguard.PolicyBlocked):
+                await session.get(PAGE)
+
+    asyncio.run(run())
+
+    assert resolver.lookups == 2
+    assert dial_intents == [("1.1.1.1", 443)]
+    assert tls == [("evidence.test", ssl.CERT_REQUIRED, True)]
+
+
+def test_fetcher_ignores_inherited_proxy_and_maps_resolver_policy(monkeypatch) -> None:
+    from evidence_atlas import netguard
+    from evidence_atlas.fetch import Fetcher
+
+    hosts = []
+
+    class PrivateResolver:
+        async def resolve(self, host, port=0, family=socket.AF_UNSPEC):
+            hosts.append(host)
+            return [
+                {
+                    "hostname": host,
+                    "host": "10.42.0.1",
+                    "port": port,
+                    "family": socket.AF_INET,
+                    "proto": socket.IPPROTO_TCP,
+                    "flags": socket.AI_NUMERICHOST,
+                }
+            ]
+
+        async def close(self):
+            pass
+
+    monkeypatch.setattr(netguard, "ThreadedResolver", PrivateResolver)
+    for name in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+        monkeypatch.setenv(name, "http://proxy.example.test:8118")
+    for name in ("no_proxy", "NO_PROXY"):
+        if name in os.environ:
+            monkeypatch.delenv(name)
+
+    async def no_dial(self, sock, address):
+        raise AssertionError(f"Disallowed candidate reached dial boundary: {address}")
+
+    async def run():
+        loop = asyncio.get_running_loop()
+        monkeypatch.setattr(type(loop), "sock_connect", no_dial)
+        async with Fetcher() as fetcher:
+            return await fetcher.fetch(PAGE)
+
+    assert asyncio.run(run()).outcome == "blocked_policy"
+    assert hosts == ["evidence.test"]

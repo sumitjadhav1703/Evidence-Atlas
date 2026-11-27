@@ -1,0 +1,630 @@
+"""Collect and checkpoint a bounded seed-first crawl, then publish its pack."""
+
+import asyncio
+from collections import Counter
+from pathlib import Path
+from typing import Annotated, Literal
+from uuid import uuid4
+
+from pydantic import Field, StringConstraints, model_validator
+from yarl import URL
+
+from .anchors import text_sha256
+from .capture import CAP_DIAGNOSTICS, PARSER_VERSION, capture_source, captured_at
+from .collection_state import clean_stage, initialize, locked, stage_path
+from .decode import Format
+from .fetch import Fetcher, FetchLimits, FetchResult, Request
+from .frontier import (
+    MIN_RELEVANCE,
+    Scope,
+    SeedScope,
+    canonical,
+    origin_key,
+    relevance,
+    target_url,
+    topic_terms,
+    unsuitable_page,
+)
+from .models import Diagnostic, Evidence, Limits, Record, Source, SourceId
+from .netguard import PolicyBlocked
+from .pack import create, json_bytes, load
+from .storage import OutputExists, atomic_write, directory_path, file_exists
+
+_PRESETS = ((8, 8, 0, 60), (20, 20, 3, 120), (25, 40, 5, 240))
+_HTML_TYPES = {"text/html", "application/xhtml+xml"}
+_POLICY_OUTCOMES = {"blocked_policy", "blocked_robots"}
+SeedUrl = Annotated[
+    str, StringConstraints(min_length=1, max_length=8192, pattern=r"(?i)^https?://")
+]
+Mode = Literal["capture", "collect"]
+
+
+class Seed(Record):
+    url: SeedUrl
+    why: str = Field(max_length=4000)
+
+
+class Settings(Record):
+    mode: Mode
+    seeds: list[Seed] = Field(min_length=1, max_length=25)
+    topic: str = Field(max_length=4000)
+    depth: int = Field(ge=0, le=2)
+    max_urls: int = Field(ge=1, le=40)
+    max_bytes: int = Field(ge=1, le=5_000_000)
+    scope: Scope
+    allow_http: bool = False
+    high_recall: bool = False
+    format_name: Format | None = None
+    keep_raw: bool = False
+
+    @model_validator(mode="after")
+    def validate_limits(self) -> "Settings":
+        seed_cap, url_cap, _, _ = _PRESETS[self.depth]
+        if len(self.seeds) > seed_cap or self.max_urls > url_cap:
+            raise ValueError(
+                f"Depth {self.depth} permits at most {seed_cap} seeds and {url_cap} URLs"
+            )
+        if self.mode == "capture" and (
+            len(self.seeds) != 1 or self.max_urls != 1 or self.depth != 0
+        ):
+            raise ValueError("URL capture requires one source at zero crawl depth")
+        if self.mode == "collect" and self.keep_raw:
+            raise ValueError("Raw retention is available only for direct capture")
+        return self
+
+
+def preset_urls(depth: int) -> int:
+    return _PRESETS[depth][1]
+
+
+class Candidate(Record):
+    url: str
+    requested_url: str
+    depth: int = Field(ge=0, le=2)
+    why: str
+    score: float = 0
+    reached_from: SourceId | None = None
+    edge: int | None = Field(default=None, ge=0)
+
+
+class Checkpoint(Record):
+    schema_version: Literal[1] = 1
+    collection_id: str
+    settings: Settings
+    created_at: str
+    status: Literal["collecting", "complete"] = "collecting"
+    finished: list[str] = Field(default_factory=list, max_length=40)
+    frontier: list[Candidate] = Field(default_factory=list, max_length=225)
+    wave: list[Candidate] = Field(default_factory=list, max_length=40)
+
+
+class Observation(Record):
+    url: str
+    source: Source
+    redirects: list[str] = Field(default_factory=list, max_length=5)
+
+
+def _key(value: str, *, allow_http: bool) -> str | None:
+    try:
+        return str(target_url(value, allow_http=allow_http))
+    except PolicyBlocked:
+        return None
+
+
+class Crawl:
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+        self.terms = topic_terms(settings.topic)
+        self.sources: dict[str, Source] = {}
+        self.processed: list[str] = []
+        self.pending: dict[str, Candidate] = {}
+        self.active_wave: set[str] = set()
+        self.aliases: dict[str, str] = {}
+        self.links: list[dict] = []
+        self.caps: set[str] = set()
+        allowed_seeds = []
+        for seed in settings.seeds:
+            url = _key(seed.url, allow_http=True) or seed.url
+            request_key = _key(seed.url, allow_http=settings.allow_http)
+            if request_key is not None:
+                allowed_seeds.append(URL(request_key, encoded=True))
+            self.pending.setdefault(
+                url, Candidate(url=url, requested_url=seed.url, depth=0, why=seed.why)
+            )
+        if len(self.pending) > settings.max_urls:
+            raise ValueError("--max-urls must allow every distinct seed to run")
+        self.scope = SeedScope(allowed_seeds, settings.scope)
+
+    def next_wave(self) -> list[Candidate]:
+        self.active_wave.clear()
+        for item in tuple(self.pending.values()):
+            if item.url in self.aliases:
+                self._edge(item, "duplicate", self.aliases[item.url])
+                del self.pending[item.url]
+        if not self.pending:
+            return []
+        remaining = self.settings.max_urls - len(self.processed)
+        depth = min(item.depth for item in self.pending.values())
+        wave = []
+        for item in sorted(self.pending.values(), key=lambda queued: -queued.score):
+            if remaining == 0:
+                self._edge(item, "max_urls")
+                self.caps.add("max_urls")
+            elif item.depth == depth and len(wave) < remaining:
+                wave.append(item)
+            else:
+                continue
+            del self.pending[item.url]
+        self.active_wave = {item.url for item in wave}
+        return wave
+
+    def _edge(
+        self, item: Candidate, disposition: str, target: str | None = None
+    ) -> None:
+        if item.edge is not None:
+            self.links[item.edge]["disposition"] = disposition
+            self.links[item.edge]["target_source"] = target
+
+    def observe(self, item: Candidate, record: Observation) -> None:
+        self.validate_observation(item, record)
+        self.processed.append(item.url)
+        urls = self.observed_urls(record)
+        existing = next(
+            (
+                self.aliases[url]
+                for url in reversed(urls)
+                if url in self.aliases
+                and self.sources[self.aliases[url]].outcome == record.source.outcome
+                and self.sources[self.aliases[url]].final_url == record.source.final_url
+            ),
+            None,
+        )
+        if existing is not None:
+            self._edge(item, "duplicate", existing)
+            for url in urls:
+                self.aliases.setdefault(url, existing)
+            return
+        source = record.source.model_copy(update={"id": f"S{len(self.sources) + 1}"})
+        self.sources[source.id] = source
+        self._edge(item, "fetched", source.id)
+        self.caps.update(
+            diagnostic.code
+            for diagnostic in source.diagnostics
+            if diagnostic.code in CAP_DIAGNOSTICS
+        )
+        if any(diagnostic.code == "size_capped" for diagnostic in source.diagnostics):
+            self.caps.add("max_bytes")
+        for url in urls:
+            self.aliases.setdefault(url, source.id)
+        self._follow_links(source)
+
+    @staticmethod
+    def validate_observation(item: Candidate, record: Observation) -> None:
+        source = record.source
+        if (
+            record.url != item.url
+            or source.requested_url != item.requested_url
+            or source.depth != item.depth
+            or source.reached_from != item.reached_from
+        ):
+            raise ValueError("Saved observation does not match the resumed frontier")
+
+    def observed_urls(self, record: Observation) -> list[str]:
+        urls = [record.url]
+        for redirected in record.redirects:
+            if key := _key(redirected, allow_http=self.settings.allow_http):
+                urls.append(key)
+        return urls
+
+    def _follow_links(self, source: Source) -> None:
+        candidates = []
+        for link in source.links:
+            edge = {
+                "from": source.final_url or source.requested_url,
+                "from_source": source.id,
+                "to": link.target,
+                "href": link.target,
+                "anchor_text": link.text,
+                "in_main_content": link.in_main_content,
+                "depth": source.depth + 1,
+                "score": 0.0,
+                "disposition": "blocked_policy",
+                "target_source": None,
+            }
+            index = len(self.links)
+            self.links.append(edge)
+            try:
+                url = target_url(link.target, allow_http=self.settings.allow_http)
+            except PolicyBlocked:
+                continue
+            edge["to"] = str(url)
+            if self.settings.scope == "seeds-only":
+                edge["disposition"] = "seeds_only"
+            elif not self.scope.admits(url):
+                edge["disposition"] = "out_of_scope"
+            elif unsuitable_page(url):
+                edge["disposition"] = "unsuitable"
+            elif source.depth >= self.settings.depth:
+                edge["disposition"] = "max_depth"
+            else:
+                score = relevance(link, url, source.title, self.terms)
+                edge["score"] = score
+                edge["disposition"] = "irrelevant"
+                if score >= MIN_RELEVANCE:
+                    candidates.append(
+                        Candidate(
+                            url=str(url),
+                            requested_url=str(url),
+                            depth=source.depth + 1,
+                            why=link.text,
+                            score=score,
+                            reached_from=source.id,
+                            edge=index,
+                        )
+                    )
+        admitted = 0
+        link_cap = _PRESETS[self.settings.depth][2]
+        for item in sorted(candidates, key=lambda candidate: -candidate.score):
+            if (
+                item.url in self.aliases
+                or item.url in self.pending
+                or item.url in self.active_wave
+            ):
+                self._edge(item, "duplicate", self.aliases.get(item.url))
+            elif admitted == link_cap:
+                self._edge(item, "per_page_limit")
+                self.caps.add("per_page_limit")
+            else:
+                self.pending[item.url] = item
+                self._edge(item, "queued")
+                admitted += 1
+
+    def known_source(self, key: str) -> Source | None:
+        source_id = self.aliases.get(key)
+        return self.sources[source_id] if source_id is not None else None
+
+    def finalize_links(self) -> list[dict]:
+        for edge in self.links:
+            if edge["disposition"] == "duplicate" and edge["target_source"] is None:
+                edge["target_source"] = self.aliases.get(edge["to"])
+        return self.links
+
+    def observation(self, item: Candidate, result: FetchResult) -> Observation:
+        metadata = {
+            "source_id": "S1",
+            "title": result.final_url or item.requested_url,
+            "fetched_at": captured_at(),
+            "requested_url": item.requested_url,
+            "final_url": result.final_url,
+            "http_status": result.status,
+            "content_type": result.content_type,
+        }
+        if result.outcome in {"ok", "size_capped"}:
+            format_name = self.settings.format_name or (
+                "html" if result.content_type in _HTML_TYPES else "text"
+            )
+            source = capture_source(
+                result.data,
+                format_name,
+                capped=result.outcome == "size_capped",
+                high_recall=self.settings.high_recall,
+                http_charset=result.charset,
+                **metadata,
+            )
+        else:
+            source = Source(
+                id=metadata.pop("source_id"),
+                parser_version=PARSER_VERSION,
+                charset=result.charset,
+                outcome=result.outcome,
+                text_sha256=text_sha256(""),
+                diagnostics=[Diagnostic(code=result.outcome, message=result.reason)],
+                **metadata,
+            )
+        return self.observation_from_source(item, source, list(result.redirect_chain))
+
+    @staticmethod
+    def observation_from_source(
+        item: Candidate,
+        source: Source,
+        redirects: list[str],
+    ) -> Observation:
+        return Observation(
+            url=item.url,
+            source=source.model_copy(
+                update={
+                    "requested_url": item.requested_url,
+                    "depth": item.depth,
+                    "reached_from": item.reached_from,
+                    "why": item.why,
+                    "relevance_score": item.score,
+                }
+            ),
+            redirects=redirects,
+        )
+
+    def evidence(self, stamp: str) -> Evidence:
+        return Evidence(
+            topic=self.settings.topic,
+            created_at=stamp,
+            limits=Limits(
+                depth=self.settings.depth,
+                max_urls=self.settings.max_urls,
+                max_bytes=self.settings.max_bytes,
+                caps_applied=sorted(self.caps),
+            ),
+            sources=list(self.sources.values()),
+        )
+
+
+def _checkpoint(
+    crawl: Crawl,
+    checkpoint: Checkpoint,
+    stage: Path,
+    wave: list[Candidate],
+) -> None:
+    checkpoint.finished = list(crawl.processed)
+    checkpoint.frontier = list(crawl.pending.values())
+    checkpoint.wave = wave
+    atomic_write(stage / "run.json", json_bytes(checkpoint.model_dump()))
+
+
+def _read_checkpoint(path: Path) -> Checkpoint:
+    if not file_exists(path):
+        raise ValueError(f"No resumable collection state was found at {path.parent}")
+    return Checkpoint.model_validate_json(path.read_bytes())
+
+
+def _resume_published(run: Path, stage: Path, mode: Mode) -> Evidence | None:
+    manifest = run / "MANIFEST.json"
+    if not file_exists(manifest):
+        directory_path(run, fresh=True)
+        return None
+    published = _read_checkpoint(run / "run.json")
+    if published.status != "complete" or published.settings.mode != mode:
+        raise ValueError(
+            f"Resume requires a completed {mode} run or its staging directory"
+        )
+    _, evidence, _ = load(run)
+    try:
+        directory_path(stage)
+        if file_exists(stage / "run.json"):
+            with locked(stage):
+                staged = _read_checkpoint(stage / "run.json")
+            if staged.collection_id == published.collection_id:
+                clean_stage(stage)
+    except (OSError, ValueError):
+        pass
+    return evidence
+
+
+def _origin_for(item: Candidate) -> tuple[str, str, int | None] | None:
+    try:
+        return origin_key(URL(item.url, encoded=True))
+    except ValueError:
+        return None
+
+
+async def _fetch_wave(
+    crawl: Crawl,
+    fetcher: Fetcher,
+    stage: Path,
+    wave: list[Candidate],
+    paths: list[Path],
+    records: list[Observation | None],
+) -> None:
+    missing = [index for index, record in enumerate(records) if record is None]
+    if not missing:
+        return
+    parsed_by_url: dict[str, Source] = {}
+    for record in records:
+        if record is not None:
+            for key in crawl.observed_urls(record):
+                parsed_by_url.setdefault(key, record.source)
+    parse_workers = asyncio.Semaphore(2)
+    page_scope = None
+    if crawl.settings.mode == "collect":
+        page_scope = (
+            crawl.scope.admits_followed if wave[0].depth else crawl.scope.admits
+        )
+
+    def known(key: str) -> Source | None:
+        return crawl.known_source(key) or parsed_by_url.get(key)
+
+    def redirect_lookup(url: URL) -> FetchResult | None:
+        source = known(str(canonical(url)))
+        if source is None:
+            return None
+        return FetchResult(
+            source.outcome,
+            str(url),
+            source.final_url,
+            source.http_status,
+            source.content_type,
+            source.charset,
+        )
+
+    async def save(index: int) -> None:
+        item = wave[index]
+        source = known(item.url)
+        if source is not None and (
+            page_scope is None
+            or source.final_url is None
+            or page_scope(URL(source.final_url))
+        ):
+            aliases = (
+                [source.final_url]
+                if source.final_url and source.final_url != item.url
+                else []
+            )
+            record = crawl.observation_from_source(item, source, aliases)
+        else:
+            result = await fetcher.fetch(
+                item.url,
+                page_scope=page_scope,
+                redirect_lookup=redirect_lookup,
+            )
+            aliases = list(result.redirect_chain)
+            reused = (
+                known(str(canonical(URL(aliases[-1])))) if aliases else known(item.url)
+            )
+            if reused is not None and (
+                result.outcome == reused.outcome
+                and result.final_url == reused.final_url
+            ):
+                record = crawl.observation_from_source(item, reused, aliases)
+            else:
+                async with parse_workers:
+                    record = await asyncio.to_thread(crawl.observation, item, result)
+            if crawl.settings.keep_raw:
+                atomic_write(stage / "raw.bin", result.data)
+        atomic_write(paths[index], json_bytes(record.model_dump()))
+        records[index] = record
+        for key in crawl.observed_urls(record):
+            parsed_by_url.setdefault(key, record.source)
+
+    origins = {index: _origin_for(wave[index]) for index in missing}
+    active: dict[asyncio.Task[None], tuple[str, str, int | None] | None] = {}
+    origin_counts: Counter[tuple[str, str, int | None] | None] = Counter()
+    try:
+        while missing or active:
+            # Keep body memory bounded through parsing and disk publication.
+            # A busy origin never occupies another origin's dispatch slots.
+            for index in tuple(missing):
+                if len(active) == fetcher.limits.max_requests:
+                    break
+                origin = origins[index]
+                if origin_counts[origin] >= fetcher.limits.per_origin:
+                    continue
+                missing.remove(index)
+                origin_counts[origin] += 1
+                active[asyncio.create_task(save(index))] = origin
+            completed, _ = await asyncio.wait(
+                active, return_when=asyncio.FIRST_COMPLETED
+            )
+            for task in completed:
+                origin_counts[active.pop(task)] -= 1
+                task.result()
+    finally:
+        for task in active:
+            task.cancel()
+        await asyncio.gather(*active, return_exceptions=True)
+
+
+async def _process_waves(
+    crawl: Crawl,
+    checkpoint: Checkpoint,
+    stage: Path,
+    fetcher: Fetcher,
+) -> None:
+    observations = directory_path(stage / "observations")
+    saved_finished = list(checkpoint.finished)
+    saved_wave = list(checkpoint.wave)
+    while wave := crawl.next_wave():
+        # Reservation order assigns stable IDs. Observation files may appear
+        # in any order and are reused even before the checkpoint is updated.
+        start = len(crawl.processed)
+        end = start + len(wave)
+        paths = [observations / f"{index + 1}.json" for index in range(start, end)]
+        records = [
+            Observation.model_validate_json(path.read_bytes())
+            if file_exists(path)
+            else None
+            for path in paths
+        ]
+        for item, record in zip(wave, records, strict=True):
+            if record is not None:
+                crawl.validate_observation(item, record)
+        if start < len(saved_finished):
+            if [item.url for item in wave] != saved_finished[
+                start:end
+            ] or None in records:
+                raise ValueError(
+                    "Collection staging is missing a completed observation"
+                )
+        else:
+            if start == len(saved_finished) and saved_wave and wave != saved_wave:
+                raise ValueError(
+                    "Saved collection wave does not match the resumed frontier"
+                )
+            _checkpoint(crawl, checkpoint, stage, wave)
+            await _fetch_wave(crawl, fetcher, stage, wave, paths, records)
+        for item, record in zip(wave, records, strict=True):
+            assert record is not None
+            crawl.observe(item, record)
+        if end >= len(saved_finished):
+            _checkpoint(crawl, checkpoint, stage, [])
+    if saved_finished != crawl.processed[: len(saved_finished)]:
+        raise ValueError("Collection staging is missing a completed observation")
+
+
+async def collect(
+    run: Path,
+    settings: Settings | None,
+    *,
+    mode: Mode,
+    request: Request | None = None,
+) -> tuple[Path, Evidence]:
+    run = directory_path(run, fresh=settings is not None)
+    stage = stage_path(run)
+    if settings is not None:
+        # Validate the initial frontier before claiming an output path.
+        crawl = Crawl(settings)
+        checkpoint = Checkpoint(
+            collection_id=uuid4().hex,
+            settings=settings,
+            created_at=captured_at(),
+            frontier=list(crawl.pending.values()),
+        )
+        try:
+            initialize(stage, checkpoint.model_dump())
+        except OutputExists as exc:
+            raise OutputExists(f"A collection is already staged for {run}") from exc
+    elif (published := _resume_published(run, stage, mode)) is not None:
+        return run, published
+    with locked(stage):
+        checkpoint = _read_checkpoint(stage / "run.json")
+        settings = checkpoint.settings
+        if settings.mode != mode:
+            raise ValueError(f"This run must be resumed with {settings.mode} --resume")
+        crawl = Crawl(settings)
+        limits = FetchLimits(
+            deadline_seconds=_PRESETS[settings.depth][3],
+            max_bytes=settings.max_bytes,
+        )
+        async with Fetcher(
+            allow_http=settings.allow_http,
+            limits=limits,
+            request=request,
+            share_page_replies=True,
+            canonicalize_page=canonical,
+        ) as fetcher:
+            await _process_waves(crawl, checkpoint, stage, fetcher)
+        raw_path = stage / "raw.bin"
+        evidence = crawl.evidence(checkpoint.created_at)
+        checkpoint.status = "complete"
+        _checkpoint(crawl, checkpoint, stage, [])
+        raw = (
+            raw_path.read_bytes()
+            if settings.keep_raw and file_exists(raw_path)
+            else None
+        )
+        create(
+            run,
+            evidence,
+            raw=raw,
+            links=crawl.finalize_links(),
+            run_state=checkpoint.model_dump(),
+            staging_parent=stage,
+        )
+    clean_stage(stage)
+    return run, evidence
+
+
+def exit_status(evidence: Evidence) -> int:
+    outcomes = {source.outcome for source in evidence.sources}
+    if outcomes == {"ok"}:
+        return 0
+    if outcomes and outcomes <= _POLICY_OUTCOMES:
+        return 6
+    return 3
