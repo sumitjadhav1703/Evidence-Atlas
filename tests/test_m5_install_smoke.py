@@ -91,3 +91,18 @@ def test_leftover_files_lists_every_file_left_in_the_profile(smoke, tmp_path):
     (home / "Library" / "x").mkdir(parents=True)
     (home / "Library" / "x" / "config.json").write_text("{}", encoding="utf-8")
     assert smoke.leftover_files(home) == ["Library/x/config.json"]
+
+
+def test_powershell_startup_cache_is_not_counted_as_a_leftover(smoke, tmp_path):
+    # Running run.ps1 makes PowerShell cache its startup data in the profile home.
+    home = tmp_path / "home"
+    cache = home / "AppData" / "Local" / "Microsoft" / "PowerShell"
+    cache.mkdir(parents=True)
+    (cache / "StartupProfileData-NonInteractive").write_bytes(b"\0")
+    assert smoke.leftover_files(home) == []
+    (home / "AppData" / "Local" / "evidence-atlas").mkdir(parents=True)
+    (home / "AppData" / "Local" / "evidence-atlas" / "config.json").write_text("{}")
+    assert smoke.leftover_files(home) == ["AppData/Local/evidence-atlas/config.json"]
+    assert smoke.foreign_files(home) == [
+        "AppData/Local/Microsoft/PowerShell/StartupProfileData-NonInteractive"
+    ]
