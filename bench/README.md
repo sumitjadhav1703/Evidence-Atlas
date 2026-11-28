@@ -25,6 +25,8 @@ uv run --locked --group bench python bench/run.py research
 uv run --locked python bench/run.py install --wheel dist/evidence_atlas-0.1.0-py3-none-any.whl
 uv run --locked python bench/make_corpus.py
 uv run --locked python bench/render.py
+uv run --locked python bench/demo.py
+uv run --script bench/render_gif.py
 ```
 
 `python bench/run.py quality --per-kind 2 --no-tokens` and `perf --smoke`, `research --smoke --no-tokens` run the smallest sizes. The test suite uses those.

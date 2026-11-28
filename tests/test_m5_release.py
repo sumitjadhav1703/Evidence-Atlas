@@ -84,7 +84,7 @@ def test_changelog_has_a_dated_section_for_this_version():
     assert text.startswith("# Changelog\n")
     heading = re.search(rf"^## \[{re.escape(VERSION)}\] - (\S+)$", text, re.MULTILINE)
     assert heading, "missing '## [VERSION] - YYYY-MM-DD' heading"
-    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}|Unreleased", heading.group(1))
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", heading.group(1)), heading.group(1)
     section = text[heading.end() :].split("\n## ", 1)[0]
     for part in ("### Added", "### Security", "### Known limitations"):
         assert part in section, part

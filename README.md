@@ -2,6 +2,8 @@
 
 AI research agents invent quotes and citations. Evidence Atlas captures each source into anchored blocks and checks every double-quoted phrase in a report against the block it cites, so `eatlas check` fails with exit code 4 when the words are not in the source.
 
+[![CI](https://github.com/sumitjadhav1703/Evidence-Atlas/actions/workflows/ci.yml/badge.svg)](https://github.com/sumitjadhav1703/Evidence-Atlas/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/LICENSE)
+
 ```text
 $ cat report.md
 "The median leaf width was 99 mm in week four." [S1#B4]
@@ -10,106 +12,138 @@ $ eatlas check report.md --run RUN
 [exit 4]
 ```
 
-The source says 32 mm, so the made-up quote is rejected. This is recorded CLI output (see [the transcript](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/assets/demo-transcript.txt)). A bare anchor without a quote is checked only for existence, so paraphrases still need a human or agent to read the cited block.
+The source says 32 mm, so the made-up quote is rejected. This is recorded CLI output (see [the transcript](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/assets/demo-transcript.txt)). A bare anchor without a quote is checked only for existence, so a paraphrase still needs a person or an agent to read the cited block.
+
+Evidence Atlas is a command-line tool, `eatlas`, plus two agent skills that call it. It runs locally, makes no model or provider calls, and sends no telemetry.
 
 ## Install
 
-Install the CLI with [uv](https://docs.astral.sh/uv/), then let it add the skills to your local agents:
+Install the CLI with [uv](https://docs.astral.sh/uv/), then add the skills to your local agents:
 
 ```text
 uv tool install evidence-atlas
 eatlas setup --yes
 ```
 
-If your shell cannot find `eatlas`, run `uv tool update-shell` and open a new terminal.
+If your shell cannot find `eatlas`, run `uv tool update-shell` and open a new terminal. Run `eatlas setup --dry-run` first to see every file setup would write, and `eatlas doctor --json` afterwards to check the installation.
 
-In Claude Code, add the plugin from this repository:
+In Claude Code you can add the skills as a plugin instead:
 
 ```text
 /plugin marketplace add sumitjadhav1703/Evidence-Atlas
 /plugin install evidence-atlas@evidence-atlas
 ```
 
-The plugin's skills run the `eatlas` CLI, so install it with the first two commands as well. Run `eatlas doctor --json` to check the installation, and `eatlas setup --uninstall` followed by `uv tool uninstall evidence-atlas` to remove it.
+In Codex the equivalent is `codex plugin marketplace add sumitjadhav1703/Evidence-Atlas` followed by `codex plugin add evidence-atlas@evidence-atlas`. The plugin skills run the `eatlas` CLI, so install the CLI as well.
 
-## Try an offline evidence pack
+## Supported agents
 
-Run these commands from the repository with Python 3.11–3.13 and `uv`. Use a fresh path for each capture.
+`eatlas setup` installs both skills for every agent below that it finds in your home folder, and always for Claude Code and Codex. "Tested" means the check in the last column was run and recorded in [docs/evidence/production.md](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/evidence/production.md). "Documented, untested" means setup put the files where the agent's documentation says it reads skills, but the agent itself was not run.
+
+| Agent | Skill folder used by setup | Plugin | Status | Check |
+| --- | --- | --- | --- | --- |
+| Claude Code | `~/.claude/skills` | Yes | Tested | Claude Code 2.1.332: plugin validation, install from GitHub, listing and removal in a disposable profile. No model session was run. |
+| Codex | `~/.agents/skills` | Yes | Tested | Codex CLI 0.172.0: plugin install from GitHub with both skills in the plugin cache, then removal, in a disposable profile. No model session was run. |
+| Cursor | `~/.cursor/skills` | No | Documented, untested | Setup placed both skills in this folder. Cursor was not run. |
+| Gemini CLI | `~/.gemini/skills` | No | Documented, untested | Setup placed both skills in this folder. Gemini CLI was not run. |
+| Copilot CLI | `~/.copilot/skills` | No | Documented, untested | Setup placed both skills in this folder. Copilot CLI was not run. |
+| OpenCode | `~/.config/opencode/skills` | No | Documented, untested | Setup placed both skills in this folder. OpenCode was not run. |
+
+[docs/agents.md](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/agents.md) explains how to call and remove the skills in each agent, with links to each agent's documentation.
+
+## Quick start
+
+These commands use only the installed CLI. Save this line as `notes.txt`:
 
 ```text
-uv run --locked eatlas capture tests/fixtures/m1/article.html --format html --out artifacts/demo-run
-uv run --locked eatlas read artifacts/demo-run --source S1 --json
-uv run --locked eatlas export artifacts/demo-run --to md --json
-uv run --locked eatlas export artifacts/demo-run --to docx --json
+The field team counted 12 herons at dawn on the north marsh.
 ```
 
-Open `artifacts/demo-run/INDEX.md` for the reading order and caveats. Each source document provides anchors such as `[S1#B2]` that identify blocks in `evidence.json`. The pack includes a manifest, a report template, and a combined Markdown export. Captured text is untrusted evidence. The default capture keeps the evidence and hashes without retaining the original bytes.
-
-## Verify a report
-
-First inspect the source block.
+Capture it into an evidence pack and look at the anchored block:
 
 ```text
-uv run --locked eatlas show artifacts/demo-run --source S1 --block B4 --json
+eatlas capture notes.txt --format text --out demo-run
+eatlas show demo-run --source S1 --block B1
 ```
 
-Save this deliberate mismatch to `artifacts/demo-run/report.md`.
+Save a report with a wrong number as `report.md`:
 
 ```markdown
-"The median leaf width was 99 mm in week four." [S1#B4]
+The team "counted 15 herons at dawn" [S1#B1].
 ```
 
-Run `uv run --locked eatlas check artifacts/demo-run/report.md --run artifacts/demo-run`. It reports `quote_mismatch` and exits 4. Replace the report text with the captured quote.
+`eatlas check report.md --run demo-run` prints `1:10 quote_mismatch [S1#B1]` and exits 4. Change 15 to 12 and run it again. It prints `1:10 verified [S1#B1]` and exits 0. To find the anchor for a phrase, run `eatlas cite demo-run "counted 12 herons"`. To share the pack, run `eatlas export demo-run --to docx` or `--to md`.
 
-```markdown
-"The median leaf width was 32 mm in week four." [S1#B4]
-```
+## How it works
+
+`eatlas capture` reads HTML, plain text or standard input and writes an evidence pack. Each source becomes `sources/S<n>.md`, split into blocks with anchors such as `[S1#B2]`. The pack also holds `evidence.json`, a manifest with hashes, `INDEX.md` with the reading order and caveats, and a report template. The same input and parser version always give the same anchors. Captured text is marked as untrusted evidence, and the default capture keeps the text and hashes without the original bytes.
+
+`eatlas check` reads a Markdown report. It confirms every anchor exists and that each double-quoted phrase next to an anchor appears in the cited block. Any failure exits with code 4. `--fuzzy 0.92` adds separate approximate suggestions without changing the result.
+
+`eatlas collect` fetches approved public pages for a topic:
 
 ```text
-uv run --locked eatlas check artifacts/demo-run/report.md --run artifacts/demo-run
-uv run --locked eatlas cite artifacts/demo-run "The median leaf width was 32 mm in week four."
+eatlas collect --seeds seeds.json --topic "wetland bird surveys" --depth standard --out survey-run
+eatlas collect --resume survey-run
 ```
 
-`check` resolves bare anchors and matches adjacent double-quoted phrases against the cited block. It returns exit code 4 when verification fails. Use `--fuzzy 0.92` for separate approximate suggestions. Bare-anchor resolution checks that a block exists. Establishing whether that block supports a paraphrase requires reading the evidence.
+The seed file lists a `url` and a `why` for each page, or you can repeat `--url`. By default collection follows relevant links within the seeds' registrable domains. `--scope seeds-only` keeps it to the seed pages. Collection uses HTTPS by default, checks robots.txt, caps response sizes, paces and limits requests to each origin, and records every link decision in `links.json`. Resume an interrupted run with its original `--out` path.
 
-## Collect approved URLs
+The `evidence-atlas` skill tells an agent how to capture, cite and check. The `eatlas-research` skill runs a bounded research collection and runs only when you ask for it.
 
-Supply a seed file containing `url` and `why` for each approved page, or repeat `--url` for individual URLs.
+## Uninstall
+
+Preview what would be removed. This changes nothing:
 
 ```text
-uv run --locked eatlas collect --seeds seeds.json --topic "wetland bird surveys" --depth standard --out artifacts/survey-run
-uv run --locked eatlas collect --resume artifacts/survey-run
+eatlas uninstall
 ```
 
-The default scope follows relevant links within the registrable domains in the seeds. Use `--scope seeds-only` to collect only seed pages and their guarded redirects. Collection enforces HTTPS by default, checks robots policy, and records link decisions in `links.json`. When a run is interrupted, use its original `--out` path with `--resume`.
-
-## Release checks and benchmarks
-
-These checks run in CI and locally. Each one fails with a readable message.
+Then remove it:
 
 ```text
-python tools/check_release_lock.py
-uv run --locked --only-group audit pip-audit -r requirements-release.txt --require-hashes --no-deps --disable-pip --cache-dir <fresh directory> --format json -o audit.json
-python tools/audit_report.py --report audit.json --requirements requirements-release.txt --tool-version "pip-audit 2.10.1" --source "PyPI JSON API"
-python tools/skill_scan.py --format text
-python tools/determinism_manifest.py --out determinism.json
+eatlas uninstall --yes
 ```
 
-`check_release_lock.py` compares `requirements-release.txt` with the locked export. `audit_report.py` fails on any advisory without a dated exception in `tools/audit-exceptions.json`, and on an audit that could not run or that does not cover every pin at its version. `skill_scan.py` checks the skill and plugin files for hidden characters, download-and-execute patterns, unpinned runners and launcher network use. CI compares the determinism manifest from all 12 test lanes. Measured benchmark results and their method are in [bench/README.md](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/bench/README.md).
+This removes the skill files setup wrote, as long as you have not edited them, plus Evidence Atlas's own settings and cache. Every file it keeps is listed with the reason, for example "modified since setup" or "saved evidence; use --purge". `eatlas uninstall --purge --yes` also deletes saved evidence packs, backups of files you edited and quarantined data, and lists each one before deleting. Without `--yes`, `--purge` lists what it would delete and stops with exit code 2.
+
+Plugins are removed by the agent. In Claude Code, run `/plugin uninstall evidence-atlas@evidence-atlas`. In Codex, run `codex plugin remove evidence-atlas@evidence-atlas`. Finally remove the CLI:
+
+```text
+uv tool uninstall evidence-atlas
+```
+
+## Security
+
+- Collection validates every destination, redirect and robots.txt request at connect time and refuses private, loopback, link-local, CGNAT, multicast and cloud metadata addresses.
+- Captured text is treated as untrusted. Anchor look-alikes are escaped, injection-style phrases are flagged, and exports are inert.
+- The skills and plugin files are checked by a static scanner for hidden characters, download-and-execute patterns and unpinned runners. The skill launchers never download software.
+- Runtime dependencies are pinned with hashes in `requirements-release.txt` and audited with `pip-audit` in CI.
+
+Report vulnerabilities privately as described in [SECURITY.md](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/SECURITY.md).
+
+## Evidence and benchmarks
+
+The numbers on this page and in the benchmark report come from committed result files and dated logs:
+
+- [bench/README.md](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/bench/README.md) has the method and results. On 44 synthetic pages, block recall was 1.000 against 0.795 for a Trafilatura baseline. In 100 seeded reports, all 100 injected citation errors were caught with 0 false alarms. These are synthetic pages measured on one macOS arm64 machine.
+- [docs/evidence/](https://github.com/sumitjadhav1703/Evidence-Atlas/tree/main/docs/evidence) records the commands, environment and results behind each milestone, including the agent checks above.
+- The installed wheel passed the hosted CI matrix on Windows, Linux, Apple Silicon and Intel macOS with Python 3.11 to 3.13, including a byte comparison of fixed-clock packs across all 12 test lanes ([CI run 46153352122](https://github.com/sumitjadhav1703/Evidence-Atlas/actions/runs/46153352122)). The `uv tool install` smoke test passed on all four operating systems ([CI run 46169209058](https://github.com/sumitjadhav1703/Evidence-Atlas/actions/runs/46169209058)).
 
 ## Development
 
 ### Run from a checkout
 
-With Python 3.11–3.13 and `uv` installed, run these commands from the repository directory in macOS Terminal, Windows PowerShell, or Linux.
+With Python 3.11–3.13 and `uv`, run these from the repository directory:
 
 ```text
 uv run --locked eatlas --version
-uv run --locked python -m evidence_atlas --help
 uv run --locked pytest -q
 uv run --locked ruff check .
 uv run --locked ruff format --check .
 ```
+
+The full list of release checks is in [CONTRIBUTING.md](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/CONTRIBUTING.md).
 
 ### Install a locally built wheel
 
@@ -133,9 +167,7 @@ uv tool install --constraints requirements-release.txt .\dist\evidence_atlas-0.1
 & "$(uv tool dir --bin)\eatlas.exe" doctor --json
 ```
 
-The commands call `eatlas` by its full path, so they work before uv's tool directory is on `PATH`. Doctor reports `CLI_PATH` as `info` until it is. Setup installs both skills for detected local agents and verifies an offline capture and citation. The skill launchers (`scripts/run.sh` and `scripts/run.ps1`) find the CLI on `PATH`, in `uv tool dir --bin`, or in `~/.local/bin`, and print the install command when it is missing.
-
-`--constraints` pins versions, but `uv tool install` does not check the hashes in that file. For a hash-verified install, use a virtual environment:
+These commands call `eatlas` by its full path, so they work before uv's tool directory is on `PATH`. `--constraints` pins versions, but `uv tool install` does not check the hashes in that file. For a hash-verified install, use a virtual environment:
 
 ```text
 uv venv eatlas-env
@@ -143,21 +175,12 @@ uv pip install --python eatlas-env --only-binary :all: --require-hashes -r requi
 uv pip install --python eatlas-env --no-index --no-deps ./dist/evidence_atlas-0.1.0-py3-none-any.whl
 ```
 
-A generated `capture` run goes into the managed runs directory. Supply `--out` when you want another location. Doctor repairs owned profile data and managed runs. Use `eatlas pack RUN` to rebuild derived files for a pack you created outside that directory. Releases follow [docs/dev/RELEASE.md](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/dev/RELEASE.md).
+Releases follow [docs/dev/RELEASE.md](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/dev/RELEASE.md).
 
-## Verified support
+## Contributing
 
-| Surface | Platform and version | Verification |
-| --- | --- | --- |
-| Installed CLI wheel | Windows and Linux x64, Apple Silicon and Intel macOS. Python 3.11–3.13. | The 12-job hosted matrix passed the installed-package tests, a scan of the skill bundle in the installed wheel, and a byte comparison of fixed-clock packs across all 12 lanes. Commit `1dd8dca`, [CI run 46153352122](https://github.com/sumitjadhav1703/Evidence-Atlas/actions/runs/46153352122). |
-| `uv tool install` of the wheel, off PATH | Ubuntu, Windows Server 2025, macOS arm64 and Intel, uv 0.12.5, Python 3.12 | `tools/install_smoke.py` in CI: install, setup preview and install, doctor, skill launcher (`run.sh` or `run.ps1`), repair of an edited skill, reinstall and uninstall. [CI run 46169209058](https://github.com/sumitjadhav1703/Evidence-Atlas/actions/runs/46169209058). |
-| Claude Code plugin | Apple Silicon macOS, Claude Code 2.1.317 | Disposable-profile marketplace install and discovery of both skills. |
-| Codex plugin | Apple Silicon macOS, Codex CLI 0.166.0 | Disposable-profile marketplace install and a model-free App Server `plugin/read` enumeration of both skills. Standalone `skills/list` did not list the plugin skills. |
-| Skills CLI | Apple Silicon macOS, Skills CLI 1.8.1 | Offline listing in a disposable profile. |
-| Kiro Power and authenticated host sessions | Pending | A Kiro Power import and authenticated research sessions are unverified. `plugin.json` validates against the Agent Plugins 1.0.0 schema. |
+Read [CONTRIBUTING.md](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/CONTRIBUTING.md) for the workflow and checks, [AGENTS.md](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/AGENTS.md) for coding-agent rules, and the [roadmap](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/roadmap.md) for what comes after v0.1.
 
-See [M3 evidence](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/evidence/M3.md) for exact commands and coverage.
+## License
 
-## Project guide
-
-Use the [agent instructions](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/AGENTS.md), [contribution guide](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/CONTRIBUTING.md), and [verification gates](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/verification.md) when making changes. The [roadmap](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/roadmap.md) lists what comes after v0.1.
+MIT. See [LICENSE](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/LICENSE).
