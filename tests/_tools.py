@@ -25,3 +25,23 @@ def load_tool(name: str) -> ModuleType:
     sys.modules[module_name] = module
     spec.loader.exec_module(module)
     return module
+
+
+BENCH = ROOT / "bench"
+
+
+def load_bench(name: str) -> ModuleType:
+    """Import `bench/<name>.py` by path. Sibling bench modules resolve from BENCH."""
+    if str(BENCH) not in sys.path:
+        sys.path.insert(0, str(BENCH))
+    module_name = f"eatlas_bench_{name}"
+    cached = sys.modules.get(module_name)
+    if cached is not None:
+        return cached
+    spec = importlib.util.spec_from_file_location(module_name, BENCH / f"{name}.py")
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Cannot load bench/{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    spec.loader.exec_module(module)
+    return module

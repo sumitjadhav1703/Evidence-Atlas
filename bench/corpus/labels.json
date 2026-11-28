@@ -1,0 +1,3384 @@
+{
+  "schema": "bench-labels/1",
+  "fixtures": [
+    {
+      "file": "article-01.html",
+      "kind": "article",
+      "must_recall": [
+        "Heron counts rise along the estuary",
+        "Observers at the estuary hide reported 40 grey herons during the spring survey, and the median flock size reached 18 birds. That figure is 3 birds above the value logged a year earlier.",
+        "Volunteers repeated the count on 6 separate mornings so that double counting would not distort the totals. Each visit followed the same route and lasted 35 minutes.",
+        "How the count worked",
+        "Analysts attribute the change to a simple cause: the rise follows a mild winter. They caution that 12 sites is a small sample and that the pattern may not hold elsewhere.",
+        "Records from the estuary hide are stored in a shared notebook, and the flock size column was checked by two people before publication. Disagreements were settled by returning to the field.",
+        "What happens next",
+        "The next survey is planned for the autumn season. Organizers expect to add 3 new observation points and to publish the full flock size table for every grey herons category."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "Marsh Ledger latest reports",
+        "Marsh Ledger field guides",
+        "Contact the Marsh Ledger editors",
+        "Marsh Ledger uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the Marsh Ledger newsletter for weekly updates.",
+        "© 2026 Marsh Ledger. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Related stories from Marsh Ledger",
+        "Grey herons notes from estuary hide 41",
+        "A field guide to double counting 7"
+      ],
+      "tables": []
+    },
+    {
+      "file": "article-02.html",
+      "kind": "article",
+      "must_recall": [
+        "Alpine meadows bloom earlier each year",
+        "Observers at the upper meadow reported 47 flowering plants during the early summer survey, and the median bloom density reached 20 plants per square metre. That figure is 4 plants per square metre above the value logged a year earlier.",
+        "Volunteers repeated the count on 7 separate mornings so that uneven plot sizes would not distort the totals. Each visit followed the same route and lasted 40 minutes.",
+        "How the count worked",
+        "Analysts attribute the change to a simple cause: snow melted two weeks sooner. They caution that 15 sites is a small sample and that the pattern may not hold elsewhere.",
+        "Records from the upper meadow are stored in a shared notebook, and the bloom density column was checked by two people before publication. Disagreements were settled by returning to the field.",
+        "What happens next",
+        "The next survey is planned for the winter season. Organizers expect to add 4 new observation points and to publish the full bloom density table for every flowering plants category."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "Ridge Report latest reports",
+        "Ridge Report field guides",
+        "Contact the Ridge Report editors",
+        "Ridge Report uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the Ridge Report newsletter for weekly updates.",
+        "© 2026 Ridge Report. All rights reserved.",
+        "Privacy policy and terms of use"
+      ],
+      "tables": []
+    },
+    {
+      "file": "article-03.html",
+      "kind": "article",
+      "must_recall": [
+        "Sediment cores show a slower river",
+        "Observers at the delta cores reported 54 sediment layers during the autumn survey, and the median layer thickness reached 22 millimetres. That figure is 5 millimetres above the value logged a year earlier.",
+        "Volunteers repeated the count on 8 separate mornings so that cracked samples would not distort the totals. Each visit followed the same route and lasted 45 minutes.",
+        "How the count worked",
+        "Analysts attribute the change to a simple cause: upstream dams hold back silt. They caution that 18 sites is a small sample and that the pattern may not hold elsewhere.",
+        "Records from the delta cores are stored in a shared notebook, and the layer thickness column was checked by two people before publication. Disagreements were settled by returning to the field.",
+        "What happens next",
+        "The next survey is planned for the spring season. Organizers expect to add 5 new observation points and to publish the full layer thickness table for every sediment layers category."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "Delta Dispatch latest reports",
+        "Delta Dispatch field guides",
+        "Contact the Delta Dispatch editors",
+        "Delta Dispatch uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the Delta Dispatch newsletter for weekly updates.",
+        "© 2026 Delta Dispatch. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Related stories from Delta Dispatch",
+        "Sediment layers notes from delta cores 55",
+        "A field guide to cracked samples 9"
+      ],
+      "tables": []
+    },
+    {
+      "file": "article-04.html",
+      "kind": "article",
+      "must_recall": [
+        "Pollinator visits track the cold snap",
+        "Observers at the old orchard reported 61 bee visits during the late winter survey, and the median visit rate reached 24 visits per hour. That figure is 6 visits per hour above the value logged a year earlier.",
+        "Volunteers repeated the count on 9 separate mornings so that observer fatigue would not distort the totals. Each visit followed the same route and lasted 50 minutes.",
+        "How the count worked",
+        "Analysts attribute the change to a simple cause: a cold snap delayed the first blossoms. They caution that 21 sites is a small sample and that the pattern may not hold elsewhere.",
+        "Records from the old orchard are stored in a shared notebook, and the visit rate column was checked by two people before publication. Disagreements were settled by returning to the field.",
+        "What happens next",
+        "The next survey is planned for the summer season. Organizers expect to add 6 new observation points and to publish the full visit rate table for every bee visits category."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "Orchard Weekly latest reports",
+        "Orchard Weekly field guides",
+        "Contact the Orchard Weekly editors",
+        "Orchard Weekly uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the Orchard Weekly newsletter for weekly updates.",
+        "© 2026 Orchard Weekly. All rights reserved.",
+        "Privacy policy and terms of use"
+      ],
+      "tables": []
+    },
+    {
+      "file": "article-05.html",
+      "kind": "article",
+      "must_recall": [
+        "Mussel beds recover after the storm",
+        "Observers at the rocky shore reported 68 mussel clusters during the summer survey, and the median cluster width reached 26 centimetres. That figure is 3 centimetres above the value logged a year earlier.",
+        "Volunteers repeated the count on 10 separate mornings so that tide timing would not distort the totals. Each visit followed the same route and lasted 55 minutes.",
+        "How the count worked",
+        "Analysts attribute the change to a simple cause: storm debris was cleared by volunteers. They caution that 24 sites is a small sample and that the pattern may not hold elsewhere.",
+        "Records from the rocky shore are stored in a shared notebook, and the cluster width column was checked by two people before publication. Disagreements were settled by returning to the field.",
+        "What happens next",
+        "The next survey is planned for the autumn season. Organizers expect to add 7 new observation points and to publish the full cluster width table for every mussel clusters category."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "Tide Journal latest reports",
+        "Tide Journal field guides",
+        "Contact the Tide Journal editors",
+        "Tide Journal uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the Tide Journal newsletter for weekly updates.",
+        "© 2026 Tide Journal. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Related stories from Tide Journal",
+        "Mussel clusters notes from rocky shore 69",
+        "A field guide to tide timing 11"
+      ],
+      "tables": []
+    },
+    {
+      "file": "article-06.html",
+      "kind": "article",
+      "must_recall": [
+        "Fungal fruiting shifts with rainfall",
+        "Observers at the beech wood reported 75 fruiting bodies during the autumn survey, and the median cap diameter reached 28 millimetres. That figure is 4 millimetres above the value logged a year earlier.",
+        "Volunteers repeated the count on 11 separate mornings so that misidentified species would not distort the totals. Each visit followed the same route and lasted 60 minutes.",
+        "How the count worked",
+        "Analysts attribute the change to a simple cause: rain arrived in two heavy bursts. They caution that 27 sites is a small sample and that the pattern may not hold elsewhere.",
+        "Records from the beech wood are stored in a shared notebook, and the cap diameter column was checked by two people before publication. Disagreements were settled by returning to the field.",
+        "What happens next",
+        "The next survey is planned for the winter season. Organizers expect to add 3 new observation points and to publish the full cap diameter table for every fruiting bodies category."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "Canopy Post latest reports",
+        "Canopy Post field guides",
+        "Contact the Canopy Post editors",
+        "Canopy Post uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the Canopy Post newsletter for weekly updates.",
+        "© 2026 Canopy Post. All rights reserved.",
+        "Privacy policy and terms of use"
+      ],
+      "tables": []
+    },
+    {
+      "file": "article-07.html",
+      "kind": "article",
+      "must_recall": [
+        "Burrow counts steady after fire",
+        "Observers at the burned prairie reported 82 active burrows during the spring survey, and the median burrow density reached 30 burrows per hectare. That figure is 5 burrows per hectare above the value logged a year earlier.",
+        "Volunteers repeated the count on 12 separate mornings so that observer bias would not distort the totals. Each visit followed the same route and lasted 65 minutes.",
+        "How the count worked",
+        "Analysts attribute the change to a simple cause: the fire cleared dense thatch. They caution that 30 sites is a small sample and that the pattern may not hold elsewhere.",
+        "Records from the burned prairie are stored in a shared notebook, and the burrow density column was checked by two people before publication. Disagreements were settled by returning to the field.",
+        "What happens next",
+        "The next survey is planned for the spring season. Organizers expect to add 4 new observation points and to publish the full burrow density table for every active burrows category."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "Prairie Notes latest reports",
+        "Prairie Notes field guides",
+        "Contact the Prairie Notes editors",
+        "Prairie Notes uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the Prairie Notes newsletter for weekly updates.",
+        "© 2026 Prairie Notes. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Related stories from Prairie Notes",
+        "Active burrows notes from burned prairie 83",
+        "A field guide to observer bias 13"
+      ],
+      "tables": []
+    },
+    {
+      "file": "article-08.html",
+      "kind": "article",
+      "must_recall": [
+        "Seagrass edges creep toward deeper water",
+        "Observers at the harbor flats reported 89 seagrass shoots during the summer survey, and the median edge position reached 32 metres. That figure is 6 metres above the value logged a year earlier.",
+        "Volunteers repeated the count on 13 separate mornings so that boat traffic would not distort the totals. Each visit followed the same route and lasted 70 minutes.",
+        "How the count worked",
+        "Analysts attribute the change to a simple cause: water clarity improved after dredging stopped. They caution that 33 sites is a small sample and that the pattern may not hold elsewhere.",
+        "Records from the harbor flats are stored in a shared notebook, and the edge position column was checked by two people before publication. Disagreements were settled by returning to the field.",
+        "What happens next",
+        "The next survey is planned for the summer season. Organizers expect to add 5 new observation points and to publish the full edge position table for every seagrass shoots category."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "Harbor Gazette latest reports",
+        "Harbor Gazette field guides",
+        "Contact the Harbor Gazette editors",
+        "Harbor Gazette uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the Harbor Gazette newsletter for weekly updates.",
+        "© 2026 Harbor Gazette. All rights reserved.",
+        "Privacy policy and terms of use"
+      ],
+      "tables": []
+    },
+    {
+      "file": "article-09.html",
+      "kind": "article",
+      "must_recall": [
+        "Night surveys find more moths than expected",
+        "Observers at the hedgerow trail reported 96 moth species during the late summer survey, and the median trap yield reached 34 moths per night. That figure is 3 moths per night above the value logged a year earlier.",
+        "Volunteers repeated the count on 14 separate mornings so that lamp placement would not distort the totals. Each visit followed the same route and lasted 75 minutes.",
+        "How the count worked",
+        "Analysts attribute the change to a simple cause: warm nights lasted longer than usual. They caution that 36 sites is a small sample and that the pattern may not hold elsewhere.",
+        "Records from the hedgerow trail are stored in a shared notebook, and the trap yield column was checked by two people before publication. Disagreements were settled by returning to the field.",
+        "What happens next",
+        "The next survey is planned for the autumn season. Organizers expect to add 6 new observation points and to publish the full trap yield table for every moth species category."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "Lantern Review latest reports",
+        "Lantern Review field guides",
+        "Contact the Lantern Review editors",
+        "Lantern Review uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the Lantern Review newsletter for weekly updates.",
+        "© 2026 Lantern Review. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Related stories from Lantern Review",
+        "Moth species notes from hedgerow trail 97",
+        "A field guide to lamp placement 15"
+      ],
+      "tables": []
+    },
+    {
+      "file": "article-10.html",
+      "kind": "article",
+      "must_recall": [
+        "Wells recover slowly after the dry year",
+        "Observers at the valley wells reported 103 monitoring wells during the winter survey, and the median water depth reached 36 metres below ground. That figure is 4 metres below ground above the value logged a year earlier.",
+        "Volunteers repeated the count on 15 separate mornings so that pump interference would not distort the totals. Each visit followed the same route and lasted 80 minutes.",
+        "How the count worked",
+        "Analysts attribute the change to a simple cause: recharge came later than forecast. They caution that 39 sites is a small sample and that the pattern may not hold elsewhere.",
+        "Records from the valley wells are stored in a shared notebook, and the water depth column was checked by two people before publication. Disagreements were settled by returning to the field.",
+        "What happens next",
+        "The next survey is planned for the winter season. Organizers expect to add 7 new observation points and to publish the full water depth table for every monitoring wells category."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "Basin Bulletin latest reports",
+        "Basin Bulletin field guides",
+        "Contact the Basin Bulletin editors",
+        "Basin Bulletin uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the Basin Bulletin newsletter for weekly updates.",
+        "© 2026 Basin Bulletin. All rights reserved.",
+        "Privacy policy and terms of use"
+      ],
+      "tables": []
+    },
+    {
+      "file": "article-11.html",
+      "kind": "article",
+      "must_recall": [
+        "Lichen growth marks a cleaner valley",
+        "Observers at the stone wall reported 110 lichen patches during the autumn survey, and the median patch width reached 38 millimetres. That figure is 5 millimetres above the value logged a year earlier.",
+        "Volunteers repeated the count on 16 separate mornings so that weathered stone would not distort the totals. Each visit followed the same route and lasted 85 minutes.",
+        "How the count worked",
+        "Analysts attribute the change to a simple cause: air quality improved after the quarry closed. They caution that 42 sites is a small sample and that the pattern may not hold elsewhere.",
+        "Records from the stone wall are stored in a shared notebook, and the patch width column was checked by two people before publication. Disagreements were settled by returning to the field.",
+        "What happens next",
+        "The next survey is planned for the spring season. Organizers expect to add 3 new observation points and to publish the full patch width table for every lichen patches category."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "Cairn Courier latest reports",
+        "Cairn Courier field guides",
+        "Contact the Cairn Courier editors",
+        "Cairn Courier uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the Cairn Courier newsletter for weekly updates.",
+        "© 2026 Cairn Courier. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Related stories from Cairn Courier",
+        "Lichen patches notes from stone wall 111",
+        "A field guide to weathered stone 17"
+      ],
+      "tables": []
+    },
+    {
+      "file": "card-01.html",
+      "kind": "card",
+      "must_recall": [
+        "Open positions at Kestrel Works",
+        "Field assistant Kestrel-11",
+        "Pune · Full time",
+        "You will label sample boxes and repair shared tools with a small team in Pune. Experience with spreadsheets is helpful but not required.",
+        "Data clerk Kestrel-12",
+        "Leeds · Seasonal",
+        "You will check delivery lists and update the stock sheet with a small team in Leeds. Experience with basic carpentry is helpful but not required.",
+        "Workshop lead Kestrel-13",
+        "Porto · Weekend only",
+        "You will write short field reports and welcome visiting groups with a small team in Porto. Experience with first aid is helpful but not required.",
+        "Print designer Kestrel-14",
+        "Osaka · Full time",
+        "You will repair shared tools and label sample boxes with a small team in Osaka. Experience with spreadsheets is helpful but not required.",
+        "Seed packer Kestrel-15",
+        "Quito · Seasonal",
+        "You will update the stock sheet and check delivery lists with a small team in Quito. Experience with basic carpentry is helpful but not required.",
+        "Route planner Kestrel-16",
+        "Tartu · Weekend only",
+        "You will welcome visiting groups and write short field reports with a small team in Tartu. Experience with first aid is helpful but not required."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "Kestrel Works latest reports",
+        "Kestrel Works field guides",
+        "Contact the Kestrel Works editors",
+        "Kestrel Works uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the Kestrel Works newsletter for weekly updates.",
+        "© 2026 Kestrel Works. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Related stories from Kestrel Works",
+        "Jobs similar to these 1",
+        "Employer profile for Kestrel Works",
+        "Filter results",
+        "Sort by relevance",
+        "Apply now",
+        "Save for later"
+      ],
+      "tables": []
+    },
+    {
+      "file": "card-02.html",
+      "kind": "card",
+      "must_recall": [
+        "Open positions at Alder Studio",
+        "Field assistant Alder-21",
+        "Leeds · Part time",
+        "You will check delivery lists and update the stock sheet with a small team in Leeds. Experience with careful note taking is helpful but not required.",
+        "Data clerk Alder-22",
+        "Porto · Contract",
+        "You will write short field reports and welcome visiting groups with a small team in Porto. Experience with map reading is helpful but not required.",
+        "Workshop lead Alder-23",
+        "Osaka · Flexible hours",
+        "You will repair shared tools and label sample boxes with a small team in Osaka. Experience with customer service is helpful but not required.",
+        "Print designer Alder-24",
+        "Quito · Part time",
+        "You will update the stock sheet and check delivery lists with a small team in Quito. Experience with careful note taking is helpful but not required.",
+        "Seed packer Alder-25",
+        "Tartu · Contract",
+        "You will welcome visiting groups and write short field reports with a small team in Tartu. Experience with map reading is helpful but not required.",
+        "Route planner Alder-26",
+        "Gdansk · Flexible hours",
+        "You will label sample boxes and repair shared tools with a small team in Gdansk. Experience with customer service is helpful but not required."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "Alder Studio latest reports",
+        "Alder Studio field guides",
+        "Contact the Alder Studio editors",
+        "Alder Studio uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the Alder Studio newsletter for weekly updates.",
+        "© 2026 Alder Studio. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Filter results",
+        "Sort by relevance",
+        "Apply now",
+        "Save for later"
+      ],
+      "tables": []
+    },
+    {
+      "file": "card-03.html",
+      "kind": "card",
+      "must_recall": [
+        "Open positions at Birch Labs",
+        "Field assistant Birch-31",
+        "Porto · Seasonal",
+        "You will write short field reports and welcome visiting groups with a small team in Porto. Experience with basic carpentry is helpful but not required.",
+        "Data clerk Birch-32",
+        "Osaka · Weekend only",
+        "You will repair shared tools and label sample boxes with a small team in Osaka. Experience with first aid is helpful but not required.",
+        "Workshop lead Birch-33",
+        "Quito · Full time",
+        "You will update the stock sheet and check delivery lists with a small team in Quito. Experience with spreadsheets is helpful but not required.",
+        "Print designer Birch-34",
+        "Tartu · Seasonal",
+        "You will welcome visiting groups and write short field reports with a small team in Tartu. Experience with basic carpentry is helpful but not required.",
+        "Seed packer Birch-35",
+        "Gdansk · Weekend only",
+        "You will label sample boxes and repair shared tools with a small team in Gdansk. Experience with first aid is helpful but not required.",
+        "Route planner Birch-36",
+        "Lyon · Full time",
+        "You will check delivery lists and update the stock sheet with a small team in Lyon. Experience with spreadsheets is helpful but not required."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "Birch Labs latest reports",
+        "Birch Labs field guides",
+        "Contact the Birch Labs editors",
+        "Birch Labs uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the Birch Labs newsletter for weekly updates.",
+        "© 2026 Birch Labs. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Related stories from Birch Labs",
+        "Jobs similar to these 3",
+        "Employer profile for Birch Labs",
+        "Filter results",
+        "Sort by relevance",
+        "Apply now",
+        "Save for later"
+      ],
+      "tables": []
+    },
+    {
+      "file": "card-04.html",
+      "kind": "card",
+      "must_recall": [
+        "Open positions at Cedar Co-op",
+        "Field assistant Cedar-41",
+        "Osaka · Contract",
+        "You will repair shared tools and label sample boxes with a small team in Osaka. Experience with map reading is helpful but not required.",
+        "Data clerk Cedar-42",
+        "Quito · Flexible hours",
+        "You will update the stock sheet and check delivery lists with a small team in Quito. Experience with customer service is helpful but not required.",
+        "Workshop lead Cedar-43",
+        "Tartu · Part time",
+        "You will welcome visiting groups and write short field reports with a small team in Tartu. Experience with careful note taking is helpful but not required.",
+        "Print designer Cedar-44",
+        "Gdansk · Contract",
+        "You will label sample boxes and repair shared tools with a small team in Gdansk. Experience with map reading is helpful but not required.",
+        "Seed packer Cedar-45",
+        "Lyon · Flexible hours",
+        "You will check delivery lists and update the stock sheet with a small team in Lyon. Experience with customer service is helpful but not required.",
+        "Route planner Cedar-46",
+        "Perth · Part time",
+        "You will write short field reports and welcome visiting groups with a small team in Perth. Experience with careful note taking is helpful but not required."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "Cedar Co-op latest reports",
+        "Cedar Co-op field guides",
+        "Contact the Cedar Co-op editors",
+        "Cedar Co-op uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the Cedar Co-op newsletter for weekly updates.",
+        "© 2026 Cedar Co-op. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Filter results",
+        "Sort by relevance",
+        "Apply now",
+        "Save for later"
+      ],
+      "tables": []
+    },
+    {
+      "file": "card-05.html",
+      "kind": "card",
+      "must_recall": [
+        "Open positions at Dune Trading",
+        "Field assistant Dune-51",
+        "Quito · Weekend only",
+        "You will update the stock sheet and check delivery lists with a small team in Quito. Experience with first aid is helpful but not required.",
+        "Data clerk Dune-52",
+        "Tartu · Full time",
+        "You will welcome visiting groups and write short field reports with a small team in Tartu. Experience with spreadsheets is helpful but not required.",
+        "Workshop lead Dune-53",
+        "Gdansk · Seasonal",
+        "You will label sample boxes and repair shared tools with a small team in Gdansk. Experience with basic carpentry is helpful but not required.",
+        "Print designer Dune-54",
+        "Lyon · Weekend only",
+        "You will check delivery lists and update the stock sheet with a small team in Lyon. Experience with first aid is helpful but not required.",
+        "Seed packer Dune-55",
+        "Perth · Full time",
+        "You will write short field reports and welcome visiting groups with a small team in Perth. Experience with spreadsheets is helpful but not required.",
+        "Route planner Dune-56",
+        "Accra · Seasonal",
+        "You will repair shared tools and label sample boxes with a small team in Accra. Experience with basic carpentry is helpful but not required."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "Dune Trading latest reports",
+        "Dune Trading field guides",
+        "Contact the Dune Trading editors",
+        "Dune Trading uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the Dune Trading newsletter for weekly updates.",
+        "© 2026 Dune Trading. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Related stories from Dune Trading",
+        "Jobs similar to these 5",
+        "Employer profile for Dune Trading",
+        "Filter results",
+        "Sort by relevance",
+        "Apply now",
+        "Save for later"
+      ],
+      "tables": []
+    },
+    {
+      "file": "card-06.html",
+      "kind": "card",
+      "must_recall": [
+        "Open positions at Elm Cooperative",
+        "Field assistant Elm-61",
+        "Tartu · Flexible hours",
+        "You will welcome visiting groups and write short field reports with a small team in Tartu. Experience with customer service is helpful but not required.",
+        "Data clerk Elm-62",
+        "Gdansk · Part time",
+        "You will label sample boxes and repair shared tools with a small team in Gdansk. Experience with careful note taking is helpful but not required.",
+        "Workshop lead Elm-63",
+        "Lyon · Contract",
+        "You will check delivery lists and update the stock sheet with a small team in Lyon. Experience with map reading is helpful but not required.",
+        "Print designer Elm-64",
+        "Perth · Flexible hours",
+        "You will write short field reports and welcome visiting groups with a small team in Perth. Experience with customer service is helpful but not required.",
+        "Seed packer Elm-65",
+        "Accra · Part time",
+        "You will repair shared tools and label sample boxes with a small team in Accra. Experience with careful note taking is helpful but not required.",
+        "Route planner Elm-66",
+        "Split · Contract",
+        "You will update the stock sheet and check delivery lists with a small team in Split. Experience with map reading is helpful but not required."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "Elm Cooperative latest reports",
+        "Elm Cooperative field guides",
+        "Contact the Elm Cooperative editors",
+        "Elm Cooperative uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the Elm Cooperative newsletter for weekly updates.",
+        "© 2026 Elm Cooperative. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Filter results",
+        "Sort by relevance",
+        "Apply now",
+        "Save for later"
+      ],
+      "tables": []
+    },
+    {
+      "file": "card-07.html",
+      "kind": "card",
+      "must_recall": [
+        "Open positions at Fig Press",
+        "Field assistant Fig-71",
+        "Gdansk · Full time",
+        "You will label sample boxes and repair shared tools with a small team in Gdansk. Experience with spreadsheets is helpful but not required.",
+        "Data clerk Fig-72",
+        "Lyon · Seasonal",
+        "You will check delivery lists and update the stock sheet with a small team in Lyon. Experience with basic carpentry is helpful but not required.",
+        "Workshop lead Fig-73",
+        "Perth · Weekend only",
+        "You will write short field reports and welcome visiting groups with a small team in Perth. Experience with first aid is helpful but not required.",
+        "Print designer Fig-74",
+        "Accra · Full time",
+        "You will repair shared tools and label sample boxes with a small team in Accra. Experience with spreadsheets is helpful but not required.",
+        "Seed packer Fig-75",
+        "Split · Seasonal",
+        "You will update the stock sheet and check delivery lists with a small team in Split. Experience with basic carpentry is helpful but not required.",
+        "Route planner Fig-76",
+        "Pune · Weekend only",
+        "You will welcome visiting groups and write short field reports with a small team in Pune. Experience with first aid is helpful but not required."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "Fig Press latest reports",
+        "Fig Press field guides",
+        "Contact the Fig Press editors",
+        "Fig Press uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the Fig Press newsletter for weekly updates.",
+        "© 2026 Fig Press. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Related stories from Fig Press",
+        "Jobs similar to these 7",
+        "Employer profile for Fig Press",
+        "Filter results",
+        "Sort by relevance",
+        "Apply now",
+        "Save for later"
+      ],
+      "tables": []
+    },
+    {
+      "file": "card-08.html",
+      "kind": "card",
+      "must_recall": [
+        "Open positions at Grove Supply",
+        "Field assistant Grove-81",
+        "Lyon · Part time",
+        "You will check delivery lists and update the stock sheet with a small team in Lyon. Experience with careful note taking is helpful but not required.",
+        "Data clerk Grove-82",
+        "Perth · Contract",
+        "You will write short field reports and welcome visiting groups with a small team in Perth. Experience with map reading is helpful but not required.",
+        "Workshop lead Grove-83",
+        "Accra · Flexible hours",
+        "You will repair shared tools and label sample boxes with a small team in Accra. Experience with customer service is helpful but not required.",
+        "Print designer Grove-84",
+        "Split · Part time",
+        "You will update the stock sheet and check delivery lists with a small team in Split. Experience with careful note taking is helpful but not required.",
+        "Seed packer Grove-85",
+        "Pune · Contract",
+        "You will welcome visiting groups and write short field reports with a small team in Pune. Experience with map reading is helpful but not required.",
+        "Route planner Grove-86",
+        "Leeds · Flexible hours",
+        "You will label sample boxes and repair shared tools with a small team in Leeds. Experience with customer service is helpful but not required."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "Grove Supply latest reports",
+        "Grove Supply field guides",
+        "Contact the Grove Supply editors",
+        "Grove Supply uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the Grove Supply newsletter for weekly updates.",
+        "© 2026 Grove Supply. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Filter results",
+        "Sort by relevance",
+        "Apply now",
+        "Save for later"
+      ],
+      "tables": []
+    },
+    {
+      "file": "card-09.html",
+      "kind": "card",
+      "must_recall": [
+        "Open positions at Heath Mills",
+        "Field assistant Heath-91",
+        "Perth · Seasonal",
+        "You will write short field reports and welcome visiting groups with a small team in Perth. Experience with basic carpentry is helpful but not required.",
+        "Data clerk Heath-92",
+        "Accra · Weekend only",
+        "You will repair shared tools and label sample boxes with a small team in Accra. Experience with first aid is helpful but not required.",
+        "Workshop lead Heath-93",
+        "Split · Full time",
+        "You will update the stock sheet and check delivery lists with a small team in Split. Experience with spreadsheets is helpful but not required.",
+        "Print designer Heath-94",
+        "Pune · Seasonal",
+        "You will welcome visiting groups and write short field reports with a small team in Pune. Experience with basic carpentry is helpful but not required.",
+        "Seed packer Heath-95",
+        "Leeds · Weekend only",
+        "You will label sample boxes and repair shared tools with a small team in Leeds. Experience with first aid is helpful but not required.",
+        "Route planner Heath-96",
+        "Porto · Full time",
+        "You will check delivery lists and update the stock sheet with a small team in Porto. Experience with spreadsheets is helpful but not required."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "Heath Mills latest reports",
+        "Heath Mills field guides",
+        "Contact the Heath Mills editors",
+        "Heath Mills uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the Heath Mills newsletter for weekly updates.",
+        "© 2026 Heath Mills. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Related stories from Heath Mills",
+        "Jobs similar to these 9",
+        "Employer profile for Heath Mills",
+        "Filter results",
+        "Sort by relevance",
+        "Apply now",
+        "Save for later"
+      ],
+      "tables": []
+    },
+    {
+      "file": "card-10.html",
+      "kind": "card",
+      "must_recall": [
+        "Open positions at Iris Makers",
+        "Field assistant Iris-101",
+        "Accra · Contract",
+        "You will repair shared tools and label sample boxes with a small team in Accra. Experience with map reading is helpful but not required.",
+        "Data clerk Iris-102",
+        "Split · Flexible hours",
+        "You will update the stock sheet and check delivery lists with a small team in Split. Experience with customer service is helpful but not required.",
+        "Workshop lead Iris-103",
+        "Pune · Part time",
+        "You will welcome visiting groups and write short field reports with a small team in Pune. Experience with careful note taking is helpful but not required.",
+        "Print designer Iris-104",
+        "Leeds · Contract",
+        "You will label sample boxes and repair shared tools with a small team in Leeds. Experience with map reading is helpful but not required.",
+        "Seed packer Iris-105",
+        "Porto · Flexible hours",
+        "You will check delivery lists and update the stock sheet with a small team in Porto. Experience with customer service is helpful but not required.",
+        "Route planner Iris-106",
+        "Osaka · Part time",
+        "You will write short field reports and welcome visiting groups with a small team in Osaka. Experience with careful note taking is helpful but not required."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "Iris Makers latest reports",
+        "Iris Makers field guides",
+        "Contact the Iris Makers editors",
+        "Iris Makers uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the Iris Makers newsletter for weekly updates.",
+        "© 2026 Iris Makers. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Filter results",
+        "Sort by relevance",
+        "Apply now",
+        "Save for later"
+      ],
+      "tables": []
+    },
+    {
+      "file": "card-11.html",
+      "kind": "card",
+      "must_recall": [
+        "Open positions at Juniper Shop",
+        "Field assistant Juniper-111",
+        "Split · Weekend only",
+        "You will update the stock sheet and check delivery lists with a small team in Split. Experience with first aid is helpful but not required.",
+        "Data clerk Juniper-112",
+        "Pune · Full time",
+        "You will welcome visiting groups and write short field reports with a small team in Pune. Experience with spreadsheets is helpful but not required.",
+        "Workshop lead Juniper-113",
+        "Leeds · Seasonal",
+        "You will label sample boxes and repair shared tools with a small team in Leeds. Experience with basic carpentry is helpful but not required.",
+        "Print designer Juniper-114",
+        "Porto · Weekend only",
+        "You will check delivery lists and update the stock sheet with a small team in Porto. Experience with first aid is helpful but not required.",
+        "Seed packer Juniper-115",
+        "Osaka · Full time",
+        "You will write short field reports and welcome visiting groups with a small team in Osaka. Experience with spreadsheets is helpful but not required.",
+        "Route planner Juniper-116",
+        "Quito · Seasonal",
+        "You will repair shared tools and label sample boxes with a small team in Quito. Experience with basic carpentry is helpful but not required."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "Juniper Shop latest reports",
+        "Juniper Shop field guides",
+        "Contact the Juniper Shop editors",
+        "Juniper Shop uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the Juniper Shop newsletter for weekly updates.",
+        "© 2026 Juniper Shop. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Related stories from Juniper Shop",
+        "Jobs similar to these 11",
+        "Employer profile for Juniper Shop",
+        "Filter results",
+        "Sort by relevance",
+        "Apply now",
+        "Save for later"
+      ],
+      "tables": []
+    },
+    {
+      "file": "docs-01.html",
+      "kind": "docs",
+      "must_recall": [
+        "quillcheck: Check a manuscript folder",
+        "quillcheck lints plain-text manuscripts for style slips. This page explains how to check a manuscript folder and what to check when something goes wrong.",
+        "Install",
+        "Install quillcheck with the package manager of your choice, then confirm the version before you continue.",
+        "quillcheck --version",
+        "quillcheck init --workspace demo1",
+        "Configure",
+        "Set options in the quillcheck.toml file or pass them on the command line. The following options are the most common ones.",
+        "--strict fail the run on any warning.",
+        "--ignore-list skip words listed in a file.",
+        "--format choose text or json output.",
+        "Troubleshooting",
+        "If the report is empty, confirm the folder holds .txt files before you try again.",
+        "Note: quillcheck never changes files outside the workspace folder."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "quillcheck latest reports",
+        "quillcheck field guides",
+        "Contact the quillcheck editors",
+        "quillcheck uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the quillcheck newsletter for weekly updates.",
+        "© 2026 quillcheck. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Docs / quillcheck / Guides",
+        "Version 2.0 (latest)",
+        "Related stories from quillcheck",
+        "Getting started with quillcheck",
+        "quillcheck API reference",
+        "quillcheck release notes",
+        "Migrating to quillcheck 2.0",
+        "quillcheck documentation sidebar",
+        "Edit this page",
+        "Was this page helpful? Yes No"
+      ],
+      "tables": []
+    },
+    {
+      "file": "docs-02.html",
+      "kind": "docs",
+      "must_recall": [
+        "tarnbuild: Build a static site",
+        "tarnbuild turns a folder of notes into a small website. This page explains how to build a static site and what to check when something goes wrong.",
+        "Install",
+        "Install tarnbuild with the package manager of your choice, then confirm the version before you continue.",
+        "tarnbuild --version",
+        "tarnbuild init --workspace demo2",
+        "Configure",
+        "Set options in the tarnbuild.toml file or pass them on the command line. The following options are the most common ones.",
+        "--clean remove old output first.",
+        "--base-path set the path prefix for links.",
+        "--drafts include draft pages.",
+        "Troubleshooting",
+        "If links point to the wrong place, check the base path setting before you try again.",
+        "Note: tarnbuild never changes files outside the workspace folder."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "tarnbuild latest reports",
+        "tarnbuild field guides",
+        "Contact the tarnbuild editors",
+        "tarnbuild uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the tarnbuild newsletter for weekly updates.",
+        "© 2026 tarnbuild. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Docs / tarnbuild / Guides",
+        "Version 3.1 (latest)",
+        "tarnbuild documentation sidebar",
+        "Edit this page",
+        "Was this page helpful? Yes No"
+      ],
+      "tables": []
+    },
+    {
+      "file": "docs-03.html",
+      "kind": "docs",
+      "must_recall": [
+        "fennel-sync: Sync two folders",
+        "fennel-sync copies changes between two folders in both directions. This page explains how to sync two folders and what to check when something goes wrong.",
+        "Install",
+        "Install fennel-sync with the package manager of your choice, then confirm the version before you continue.",
+        "fennel-sync --version",
+        "fennel-sync init --workspace demo3",
+        "Configure",
+        "Set options in the fennel-sync.toml file or pass them on the command line. The following options are the most common ones.",
+        "--dry-run list changes without applying them.",
+        "--delete remove files missing from the source.",
+        "--exclude skip files that match a pattern.",
+        "Troubleshooting",
+        "If a file is copied twice, inspect the exclude patterns before you try again.",
+        "Note: fennel-sync never changes files outside the workspace folder."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "fennel-sync latest reports",
+        "fennel-sync field guides",
+        "Contact the fennel-sync editors",
+        "fennel-sync uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the fennel-sync newsletter for weekly updates.",
+        "© 2026 fennel-sync. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Docs / fennel-sync / Guides",
+        "Version 4.2 (latest)",
+        "Related stories from fennel-sync",
+        "Getting started with fennel-sync",
+        "fennel-sync API reference",
+        "fennel-sync release notes",
+        "Migrating to fennel-sync 4.2",
+        "fennel-sync documentation sidebar",
+        "Edit this page",
+        "Was this page helpful? Yes No"
+      ],
+      "tables": []
+    },
+    {
+      "file": "docs-04.html",
+      "kind": "docs",
+      "must_recall": [
+        "loomtest: Run a test suite",
+        "loomtest runs small test files and prints a summary. This page explains how to run a test suite and what to check when something goes wrong.",
+        "Install",
+        "Install loomtest with the package manager of your choice, then confirm the version before you continue.",
+        "loomtest --version",
+        "loomtest init --workspace demo4",
+        "Configure",
+        "Set options in the loomtest.toml file or pass them on the command line. The following options are the most common ones.",
+        "--workers set the number of parallel workers.",
+        "--seed fix the random seed.",
+        "--tag run only tests with this tag.",
+        "Troubleshooting",
+        "If tests pass alone but fail together, run with one worker to isolate state before you try again.",
+        "Note: loomtest never changes files outside the workspace folder."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "loomtest latest reports",
+        "loomtest field guides",
+        "Contact the loomtest editors",
+        "loomtest uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the loomtest newsletter for weekly updates.",
+        "© 2026 loomtest. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Docs / loomtest / Guides",
+        "Version 2.3 (latest)",
+        "loomtest documentation sidebar",
+        "Edit this page",
+        "Was this page helpful? Yes No"
+      ],
+      "tables": []
+    },
+    {
+      "file": "docs-05.html",
+      "kind": "docs",
+      "must_recall": [
+        "cobaltlog: Read structured logs",
+        "cobaltlog filters and summarizes structured log files. This page explains how to read structured logs and what to check when something goes wrong.",
+        "Install",
+        "Install cobaltlog with the package manager of your choice, then confirm the version before you continue.",
+        "cobaltlog --version",
+        "cobaltlog init --workspace demo5",
+        "Configure",
+        "Set options in the cobaltlog.toml file or pass them on the command line. The following options are the most common ones.",
+        "--since show entries after a time.",
+        "--level show one severity level.",
+        "--group group entries by a field.",
+        "Troubleshooting",
+        "If timestamps look shifted, confirm the log time zone before you try again.",
+        "Note: cobaltlog never changes files outside the workspace folder."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "cobaltlog latest reports",
+        "cobaltlog field guides",
+        "Contact the cobaltlog editors",
+        "cobaltlog uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the cobaltlog newsletter for weekly updates.",
+        "© 2026 cobaltlog. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Docs / cobaltlog / Guides",
+        "Version 3.4 (latest)",
+        "Related stories from cobaltlog",
+        "Getting started with cobaltlog",
+        "cobaltlog API reference",
+        "cobaltlog release notes",
+        "Migrating to cobaltlog 3.4",
+        "cobaltlog documentation sidebar",
+        "Edit this page",
+        "Was this page helpful? Yes No"
+      ],
+      "tables": []
+    },
+    {
+      "file": "docs-06.html",
+      "kind": "docs",
+      "must_recall": [
+        "ivyrelay: Forward local messages",
+        "ivyrelay relays messages between local services. This page explains how to forward local messages and what to check when something goes wrong.",
+        "Install",
+        "Install ivyrelay with the package manager of your choice, then confirm the version before you continue.",
+        "ivyrelay --version",
+        "ivyrelay init --workspace demo6",
+        "Configure",
+        "Set options in the ivyrelay.toml file or pass them on the command line. The following options are the most common ones.",
+        "--port choose the listening port.",
+        "--buffer set the queue length.",
+        "--retry set how often to resend.",
+        "Troubleshooting",
+        "If messages arrive late, raise the buffer length before you try again.",
+        "Note: ivyrelay never changes files outside the workspace folder."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "ivyrelay latest reports",
+        "ivyrelay field guides",
+        "Contact the ivyrelay editors",
+        "ivyrelay uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the ivyrelay newsletter for weekly updates.",
+        "© 2026 ivyrelay. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Docs / ivyrelay / Guides",
+        "Version 4.5 (latest)",
+        "ivyrelay documentation sidebar",
+        "Edit this page",
+        "Was this page helpful? Yes No"
+      ],
+      "tables": []
+    },
+    {
+      "file": "docs-07.html",
+      "kind": "docs",
+      "must_recall": [
+        "mosswatch: Watch files for changes",
+        "mosswatch runs a command whenever a file changes. This page explains how to watch files for changes and what to check when something goes wrong.",
+        "Install",
+        "Install mosswatch with the package manager of your choice, then confirm the version before you continue.",
+        "mosswatch --version",
+        "mosswatch init --workspace demo7",
+        "Configure",
+        "Set options in the mosswatch.toml file or pass them on the command line. The following options are the most common ones.",
+        "--debounce wait before running again.",
+        "--glob choose which files to watch.",
+        "--clear clear the screen between runs.",
+        "Troubleshooting",
+        "If the command runs twice, increase the debounce delay before you try again.",
+        "Note: mosswatch never changes files outside the workspace folder."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "mosswatch latest reports",
+        "mosswatch field guides",
+        "Contact the mosswatch editors",
+        "mosswatch uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the mosswatch newsletter for weekly updates.",
+        "© 2026 mosswatch. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Docs / mosswatch / Guides",
+        "Version 2.6 (latest)",
+        "Related stories from mosswatch",
+        "Getting started with mosswatch",
+        "mosswatch API reference",
+        "mosswatch release notes",
+        "Migrating to mosswatch 2.6",
+        "mosswatch documentation sidebar",
+        "Edit this page",
+        "Was this page helpful? Yes No"
+      ],
+      "tables": []
+    },
+    {
+      "file": "docs-08.html",
+      "kind": "docs",
+      "must_recall": [
+        "pebblepack: Package a release",
+        "pebblepack bundles files into a single archive. This page explains how to package a release and what to check when something goes wrong.",
+        "Install",
+        "Install pebblepack with the package manager of your choice, then confirm the version before you continue.",
+        "pebblepack --version",
+        "pebblepack init --workspace demo8",
+        "Configure",
+        "Set options in the pebblepack.toml file or pass them on the command line. The following options are the most common ones.",
+        "--level set the compression level.",
+        "--manifest write a list of included files.",
+        "--sign attach a signature file.",
+        "Troubleshooting",
+        "If the archive is too large, exclude build caches before you try again.",
+        "Note: pebblepack never changes files outside the workspace folder."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "pebblepack latest reports",
+        "pebblepack field guides",
+        "Contact the pebblepack editors",
+        "pebblepack uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the pebblepack newsletter for weekly updates.",
+        "© 2026 pebblepack. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Docs / pebblepack / Guides",
+        "Version 3.7 (latest)",
+        "pebblepack documentation sidebar",
+        "Edit this page",
+        "Was this page helpful? Yes No"
+      ],
+      "tables": []
+    },
+    {
+      "file": "docs-09.html",
+      "kind": "docs",
+      "must_recall": [
+        "saltgrid: Plan a batch job",
+        "saltgrid plans batch jobs across a small cluster. This page explains how to plan a batch job and what to check when something goes wrong.",
+        "Install",
+        "Install saltgrid with the package manager of your choice, then confirm the version before you continue.",
+        "saltgrid --version",
+        "saltgrid init --workspace demo9",
+        "Configure",
+        "Set options in the saltgrid.toml file or pass them on the command line. The following options are the most common ones.",
+        "--nodes set how many nodes to use.",
+        "--queue pick the job queue.",
+        "--timeout stop jobs that run too long.",
+        "Troubleshooting",
+        "If jobs wait in the queue, reduce the node request before you try again.",
+        "Note: saltgrid never changes files outside the workspace folder."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "saltgrid latest reports",
+        "saltgrid field guides",
+        "Contact the saltgrid editors",
+        "saltgrid uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the saltgrid newsletter for weekly updates.",
+        "© 2026 saltgrid. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Docs / saltgrid / Guides",
+        "Version 4.8 (latest)",
+        "Related stories from saltgrid",
+        "Getting started with saltgrid",
+        "saltgrid API reference",
+        "saltgrid release notes",
+        "Migrating to saltgrid 4.8",
+        "saltgrid documentation sidebar",
+        "Edit this page",
+        "Was this page helpful? Yes No"
+      ],
+      "tables": []
+    },
+    {
+      "file": "docs-10.html",
+      "kind": "docs",
+      "must_recall": [
+        "thistlenote: Search a note archive",
+        "thistlenote indexes and searches a folder of notes. This page explains how to search a note archive and what to check when something goes wrong.",
+        "Install",
+        "Install thistlenote with the package manager of your choice, then confirm the version before you continue.",
+        "thistlenote --version",
+        "thistlenote init --workspace demo10",
+        "Configure",
+        "Set options in the thistlenote.toml file or pass them on the command line. The following options are the most common ones.",
+        "--index choose where the index is stored.",
+        "--fuzzy allow small spelling differences.",
+        "--limit cap the number of results.",
+        "Troubleshooting",
+        "If results look stale, rebuild the index before you try again.",
+        "Note: thistlenote never changes files outside the workspace folder."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "thistlenote latest reports",
+        "thistlenote field guides",
+        "Contact the thistlenote editors",
+        "thistlenote uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the thistlenote newsletter for weekly updates.",
+        "© 2026 thistlenote. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Docs / thistlenote / Guides",
+        "Version 2.9 (latest)",
+        "thistlenote documentation sidebar",
+        "Edit this page",
+        "Was this page helpful? Yes No"
+      ],
+      "tables": []
+    },
+    {
+      "file": "docs-11.html",
+      "kind": "docs",
+      "must_recall": [
+        "umberfetch: Download a dataset",
+        "umberfetch downloads files listed in a plan file. This page explains how to download a dataset and what to check when something goes wrong.",
+        "Install",
+        "Install umberfetch with the package manager of your choice, then confirm the version before you continue.",
+        "umberfetch --version",
+        "umberfetch init --workspace demo11",
+        "Configure",
+        "Set options in the umberfetch.toml file or pass them on the command line. The following options are the most common ones.",
+        "--plan name the plan file.",
+        "--parallel set how many downloads run at once.",
+        "--verify check each file after download.",
+        "Troubleshooting",
+        "If a download stops halfway, rerun with the same plan before you try again.",
+        "Note: umberfetch never changes files outside the workspace folder."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "umberfetch latest reports",
+        "umberfetch field guides",
+        "Contact the umberfetch editors",
+        "umberfetch uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the umberfetch newsletter for weekly updates.",
+        "© 2026 umberfetch. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Docs / umberfetch / Guides",
+        "Version 3.10 (latest)",
+        "Related stories from umberfetch",
+        "Getting started with umberfetch",
+        "umberfetch API reference",
+        "umberfetch release notes",
+        "Migrating to umberfetch 3.10",
+        "umberfetch documentation sidebar",
+        "Edit this page",
+        "Was this page helpful? Yes No"
+      ],
+      "tables": []
+    },
+    {
+      "file": "table-01.html",
+      "kind": "table",
+      "must_recall": [
+        "Pond temperature log",
+        "The table below lists the pond temperature figures collected by volunteers over one season. Each row covers a single location and each column a separate visit.",
+        "All pond temperature values were entered by hand and checked against the field sheets before this page was published."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "Pond Data Desk latest reports",
+        "Pond Data Desk field guides",
+        "Contact the Pond Data Desk editors",
+        "Pond Data Desk uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the Pond Data Desk newsletter for weekly updates.",
+        "© 2026 Pond Data Desk. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Download the full pond temperature dataset as CSV",
+        "Related stories from Pond Data Desk",
+        "More pond temperature tables 1",
+        "How we check pond temperature data 1"
+      ],
+      "tables": [
+        [
+          [
+            1,
+            1,
+            1,
+            1,
+            true,
+            "Station"
+          ],
+          [
+            1,
+            2,
+            1,
+            1,
+            true,
+            "Morning"
+          ],
+          [
+            1,
+            3,
+            1,
+            1,
+            true,
+            "Noon"
+          ],
+          [
+            1,
+            4,
+            1,
+            1,
+            true,
+            "Evening"
+          ],
+          [
+            2,
+            1,
+            1,
+            1,
+            false,
+            "Reed edge"
+          ],
+          [
+            2,
+            2,
+            1,
+            1,
+            false,
+            "6.0"
+          ],
+          [
+            2,
+            3,
+            1,
+            1,
+            false,
+            "9.0"
+          ],
+          [
+            2,
+            4,
+            1,
+            1,
+            false,
+            "12.0"
+          ],
+          [
+            3,
+            1,
+            1,
+            1,
+            false,
+            "Open water"
+          ],
+          [
+            3,
+            2,
+            1,
+            1,
+            false,
+            "9.0"
+          ],
+          [
+            3,
+            3,
+            1,
+            1,
+            false,
+            "13.5"
+          ],
+          [
+            3,
+            4,
+            1,
+            1,
+            false,
+            "18.0"
+          ],
+          [
+            4,
+            1,
+            1,
+            1,
+            false,
+            "Culvert"
+          ],
+          [
+            4,
+            2,
+            1,
+            1,
+            false,
+            "12.0"
+          ],
+          [
+            4,
+            3,
+            1,
+            1,
+            false,
+            "18.0"
+          ],
+          [
+            4,
+            4,
+            1,
+            1,
+            false,
+            "24.0"
+          ],
+          [
+            5,
+            1,
+            1,
+            1,
+            false,
+            "Spring inlet"
+          ],
+          [
+            5,
+            2,
+            1,
+            1,
+            false,
+            "15.0"
+          ],
+          [
+            5,
+            3,
+            1,
+            1,
+            false,
+            "22.5"
+          ],
+          [
+            5,
+            4,
+            1,
+            1,
+            false,
+            "30.0"
+          ],
+          [
+            6,
+            1,
+            1,
+            1,
+            false,
+            "Shaded bank"
+          ],
+          [
+            6,
+            2,
+            1,
+            1,
+            false,
+            "18.0"
+          ],
+          [
+            6,
+            3,
+            1,
+            1,
+            false,
+            "27.0"
+          ],
+          [
+            6,
+            4,
+            1,
+            1,
+            false,
+            "36.0"
+          ]
+        ]
+      ]
+    },
+    {
+      "file": "table-02.html",
+      "kind": "table",
+      "must_recall": [
+        "Seed germination trial",
+        "The table below lists the seed germination figures collected by volunteers over one season. Each row covers a single location and each column a separate visit.",
+        "All seed germination values were entered by hand and checked against the field sheets before this page was published."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "Seed Data Desk latest reports",
+        "Seed Data Desk field guides",
+        "Contact the Seed Data Desk editors",
+        "Seed Data Desk uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the Seed Data Desk newsletter for weekly updates.",
+        "© 2026 Seed Data Desk. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Download the full seed germination dataset as CSV"
+      ],
+      "tables": [
+        [
+          [
+            1,
+            1,
+            2,
+            1,
+            true,
+            "Tray"
+          ],
+          [
+            1,
+            2,
+            1,
+            2,
+            true,
+            "Day 3 to Day 9"
+          ],
+          [
+            1,
+            4,
+            2,
+            1,
+            true,
+            "Mean"
+          ],
+          [
+            2,
+            2,
+            1,
+            1,
+            true,
+            "Day 3"
+          ],
+          [
+            2,
+            3,
+            1,
+            1,
+            true,
+            "Day 9"
+          ],
+          [
+            3,
+            1,
+            1,
+            1,
+            false,
+            "Clay mix"
+          ],
+          [
+            3,
+            2,
+            1,
+            1,
+            false,
+            "8.0"
+          ],
+          [
+            3,
+            3,
+            1,
+            1,
+            false,
+            "12.0"
+          ],
+          [
+            3,
+            4,
+            1,
+            1,
+            false,
+            "16.0"
+          ],
+          [
+            4,
+            1,
+            1,
+            1,
+            false,
+            "Sand mix"
+          ],
+          [
+            4,
+            2,
+            1,
+            1,
+            false,
+            "12.0"
+          ],
+          [
+            4,
+            3,
+            1,
+            1,
+            false,
+            "18.0"
+          ],
+          [
+            4,
+            4,
+            1,
+            1,
+            false,
+            "24.0"
+          ],
+          [
+            5,
+            1,
+            1,
+            1,
+            false,
+            "Peat mix"
+          ],
+          [
+            5,
+            2,
+            1,
+            1,
+            false,
+            "16.0"
+          ],
+          [
+            5,
+            3,
+            1,
+            1,
+            false,
+            "24.0"
+          ],
+          [
+            5,
+            4,
+            1,
+            1,
+            false,
+            "32.0"
+          ],
+          [
+            6,
+            1,
+            1,
+            1,
+            false,
+            "Loam mix"
+          ],
+          [
+            6,
+            2,
+            1,
+            1,
+            false,
+            "20.0"
+          ],
+          [
+            6,
+            3,
+            1,
+            1,
+            false,
+            "30.0"
+          ],
+          [
+            6,
+            4,
+            1,
+            1,
+            false,
+            "40.0"
+          ]
+        ]
+      ]
+    },
+    {
+      "file": "table-03.html",
+      "kind": "table",
+      "must_recall": [
+        "Trail counter totals",
+        "The table below lists the trail counter figures collected by volunteers over one season. Each row covers a single location and each column a separate visit.",
+        "All trail counter values were entered by hand and checked against the field sheets before this page was published."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "Trail Data Desk latest reports",
+        "Trail Data Desk field guides",
+        "Contact the Trail Data Desk editors",
+        "Trail Data Desk uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the Trail Data Desk newsletter for weekly updates.",
+        "© 2026 Trail Data Desk. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Download the full trail counter dataset as CSV",
+        "Related stories from Trail Data Desk",
+        "More trail counter tables 3",
+        "How we check trail counter data 3"
+      ],
+      "tables": [
+        [
+          [
+            1,
+            1,
+            1,
+            1,
+            true,
+            "Trail"
+          ],
+          [
+            1,
+            2,
+            1,
+            1,
+            true,
+            "Weekday"
+          ],
+          [
+            1,
+            3,
+            1,
+            1,
+            true,
+            "Weekend"
+          ],
+          [
+            1,
+            4,
+            1,
+            1,
+            true,
+            "Holiday"
+          ],
+          [
+            2,
+            1,
+            1,
+            1,
+            false,
+            "Ridge loop"
+          ],
+          [
+            2,
+            2,
+            1,
+            1,
+            false,
+            "10.0"
+          ],
+          [
+            2,
+            3,
+            1,
+            1,
+            false,
+            "15.0"
+          ],
+          [
+            2,
+            4,
+            1,
+            1,
+            false,
+            "20.0"
+          ],
+          [
+            3,
+            1,
+            1,
+            1,
+            false,
+            "Mill path"
+          ],
+          [
+            3,
+            2,
+            1,
+            1,
+            false,
+            "15.0"
+          ],
+          [
+            3,
+            3,
+            1,
+            1,
+            false,
+            "22.5"
+          ],
+          [
+            3,
+            4,
+            1,
+            1,
+            false,
+            "30.0"
+          ],
+          [
+            4,
+            1,
+            1,
+            1,
+            false,
+            "Lake shore"
+          ],
+          [
+            4,
+            2,
+            1,
+            1,
+            false,
+            "20.0"
+          ],
+          [
+            4,
+            3,
+            1,
+            1,
+            false,
+            "30.0"
+          ],
+          [
+            4,
+            4,
+            1,
+            1,
+            false,
+            "40.0"
+          ],
+          [
+            5,
+            1,
+            1,
+            1,
+            false,
+            "Pine walk"
+          ],
+          [
+            5,
+            2,
+            1,
+            1,
+            false,
+            "25.0"
+          ],
+          [
+            5,
+            3,
+            1,
+            1,
+            false,
+            "37.5"
+          ],
+          [
+            5,
+            4,
+            1,
+            1,
+            false,
+            "50.0"
+          ],
+          [
+            6,
+            1,
+            1,
+            1,
+            false,
+            "Quarry steps"
+          ],
+          [
+            6,
+            2,
+            1,
+            1,
+            false,
+            "30.0"
+          ],
+          [
+            6,
+            3,
+            1,
+            1,
+            false,
+            "45.0"
+          ],
+          [
+            6,
+            4,
+            1,
+            1,
+            false,
+            "60.0"
+          ]
+        ]
+      ]
+    },
+    {
+      "file": "table-04.html",
+      "kind": "table",
+      "must_recall": [
+        "Rain gauge summary",
+        "The table below lists the rain gauge figures collected by volunteers over one season. Each row covers a single location and each column a separate visit.",
+        "All rain gauge values were entered by hand and checked against the field sheets before this page was published."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "Rain Data Desk latest reports",
+        "Rain Data Desk field guides",
+        "Contact the Rain Data Desk editors",
+        "Rain Data Desk uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the Rain Data Desk newsletter for weekly updates.",
+        "© 2026 Rain Data Desk. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Download the full rain gauge dataset as CSV"
+      ],
+      "tables": [
+        [
+          [
+            1,
+            1,
+            1,
+            1,
+            true,
+            "Group"
+          ],
+          [
+            1,
+            2,
+            1,
+            1,
+            true,
+            "Gauge"
+          ],
+          [
+            1,
+            3,
+            1,
+            1,
+            true,
+            "Week 1"
+          ],
+          [
+            1,
+            4,
+            1,
+            1,
+            true,
+            "Week 2"
+          ],
+          [
+            2,
+            1,
+            2,
+            1,
+            true,
+            "North block"
+          ],
+          [
+            2,
+            2,
+            1,
+            1,
+            false,
+            "North roof"
+          ],
+          [
+            2,
+            3,
+            1,
+            1,
+            false,
+            "12.0"
+          ],
+          [
+            2,
+            4,
+            1,
+            1,
+            false,
+            "18.0"
+          ],
+          [
+            3,
+            2,
+            1,
+            1,
+            false,
+            "School yard"
+          ],
+          [
+            3,
+            3,
+            1,
+            1,
+            false,
+            "18.0"
+          ],
+          [
+            3,
+            4,
+            1,
+            1,
+            false,
+            "27.0"
+          ],
+          [
+            4,
+            1,
+            2,
+            1,
+            true,
+            "South block"
+          ],
+          [
+            4,
+            2,
+            1,
+            1,
+            false,
+            "Orchard"
+          ],
+          [
+            4,
+            3,
+            1,
+            1,
+            false,
+            "24.0"
+          ],
+          [
+            4,
+            4,
+            1,
+            1,
+            false,
+            "36.0"
+          ],
+          [
+            5,
+            2,
+            1,
+            1,
+            false,
+            "Hill farm"
+          ],
+          [
+            5,
+            3,
+            1,
+            1,
+            false,
+            "30.0"
+          ],
+          [
+            5,
+            4,
+            1,
+            1,
+            false,
+            "45.0"
+          ]
+        ]
+      ]
+    },
+    {
+      "file": "table-05.html",
+      "kind": "table",
+      "must_recall": [
+        "Soil sample moisture",
+        "The table below lists the soil moisture figures collected by volunteers over one season. Each row covers a single location and each column a separate visit.",
+        "All soil moisture values were entered by hand and checked against the field sheets before this page was published."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "Soil Data Desk latest reports",
+        "Soil Data Desk field guides",
+        "Contact the Soil Data Desk editors",
+        "Soil Data Desk uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the Soil Data Desk newsletter for weekly updates.",
+        "© 2026 Soil Data Desk. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Download the full soil moisture dataset as CSV",
+        "Related stories from Soil Data Desk",
+        "More soil moisture tables 5",
+        "How we check soil moisture data 5"
+      ],
+      "tables": [
+        [
+          [
+            1,
+            1,
+            1,
+            1,
+            true,
+            "Sample"
+          ],
+          [
+            1,
+            2,
+            1,
+            1,
+            true,
+            "Top layer"
+          ],
+          [
+            1,
+            3,
+            1,
+            1,
+            true,
+            "Middle"
+          ],
+          [
+            1,
+            4,
+            1,
+            1,
+            true,
+            "Deep"
+          ],
+          [
+            2,
+            1,
+            1,
+            1,
+            false,
+            "Plot A"
+          ],
+          [
+            2,
+            2,
+            1,
+            1,
+            false,
+            "14.0"
+          ],
+          [
+            2,
+            3,
+            1,
+            1,
+            false,
+            "21.0"
+          ],
+          [
+            2,
+            4,
+            1,
+            1,
+            false,
+            "28.0"
+          ],
+          [
+            3,
+            1,
+            1,
+            1,
+            false,
+            "Plot B"
+          ],
+          [
+            3,
+            2,
+            1,
+            1,
+            false,
+            "21.0"
+          ],
+          [
+            3,
+            3,
+            1,
+            1,
+            false,
+            "31.5"
+          ],
+          [
+            3,
+            4,
+            1,
+            1,
+            false,
+            "42.0"
+          ],
+          [
+            4,
+            1,
+            1,
+            1,
+            false,
+            "Plot C"
+          ],
+          [
+            4,
+            2,
+            1,
+            1,
+            false,
+            "28.0"
+          ],
+          [
+            4,
+            3,
+            1,
+            1,
+            false,
+            "42.0"
+          ],
+          [
+            4,
+            4,
+            1,
+            1,
+            false,
+            "56.0"
+          ],
+          [
+            5,
+            1,
+            1,
+            1,
+            false,
+            "Plot D"
+          ],
+          [
+            5,
+            2,
+            1,
+            1,
+            false,
+            "35.0"
+          ],
+          [
+            5,
+            3,
+            1,
+            1,
+            false,
+            "52.5"
+          ],
+          [
+            5,
+            4,
+            1,
+            1,
+            false,
+            "70.0"
+          ],
+          [
+            6,
+            1,
+            1,
+            1,
+            false,
+            "Plot E"
+          ],
+          [
+            6,
+            2,
+            1,
+            1,
+            false,
+            "42.0"
+          ],
+          [
+            6,
+            3,
+            1,
+            1,
+            false,
+            "63.0"
+          ],
+          [
+            6,
+            4,
+            1,
+            1,
+            false,
+            "84.0"
+          ]
+        ]
+      ]
+    },
+    {
+      "file": "table-06.html",
+      "kind": "table",
+      "must_recall": [
+        "Library loan counts",
+        "The table below lists the loan count figures collected by volunteers over one season. Each row covers a single location and each column a separate visit.",
+        "All loan count values were entered by hand and checked against the field sheets before this page was published."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "Library Data Desk latest reports",
+        "Library Data Desk field guides",
+        "Contact the Library Data Desk editors",
+        "Library Data Desk uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the Library Data Desk newsletter for weekly updates.",
+        "© 2026 Library Data Desk. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Download the full loan count dataset as CSV"
+      ],
+      "tables": [
+        [
+          [
+            1,
+            1,
+            1,
+            1,
+            true,
+            "Branch"
+          ],
+          [
+            1,
+            2,
+            1,
+            1,
+            true,
+            "Books"
+          ],
+          [
+            1,
+            3,
+            1,
+            1,
+            true,
+            "Journals"
+          ],
+          [
+            1,
+            4,
+            1,
+            1,
+            true,
+            "Maps"
+          ],
+          [
+            2,
+            1,
+            1,
+            1,
+            false,
+            "Central"
+          ],
+          [
+            2,
+            2,
+            1,
+            1,
+            false,
+            "16.0"
+          ],
+          [
+            2,
+            3,
+            1,
+            1,
+            false,
+            "24.0"
+          ],
+          [
+            2,
+            4,
+            1,
+            1,
+            false,
+            "32.0"
+          ],
+          [
+            3,
+            1,
+            1,
+            1,
+            false,
+            "Harbor"
+          ],
+          [
+            3,
+            2,
+            1,
+            1,
+            false,
+            "24.0"
+          ],
+          [
+            3,
+            3,
+            1,
+            1,
+            false,
+            "36.0"
+          ],
+          [
+            3,
+            4,
+            1,
+            1,
+            false,
+            "48.0"
+          ],
+          [
+            4,
+            1,
+            1,
+            1,
+            false,
+            "Hillside"
+          ],
+          [
+            4,
+            2,
+            1,
+            1,
+            false,
+            "32.0"
+          ],
+          [
+            4,
+            3,
+            1,
+            1,
+            false,
+            "48.0"
+          ],
+          [
+            4,
+            4,
+            1,
+            1,
+            false,
+            "64.0"
+          ],
+          [
+            5,
+            1,
+            1,
+            1,
+            true,
+            "Remark"
+          ],
+          [
+            5,
+            2,
+            1,
+            3,
+            false,
+            "No reading was taken for mill road"
+          ]
+        ]
+      ]
+    },
+    {
+      "file": "table-07.html",
+      "kind": "table",
+      "must_recall": [
+        "Bird ring recoveries",
+        "The table below lists the ring recovery figures collected by volunteers over one season. Each row covers a single location and each column a separate visit.",
+        "All ring recovery values were entered by hand and checked against the field sheets before this page was published."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "Bird Data Desk latest reports",
+        "Bird Data Desk field guides",
+        "Contact the Bird Data Desk editors",
+        "Bird Data Desk uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the Bird Data Desk newsletter for weekly updates.",
+        "© 2026 Bird Data Desk. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Download the full ring recovery dataset as CSV",
+        "Related stories from Bird Data Desk",
+        "More ring recovery tables 7",
+        "How we check ring recovery data 7"
+      ],
+      "tables": [
+        [
+          [
+            1,
+            1,
+            1,
+            1,
+            true,
+            "Site"
+          ],
+          [
+            1,
+            2,
+            1,
+            1,
+            true,
+            "Spring"
+          ],
+          [
+            1,
+            3,
+            1,
+            1,
+            true,
+            "Summer"
+          ],
+          [
+            1,
+            4,
+            1,
+            1,
+            true,
+            "Autumn"
+          ],
+          [
+            2,
+            1,
+            1,
+            1,
+            false,
+            "Marsh hide"
+          ],
+          [
+            2,
+            2,
+            1,
+            1,
+            false,
+            "18.0"
+          ],
+          [
+            2,
+            3,
+            1,
+            1,
+            false,
+            "27.0"
+          ],
+          [
+            2,
+            4,
+            1,
+            1,
+            false,
+            "36.0"
+          ],
+          [
+            3,
+            1,
+            1,
+            1,
+            false,
+            "Lighthouse"
+          ],
+          [
+            3,
+            2,
+            1,
+            1,
+            false,
+            "27.0"
+          ],
+          [
+            3,
+            3,
+            1,
+            1,
+            false,
+            "40.5"
+          ],
+          [
+            3,
+            4,
+            1,
+            1,
+            false,
+            "54.0"
+          ],
+          [
+            4,
+            1,
+            1,
+            1,
+            false,
+            "Pine belt"
+          ],
+          [
+            4,
+            2,
+            1,
+            1,
+            false,
+            "36.0"
+          ],
+          [
+            4,
+            3,
+            1,
+            1,
+            false,
+            "54.0"
+          ],
+          [
+            4,
+            4,
+            1,
+            1,
+            false,
+            "72.0"
+          ],
+          [
+            5,
+            1,
+            1,
+            1,
+            false,
+            "Salt flats"
+          ],
+          [
+            5,
+            2,
+            1,
+            1,
+            false,
+            "45.0"
+          ],
+          [
+            5,
+            3,
+            1,
+            1,
+            false,
+            "67.5"
+          ],
+          [
+            5,
+            4,
+            1,
+            1,
+            false,
+            "90.0"
+          ],
+          [
+            6,
+            1,
+            1,
+            1,
+            false,
+            "Dune slack"
+          ],
+          [
+            6,
+            2,
+            1,
+            1,
+            false,
+            "54.0"
+          ],
+          [
+            6,
+            3,
+            1,
+            1,
+            false,
+            "81.0"
+          ],
+          [
+            6,
+            4,
+            1,
+            1,
+            false,
+            "108.0"
+          ]
+        ]
+      ]
+    },
+    {
+      "file": "table-08.html",
+      "kind": "table",
+      "must_recall": [
+        "Bridge load readings",
+        "The table below lists the load reading figures collected by volunteers over one season. Each row covers a single location and each column a separate visit.",
+        "All load reading values were entered by hand and checked against the field sheets before this page was published."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "Bridge Data Desk latest reports",
+        "Bridge Data Desk field guides",
+        "Contact the Bridge Data Desk editors",
+        "Bridge Data Desk uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the Bridge Data Desk newsletter for weekly updates.",
+        "© 2026 Bridge Data Desk. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Download the full load reading dataset as CSV"
+      ],
+      "tables": [
+        [
+          [
+            1,
+            1,
+            2,
+            1,
+            true,
+            "Span"
+          ],
+          [
+            1,
+            2,
+            1,
+            2,
+            true,
+            "Dawn to Dusk"
+          ],
+          [
+            1,
+            4,
+            2,
+            1,
+            true,
+            "Mean"
+          ],
+          [
+            2,
+            2,
+            1,
+            1,
+            true,
+            "Dawn"
+          ],
+          [
+            2,
+            3,
+            1,
+            1,
+            true,
+            "Dusk"
+          ],
+          [
+            3,
+            1,
+            1,
+            1,
+            false,
+            "East span"
+          ],
+          [
+            3,
+            2,
+            1,
+            1,
+            false,
+            "20.0"
+          ],
+          [
+            3,
+            3,
+            1,
+            1,
+            false,
+            "30.0"
+          ],
+          [
+            3,
+            4,
+            1,
+            1,
+            false,
+            "40.0"
+          ],
+          [
+            4,
+            1,
+            1,
+            1,
+            false,
+            "Centre span"
+          ],
+          [
+            4,
+            2,
+            1,
+            1,
+            false,
+            "30.0"
+          ],
+          [
+            4,
+            3,
+            1,
+            1,
+            false,
+            "45.0"
+          ],
+          [
+            4,
+            4,
+            1,
+            1,
+            false,
+            "60.0"
+          ],
+          [
+            5,
+            1,
+            1,
+            1,
+            false,
+            "West span"
+          ],
+          [
+            5,
+            2,
+            1,
+            1,
+            false,
+            "40.0"
+          ],
+          [
+            5,
+            3,
+            1,
+            1,
+            false,
+            "60.0"
+          ],
+          [
+            5,
+            4,
+            1,
+            1,
+            false,
+            "80.0"
+          ],
+          [
+            6,
+            1,
+            1,
+            1,
+            false,
+            "Approach"
+          ],
+          [
+            6,
+            2,
+            1,
+            1,
+            false,
+            "50.0"
+          ],
+          [
+            6,
+            3,
+            1,
+            1,
+            false,
+            "75.0"
+          ],
+          [
+            6,
+            4,
+            1,
+            1,
+            false,
+            "100.0"
+          ]
+        ]
+      ]
+    },
+    {
+      "file": "table-09.html",
+      "kind": "table",
+      "must_recall": [
+        "Water filter trials",
+        "The table below lists the filter trial figures collected by volunteers over one season. Each row covers a single location and each column a separate visit.",
+        "All filter trial values were entered by hand and checked against the field sheets before this page was published."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "Water Data Desk latest reports",
+        "Water Data Desk field guides",
+        "Contact the Water Data Desk editors",
+        "Water Data Desk uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the Water Data Desk newsletter for weekly updates.",
+        "© 2026 Water Data Desk. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Download the full filter trial dataset as CSV",
+        "Related stories from Water Data Desk",
+        "More filter trial tables 9",
+        "How we check filter trial data 9"
+      ],
+      "tables": [
+        [
+          [
+            1,
+            1,
+            1,
+            1,
+            true,
+            "Filter"
+          ],
+          [
+            1,
+            2,
+            1,
+            1,
+            true,
+            "Run 1"
+          ],
+          [
+            1,
+            3,
+            1,
+            1,
+            true,
+            "Run 2"
+          ],
+          [
+            1,
+            4,
+            1,
+            1,
+            true,
+            "Run 3"
+          ],
+          [
+            2,
+            1,
+            1,
+            1,
+            false,
+            "Ceramic"
+          ],
+          [
+            2,
+            2,
+            1,
+            1,
+            false,
+            "22.0"
+          ],
+          [
+            2,
+            3,
+            1,
+            1,
+            false,
+            "33.0"
+          ],
+          [
+            2,
+            4,
+            1,
+            1,
+            false,
+            "44.0"
+          ],
+          [
+            3,
+            1,
+            1,
+            1,
+            false,
+            "Sand bed"
+          ],
+          [
+            3,
+            2,
+            1,
+            1,
+            false,
+            "33.0"
+          ],
+          [
+            3,
+            3,
+            1,
+            1,
+            false,
+            "49.5"
+          ],
+          [
+            3,
+            4,
+            1,
+            1,
+            false,
+            "66.0"
+          ],
+          [
+            4,
+            1,
+            1,
+            1,
+            false,
+            "Carbon"
+          ],
+          [
+            4,
+            2,
+            1,
+            1,
+            false,
+            "44.0"
+          ],
+          [
+            4,
+            3,
+            1,
+            1,
+            false,
+            "66.0"
+          ],
+          [
+            4,
+            4,
+            1,
+            1,
+            false,
+            "88.0"
+          ],
+          [
+            5,
+            1,
+            1,
+            1,
+            false,
+            "Cloth"
+          ],
+          [
+            5,
+            2,
+            1,
+            1,
+            false,
+            "55.0"
+          ],
+          [
+            5,
+            3,
+            1,
+            1,
+            false,
+            "82.5"
+          ],
+          [
+            5,
+            4,
+            1,
+            1,
+            false,
+            "110.0"
+          ],
+          [
+            6,
+            1,
+            1,
+            1,
+            false,
+            "Membrane"
+          ],
+          [
+            6,
+            2,
+            1,
+            1,
+            false,
+            "66.0"
+          ],
+          [
+            6,
+            3,
+            1,
+            1,
+            false,
+            "99.0"
+          ],
+          [
+            6,
+            4,
+            1,
+            1,
+            false,
+            "132.0"
+          ]
+        ]
+      ]
+    },
+    {
+      "file": "table-10.html",
+      "kind": "table",
+      "must_recall": [
+        "Greenhouse humidity",
+        "The table below lists the humidity figures collected by volunteers over one season. Each row covers a single location and each column a separate visit.",
+        "All humidity values were entered by hand and checked against the field sheets before this page was published."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "Greenhouse Data Desk latest reports",
+        "Greenhouse Data Desk field guides",
+        "Contact the Greenhouse Data Desk editors",
+        "Greenhouse Data Desk uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the Greenhouse Data Desk newsletter for weekly updates.",
+        "© 2026 Greenhouse Data Desk. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Download the full humidity dataset as CSV"
+      ],
+      "tables": [
+        [
+          [
+            1,
+            1,
+            1,
+            1,
+            true,
+            "Group"
+          ],
+          [
+            1,
+            2,
+            1,
+            1,
+            true,
+            "Bay"
+          ],
+          [
+            1,
+            3,
+            1,
+            1,
+            true,
+            "Early"
+          ],
+          [
+            1,
+            4,
+            1,
+            1,
+            true,
+            "Mid"
+          ],
+          [
+            2,
+            1,
+            2,
+            1,
+            true,
+            "North block"
+          ],
+          [
+            2,
+            2,
+            1,
+            1,
+            false,
+            "Bay one"
+          ],
+          [
+            2,
+            3,
+            1,
+            1,
+            false,
+            "24.0"
+          ],
+          [
+            2,
+            4,
+            1,
+            1,
+            false,
+            "36.0"
+          ],
+          [
+            3,
+            2,
+            1,
+            1,
+            false,
+            "Bay two"
+          ],
+          [
+            3,
+            3,
+            1,
+            1,
+            false,
+            "36.0"
+          ],
+          [
+            3,
+            4,
+            1,
+            1,
+            false,
+            "54.0"
+          ],
+          [
+            4,
+            1,
+            2,
+            1,
+            true,
+            "South block"
+          ],
+          [
+            4,
+            2,
+            1,
+            1,
+            false,
+            "Bay three"
+          ],
+          [
+            4,
+            3,
+            1,
+            1,
+            false,
+            "48.0"
+          ],
+          [
+            4,
+            4,
+            1,
+            1,
+            false,
+            "72.0"
+          ],
+          [
+            5,
+            2,
+            1,
+            1,
+            false,
+            "Bay four"
+          ],
+          [
+            5,
+            3,
+            1,
+            1,
+            false,
+            "60.0"
+          ],
+          [
+            5,
+            4,
+            1,
+            1,
+            false,
+            "90.0"
+          ]
+        ]
+      ]
+    },
+    {
+      "file": "table-11.html",
+      "kind": "table",
+      "must_recall": [
+        "Market stall takings",
+        "The table below lists the stall takings figures collected by volunteers over one season. Each row covers a single location and each column a separate visit.",
+        "All stall takings values were entered by hand and checked against the field sheets before this page was published."
+      ],
+      "boilerplate": [
+        "Skip to main content",
+        "Market Data Desk latest reports",
+        "Market Data Desk field guides",
+        "Contact the Market Data Desk editors",
+        "Market Data Desk uses cookies to personalize your visit. Accept all cookies.",
+        "Subscribe to the Market Data Desk newsletter for weekly updates.",
+        "© 2026 Market Data Desk. All rights reserved.",
+        "Privacy policy and terms of use",
+        "Download the full stall takings dataset as CSV",
+        "Related stories from Market Data Desk",
+        "More stall takings tables 11",
+        "How we check stall takings data 11"
+      ],
+      "tables": [
+        [
+          [
+            1,
+            1,
+            1,
+            1,
+            true,
+            "Stall"
+          ],
+          [
+            1,
+            2,
+            1,
+            1,
+            true,
+            "Friday"
+          ],
+          [
+            1,
+            3,
+            1,
+            1,
+            true,
+            "Saturday"
+          ],
+          [
+            1,
+            4,
+            1,
+            1,
+            true,
+            "Sunday"
+          ],
+          [
+            2,
+            1,
+            1,
+            1,
+            false,
+            "Bread"
+          ],
+          [
+            2,
+            2,
+            1,
+            1,
+            false,
+            "26.0"
+          ],
+          [
+            2,
+            3,
+            1,
+            1,
+            false,
+            "39.0"
+          ],
+          [
+            2,
+            4,
+            1,
+            1,
+            false,
+            "52.0"
+          ],
+          [
+            3,
+            1,
+            1,
+            1,
+            false,
+            "Cheese"
+          ],
+          [
+            3,
+            2,
+            1,
+            1,
+            false,
+            "39.0"
+          ],
+          [
+            3,
+            3,
+            1,
+            1,
+            false,
+            "58.5"
+          ],
+          [
+            3,
+            4,
+            1,
+            1,
+            false,
+            "78.0"
+          ],
+          [
+            4,
+            1,
+            1,
+            1,
+            false,
+            "Honey"
+          ],
+          [
+            4,
+            2,
+            1,
+            1,
+            false,
+            "52.0"
+          ],
+          [
+            4,
+            3,
+            1,
+            1,
+            false,
+            "78.0"
+          ],
+          [
+            4,
+            4,
+            1,
+            1,
+            false,
+            "104.0"
+          ],
+          [
+            5,
+            1,
+            1,
+            1,
+            false,
+            "Plants"
+          ],
+          [
+            5,
+            2,
+            1,
+            1,
+            false,
+            "65.0"
+          ],
+          [
+            5,
+            3,
+            1,
+            1,
+            false,
+            "97.5"
+          ],
+          [
+            5,
+            4,
+            1,
+            1,
+            false,
+            "130.0"
+          ],
+          [
+            6,
+            1,
+            1,
+            1,
+            false,
+            "Pottery"
+          ],
+          [
+            6,
+            2,
+            1,
+            1,
+            false,
+            "78.0"
+          ],
+          [
+            6,
+            3,
+            1,
+            1,
+            false,
+            "117.0"
+          ],
+          [
+            6,
+            4,
+            1,
+            1,
+            false,
+            "156.0"
+          ]
+        ]
+      ]
+    }
+  ]
+}

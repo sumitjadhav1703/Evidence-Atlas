@@ -1,0 +1,20 @@
+{
+  "environment": {
+    "evidence_atlas": "0.1.0",
+    "fixed_clock": "2025-05-11T12:30:00Z",
+    "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+    "python": "3.13.14",
+    "trafilatura": "2.3.1"
+  },
+  "schema": "bench-citations/1",
+  "summary": {
+    "controls_verified": 100,
+    "errors_detected": 100,
+    "false_alarms": 0,
+    "false_verifications": 0,
+    "precision_percent": 100.0,
+    "recall_percent": 100.0,
+    "reports": 100
+  },
+  "test": "tests/test_m2_citations.py::test_seeded_fake_citation_detection_precision_and_recall"
+}
