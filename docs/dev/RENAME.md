@@ -26,7 +26,7 @@ Recommended order:
 1. Rename the repository on GitHub.
 2. Run `git remote set-url origin git@github.com:sumitjadhav1703/evidence-atlas.git` in every checkout.
 3. On a branch, replace `Frontier-Atlas-Skill` with `evidence-atlas` in the files below. Update the README marketplace command to `/plugin marketplace add sumitjadhav1703/evidence-atlas`, then run the full checks and merge.
-4. Add the PyPI pending publisher with repository name `evidence-atlas` (see `docs/dev/RELEASE.md`).
+4. Add the PyPI pending publisher with repository name `evidence-atlas` (see [RELEASE.md](RELEASE.md)).
 5. Tag and release.
 
 ## What GitHub redirects

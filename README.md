@@ -143,7 +143,7 @@ uv pip install --python eatlas-env --only-binary :all: --require-hashes -r requi
 uv pip install --python eatlas-env --no-index --no-deps ./dist/evidence_atlas-0.1.0-py3-none-any.whl
 ```
 
-A generated `capture` run goes into the managed runs directory. Supply `--out` when you want another location. Doctor repairs owned profile data and managed runs. Use `eatlas pack RUN` to rebuild derived files for a pack you created outside that directory.
+A generated `capture` run goes into the managed runs directory. Supply `--out` when you want another location. Doctor repairs owned profile data and managed runs. Use `eatlas pack RUN` to rebuild derived files for a pack you created outside that directory. Releases follow [docs/dev/RELEASE.md](docs/dev/RELEASE.md).
 
 ## Verified support
 
