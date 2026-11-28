@@ -10,7 +10,7 @@ $ eatlas check report.md --run RUN
 [exit 4]
 ```
 
-The source says 32 mm, so the made-up quote is rejected. This is recorded CLI output (see [the transcript](https://github.com/sumitjadhav1703/Frontier-Atlas-Skill/blob/main/docs/assets/demo-transcript.txt)). A bare anchor without a quote is checked only for existence, so paraphrases still need a human or agent to read the cited block.
+The source says 32 mm, so the made-up quote is rejected. This is recorded CLI output (see [the transcript](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/assets/demo-transcript.txt)). A bare anchor without a quote is checked only for existence, so paraphrases still need a human or agent to read the cited block.
 
 ## Install
 
@@ -26,7 +26,7 @@ If your shell cannot find `eatlas`, run `uv tool update-shell` and open a new te
 In Claude Code, add the plugin from this repository:
 
 ```text
-/plugin marketplace add sumitjadhav1703/Frontier-Atlas-Skill
+/plugin marketplace add sumitjadhav1703/Evidence-Atlas
 /plugin install evidence-atlas@evidence-atlas
 ```
 
@@ -95,7 +95,7 @@ python tools/skill_scan.py --format text
 python tools/determinism_manifest.py --out determinism.json
 ```
 
-`check_release_lock.py` compares `requirements-release.txt` with the locked export. `audit_report.py` fails on any advisory without a dated exception in `tools/audit-exceptions.json`, and on an audit that could not run or that does not cover every pin at its version. `skill_scan.py` checks the skill and plugin files for hidden characters, download-and-execute patterns, unpinned runners and launcher network use. CI compares the determinism manifest from all 12 test lanes. Measured benchmark results and their method are in [bench/README.md](https://github.com/sumitjadhav1703/Frontier-Atlas-Skill/blob/main/bench/README.md).
+`check_release_lock.py` compares `requirements-release.txt` with the locked export. `audit_report.py` fails on any advisory without a dated exception in `tools/audit-exceptions.json`, and on an audit that could not run or that does not cover every pin at its version. `skill_scan.py` checks the skill and plugin files for hidden characters, download-and-execute patterns, unpinned runners and launcher network use. CI compares the determinism manifest from all 12 test lanes. Measured benchmark results and their method are in [bench/README.md](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/bench/README.md).
 
 ## Development
 
@@ -143,21 +143,21 @@ uv pip install --python eatlas-env --only-binary :all: --require-hashes -r requi
 uv pip install --python eatlas-env --no-index --no-deps ./dist/evidence_atlas-0.1.0-py3-none-any.whl
 ```
 
-A generated `capture` run goes into the managed runs directory. Supply `--out` when you want another location. Doctor repairs owned profile data and managed runs. Use `eatlas pack RUN` to rebuild derived files for a pack you created outside that directory. Releases follow [docs/dev/RELEASE.md](https://github.com/sumitjadhav1703/Frontier-Atlas-Skill/blob/main/docs/dev/RELEASE.md).
+A generated `capture` run goes into the managed runs directory. Supply `--out` when you want another location. Doctor repairs owned profile data and managed runs. Use `eatlas pack RUN` to rebuild derived files for a pack you created outside that directory. Releases follow [docs/dev/RELEASE.md](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/dev/RELEASE.md).
 
 ## Verified support
 
 | Surface | Platform and version | Verification |
 | --- | --- | --- |
-| Installed CLI wheel | Windows and Linux x64, Apple Silicon and Intel macOS. Python 3.11–3.13. | The 12-job hosted matrix passed the installed-package tests, a scan of the skill bundle in the installed wheel, and a byte comparison of fixed-clock packs across all 12 lanes. Commit `1dd8dca`, [CI run 46153352122](https://github.com/sumitjadhav1703/Frontier-Atlas-Skill/actions/runs/46153352122). |
-| `uv tool install` of the wheel, off PATH | Ubuntu, Windows Server 2025, macOS arm64 and Intel, uv 0.12.5, Python 3.12 | `tools/install_smoke.py` in CI: install, setup preview and install, doctor, skill launcher (`run.sh` or `run.ps1`), repair of an edited skill, reinstall and uninstall. [CI run 46169209058](https://github.com/sumitjadhav1703/Frontier-Atlas-Skill/actions/runs/46169209058). |
+| Installed CLI wheel | Windows and Linux x64, Apple Silicon and Intel macOS. Python 3.11–3.13. | The 12-job hosted matrix passed the installed-package tests, a scan of the skill bundle in the installed wheel, and a byte comparison of fixed-clock packs across all 12 lanes. Commit `1dd8dca`, [CI run 46153352122](https://github.com/sumitjadhav1703/Evidence-Atlas/actions/runs/46153352122). |
+| `uv tool install` of the wheel, off PATH | Ubuntu, Windows Server 2025, macOS arm64 and Intel, uv 0.12.5, Python 3.12 | `tools/install_smoke.py` in CI: install, setup preview and install, doctor, skill launcher (`run.sh` or `run.ps1`), repair of an edited skill, reinstall and uninstall. [CI run 46169209058](https://github.com/sumitjadhav1703/Evidence-Atlas/actions/runs/46169209058). |
 | Claude Code plugin | Apple Silicon macOS, Claude Code 2.1.317 | Disposable-profile marketplace install and discovery of both skills. |
 | Codex plugin | Apple Silicon macOS, Codex CLI 0.166.0 | Disposable-profile marketplace install and a model-free App Server `plugin/read` enumeration of both skills. Standalone `skills/list` did not list the plugin skills. |
 | Skills CLI | Apple Silicon macOS, Skills CLI 1.8.1 | Offline listing in a disposable profile. |
 | Kiro Power and authenticated host sessions | Pending | A Kiro Power import and authenticated research sessions are unverified. `plugin.json` validates against the Agent Plugins 1.0.0 schema. |
 
-See [M3 evidence](https://github.com/sumitjadhav1703/Frontier-Atlas-Skill/blob/main/docs/evidence/M3.md) for exact commands and coverage.
+See [M3 evidence](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/evidence/M3.md) for exact commands and coverage.
 
 ## Project guide
 
-Open this checkout directly in Kiro or another editor. [HANDOFF.md](https://github.com/sumitjadhav1703/Frontier-Atlas-Skill/blob/main/docs/dev/HANDOFF.md) maps the code and current milestone. Use the [agent instructions](https://github.com/sumitjadhav1703/Frontier-Atlas-Skill/blob/main/AGENTS.md), [contribution guide](https://github.com/sumitjadhav1703/Frontier-Atlas-Skill/blob/main/CONTRIBUTING.md), and [verification gates](https://github.com/sumitjadhav1703/Frontier-Atlas-Skill/blob/main/docs/verification.md) when making changes. The [v0.1 contract](https://github.com/sumitjadhav1703/Frontier-Atlas-Skill/blob/main/docs/dev/CODEX_PLAN.md) and [roadmap](https://github.com/sumitjadhav1703/Frontier-Atlas-Skill/blob/main/docs/roadmap.md) describe the release order.
+Use the [agent instructions](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/AGENTS.md), [contribution guide](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/CONTRIBUTING.md), and [verification gates](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/verification.md) when making changes. The [roadmap](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/roadmap.md) lists what comes after v0.1.

@@ -52,9 +52,9 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/sumitjadhav1703/Frontier-Atlas-Skill"
-Issues = "https://github.com/sumitjadhav1703/Frontier-Atlas-Skill/issues"
-Source = "https://github.com/sumitjadhav1703/Frontier-Atlas-Skill"
+Homepage = "https://github.com/sumitjadhav1703/Evidence-Atlas"
+Issues = "https://github.com/sumitjadhav1703/Evidence-Atlas/issues"
+Source = "https://github.com/sumitjadhav1703/Evidence-Atlas"
 
 [project.scripts]
 eatlas = "evidence_atlas.cli:main"

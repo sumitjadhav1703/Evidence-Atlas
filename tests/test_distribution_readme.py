@@ -53,7 +53,7 @@ def test_install_section_has_the_two_paths():
     assert "uv tool install evidence-atlas\n" in install
     assert "eatlas setup --yes" in install
     assert "uv tool update-shell" in install
-    assert "/plugin marketplace add sumitjadhav1703/Frontier-Atlas-Skill" in install
+    assert "/plugin marketplace add sumitjadhav1703/Evidence-Atlas" in install
     assert f"/plugin install evidence-atlas@{MARKETPLACE['name']}" in install
     assert MARKETPLACE["name"] == "evidence-atlas"
 
@@ -102,7 +102,7 @@ def test_links_work_on_the_pypi_page():
 def test_absolute_repository_links_point_at_real_paths():
     import re
 
-    base = "https://github.com/sumitjadhav1703/Frontier-Atlas-Skill/"
+    base = "https://github.com/sumitjadhav1703/Evidence-Atlas/"
     paths = re.findall(re.escape(base) + r"(?:blob|tree)/main/([^)#\s]+)", README)
     assert paths
     missing = [path for path in paths if not (ROOT / path).exists()]
