@@ -128,6 +128,9 @@ def test_a_complete_sdist_passes(tool, tmp_path):
         "audit.json",
         "packs/article.html/INDEX.md",
         ".env",
+        "first/evidence_atlas-0.1.0-py3-none-any.whl",
+        "out/evidence_atlas-0.1.0.tar.gz",
+        "SHA256SUMS",
     ],
 )
 def test_local_state_in_the_sdist_is_reported(tool, tmp_path, extra):

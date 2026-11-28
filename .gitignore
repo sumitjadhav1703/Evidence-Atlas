@@ -22,3 +22,5 @@ audit-report.txt
 determinism.json
 lanes/
 packs/
+install-smoke.json
+probe.json

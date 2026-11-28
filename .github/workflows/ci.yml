@@ -43,15 +43,17 @@ jobs:
         env:
           SOURCE_DATE_EPOCH: '1577836800'
         run: |
-          uv build --out-dir first
-          uv build --out-dir second
-          python3 tools/check_artifacts.py first --checksums first/SHA256SUMS
-          python3 tools/check_artifacts.py second --checksums second/SHA256SUMS
-          diff first/SHA256SUMS second/SHA256SUMS
-          uv run --locked --only-group release twine check --strict first/*.whl first/*.tar.gz
+          # Build outside the checkout so the second sdist cannot pick up the first build.
+          out="$RUNNER_TEMP/artifacts"
+          uv build --out-dir "$out/first"
+          uv build --out-dir "$out/second"
+          python3 tools/check_artifacts.py "$out/first" --checksums "$out/first.sha256"
+          python3 tools/check_artifacts.py "$out/second" --checksums "$out/second.sha256"
+          diff "$out/first.sha256" "$out/second.sha256"
+          uv run --locked --only-group release twine check --strict "$out"/first/*
 
-  uv-tool-probe:
-    # TEMPORARY (M5 Task 12): record what uv tool install creates on each OS.
+  install-smoke:
+    # uv tool install of the built wheel in a disposable profile, with eatlas off PATH.
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
@@ -68,15 +70,19 @@ jobs:
         with:
           version: '0.12.5'
           enable-cache: false
-      - name: Build the wheel and probe uv tool install
+      - name: Build the wheel and run the install smoke
         shell: bash
         run: |
-          uv build --wheel --out-dir dist
-          uv run --no-project --python 3.12 python tools/probe_uv_tool.py dist/evidence_atlas-0.1.0-py3-none-any.whl --out probe.json
+          uv build --wheel --out-dir "$RUNNER_TEMP/dist"
+          uv run --no-project --python 3.12 python tools/install_smoke.py \
+            "$RUNNER_TEMP/dist/evidence_atlas-0.1.0-py3-none-any.whl" \
+            --constraints requirements-release.txt --out install-smoke.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
         with:
-          name: uv-tool-probe-${{ matrix.os }}
-          path: probe.json
+          name: install-smoke-${{ matrix.os }}
+          path: install-smoke.json
+          if-no-files-found: ignore
 
   skill-scan:
     runs-on: ubuntu-latest

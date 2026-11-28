@@ -61,18 +61,37 @@ The default scope follows relevant links within the registrable domains in the s
 
 ## Install the skills from a local wheel
 
-Build the wheel from this checkout or use a wheel supplied by the project owner. With `uv` available, run these commands from the directory containing `dist/`.
+Build the wheel from this checkout or use a wheel supplied by the project owner. With `uv` available, run these commands from the directory containing `dist/`. `--constraints` installs the exact dependency versions in `requirements-release.txt`.
+
+macOS or Linux:
 
 ```text
-uv tool install ./dist/evidence_atlas-0.1.0-py3-none-any.whl
-eatlas setup --dry-run
-eatlas setup --yes
-eatlas doctor --json
+uv tool install --constraints requirements-release.txt ./dist/evidence_atlas-0.1.0-py3-none-any.whl
+"$(uv tool dir --bin)/eatlas" setup --dry-run
+"$(uv tool dir --bin)/eatlas" setup --yes
+"$(uv tool dir --bin)/eatlas" doctor --json
 ```
 
-Open a new terminal if `uv` asks you to update `PATH`. Setup installs both skills for detected local agents and verifies an offline capture and citation. A generated `capture` run goes into the managed runs directory. Supply `--out` when you want another location. Doctor repairs owned profile data and managed runs. Use `eatlas pack RUN` to rebuild derived files for a pack you created outside that directory.
+Windows PowerShell:
 
-On macOS or Linux, the installed shell fallback can run as `sh ~/.agents/skills/evidence-atlas/scripts/run.sh --help`. Use `eatlas setup --uninstall` to remove files created by setup that still match their tracked bytes.
+```text
+uv tool install --constraints requirements-release.txt .\dist\evidence_atlas-0.1.0-py3-none-any.whl
+& "$(uv tool dir --bin)\eatlas.exe" setup --dry-run
+& "$(uv tool dir --bin)\eatlas.exe" setup --yes
+& "$(uv tool dir --bin)\eatlas.exe" doctor --json
+```
+
+The commands call `eatlas` by its full path, so they work before uv's tool directory is on `PATH`. Run `uv tool update-shell` and open a new terminal to use plain `eatlas`. Doctor reports `CLI_PATH` as `info` until then. Setup installs both skills for detected local agents and verifies an offline capture and citation. The skill launchers (`scripts/run.sh` and `scripts/run.ps1`) find the CLI on `PATH`, in `uv tool dir --bin`, or in `~/.local/bin`.
+
+`--constraints` pins versions, but `uv tool install` does not check the hashes in that file. For a hash-verified install, use a virtual environment:
+
+```text
+uv venv eatlas-env
+uv pip install --python eatlas-env --only-binary :all: --require-hashes -r requirements-release.txt
+uv pip install --python eatlas-env --no-index --no-deps ./dist/evidence_atlas-0.1.0-py3-none-any.whl
+```
+
+A generated `capture` run goes into the managed runs directory. Supply `--out` when you want another location. Doctor repairs owned profile data and managed runs. Use `eatlas pack RUN` to rebuild derived files for a pack you created outside that directory. Use `eatlas setup --uninstall` to remove skill files created by setup that still match their tracked bytes, then `uv tool uninstall evidence-atlas`.
 
 ## Release checks and benchmarks
 

@@ -359,6 +359,19 @@ def _skills(profile: Profile, *, fix: bool) -> list[dict]:
     ]
 
 
+def cli_location() -> dict:
+    """Report whether eatlas is on PATH. Being off PATH is information, not a problem."""
+    found = shutil.which("eatlas")
+    if found:
+        return _check("CLI_PATH", "ok", "eatlas is on PATH.", Path(found))
+    return _check(
+        "CLI_PATH",
+        "info",
+        "eatlas is not on PATH. The skill launchers also look in uv's tool bin directory.",
+        next_action="Run uv tool update-shell and open a new terminal, or call eatlas by its full path.",
+    )
+
+
 def diagnose(*, fix: bool) -> dict:
     profile = Profile.current()
     issues = [_directory(path, fix=fix) for path in profile.managed_dirs()]
@@ -372,6 +385,7 @@ def diagnose(*, fix: bool) -> dict:
     else:
         issues.append(_check("UV", "ok", "uv is available on PATH."))
     issues.append(_check("PYTHON", "ok", f"Running Python {sys.version.split()[0]}."))
+    issues.append(cli_location())
     issues.append(
         _check(
             "NETWORK",

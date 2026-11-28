@@ -60,7 +60,8 @@ SDIST_FORBIDDEN_PARTS = {
     "lanes",
 }
 SDIST_FORBIDDEN_NAMES = re.compile(
-    r"(?:^|/)(?:audit\.json|audit-report\.txt|determinism\.json|\.env(?:\..*)?)$|\.py[cod]$"
+    r"(?:^|/)(?:audit\.json|audit-report\.txt|determinism\.json|SHA256SUMS|\.env(?:\..*)?)$"
+    r"|\.py[cod]$|\.whl$|\.tar\.gz$"
 )
 
 
