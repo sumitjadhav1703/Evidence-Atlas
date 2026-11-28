@@ -4,7 +4,7 @@ Read this whole file before writing code. It supersedes the earlier "Frontier At
 
 ## 0. Paste this into Codex first
 
-> Read CODEX_PLAN.md fully. Work milestone by milestone (M0 → M5). Use the subagent roles in section 9. Keep every commit local; never push. Do not touch the assessment repo/branch `main`. Report evidence (commands + results) for every milestone. If something is untested, say so; never claim otherwise. If a milestone is blocked for more than 30 minutes, stop and report.
+> Read CODEX_PLAN.md and HANDOFF.md. Work milestone by milestone (M0 → M5) and use the subagent roles in section 9 when available. Develop on short-lived branches and merge reviewed pull requests into `main` in Frontier-Atlas-Skill. The internship assessment repository is out of scope. Record commands, results, and untested cases for every milestone. If a milestone is blocked for more than 30 minutes, stop and report.
 
 ## 1. Product in one paragraph
 
@@ -351,7 +351,7 @@ PyPI trusted-publishing workflow dry run (TestPyPI), version pin in launchers, C
 ## 14. Codex operating rules
 
 - Small local commits per task; message states test commands run and results.
-- No pushes, no publishing, no creating accounts, no secrets in files.
+- Push reviewed project work only to `sumitjadhav1703/Frontier-Atlas-Skill` via task branches and pull requests into `main`. The owner handles release publication and marketplace submissions. Keep secrets out of files.
 - Don't broaden scope; anything not in P0 waits.
 - Prefer boring, well-known dependencies; justify each new one in the PR/commit message.
 - When unsure about a platform behavior (Claude/Codex manifests, skills CLI), read the current official docs or run the validator; don't guess.
