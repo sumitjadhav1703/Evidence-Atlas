@@ -17,6 +17,7 @@ dependencies = [
     "lxml==6.1.3",
     "markdown-it-py==4.3.0",
     "multidict==7.2.1",
+    "platformdirs==4.14.5",
     "pydantic==2.14.3",
     "python-docx==1.2.0",
     "tld==0.13.2",
@@ -45,6 +46,7 @@ packages = ["src/evidence_atlas"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "schemas" = "evidence_atlas/schemas"
+"plugins/evidence-atlas/skills" = "evidence_atlas/_bundled_skill"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

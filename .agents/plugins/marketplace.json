@@ -1,0 +1,20 @@
+{
+  "name": "evidence-atlas-local",
+  "interface": {
+    "displayName": "Evidence Atlas Local"
+  },
+  "plugins": [
+    {
+      "name": "evidence-atlas",
+      "source": {
+        "source": "local",
+        "path": "./plugins/evidence-atlas"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

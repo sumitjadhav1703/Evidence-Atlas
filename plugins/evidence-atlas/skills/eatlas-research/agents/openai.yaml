@@ -1,0 +1,6 @@
+interface:
+  display_name: "Evidence Atlas Research"
+  short_description: "Collect evidence and verify research citations"
+  default_prompt: "Use $eatlas-research to collect evidence for my topic."
+policy:
+  allow_implicit_invocation: false

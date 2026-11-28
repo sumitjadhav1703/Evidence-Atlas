@@ -1,0 +1,13 @@
+{
+  "name": "evidence-atlas-local",
+  "description": "Local Evidence Atlas skills for source capture and citation verification.",
+  "owner": {
+    "name": "Evidence Atlas contributors"
+  },
+  "plugins": [
+    {
+      "name": "evidence-atlas",
+      "source": "./plugins/evidence-atlas"
+    }
+  ]
+}

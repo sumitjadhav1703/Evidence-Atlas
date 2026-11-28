@@ -1,0 +1,9 @@
+{
+  "name": "evidence-atlas",
+  "version": "0.1.0",
+  "description": "Capture evidence packs and check report citations against source text.",
+  "author": {
+    "name": "Evidence Atlas contributors"
+  },
+  "license": "MIT"
+}

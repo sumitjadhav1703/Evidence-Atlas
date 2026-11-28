@@ -59,4 +59,4 @@ The hosted workflow is configured for Windows, Linux, and Apple Silicon and Inte
 
 ## Project guide
 
-This checkout contains the Evidence Atlas project. Open this directory directly when working in Codex or another editor. The [implementation plan](CODEX_PLAN.md), [agent instructions](AGENTS.md), and [milestone evidence](docs/evidence/) travel with the repository.
+This checkout contains the Evidence Atlas project. Open this directory directly when working in Codex or another editor. The [project status and handoff](docs/STATUS.md) tracks the current milestone. The [implementation plan](CODEX_PLAN.md), [agent instructions](AGENTS.md), and [milestone evidence](docs/evidence/) travel with the repository.
