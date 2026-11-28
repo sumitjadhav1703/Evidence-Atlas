@@ -71,8 +71,10 @@ HIDDEN_CATEGORIES = frozenset({"Cf", "Co", "Cs", "Zl", "Zp"})
 DOWNLOAD = r"\b(?:curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm)\b"
 FLAGS = re.IGNORECASE
 PATH_PREFIX = r"/?(?:[\w.-]+/)*"
+ASSIGNMENT = r"[A-Za-z_]\w*=(?:\"[^\"]*\"|'[^']*'|\S*)"
+LAUNCHERS = r"(?:env|xargs|sudo|exec|time|nohup|command)"
 PIPE_TARGET = (
-    rf"\|\s*(?:{PATH_PREFIX}(?:env|xargs|sudo)\s+(?:-\S+\s+)*)*"
+    rf"\|\s*(?:(?:{ASSIGNMENT}\s+)|(?:{PATH_PREFIX}{LAUNCHERS}\s+(?:-\S+\s+)*))*"
     rf"{PATH_PREFIX}(?:(?:ba|z|da|k|c|fi)?sh|python[0-9.]*|perl|ruby|node|php|iex"
     r"|Invoke-Expression|pwsh|powershell(?:\.exe)?)\b"
 )
@@ -179,6 +181,10 @@ INTERPRETERS = frozenset(
 )
 WRAPPERS = frozenset(
     {"sudo", "env", "nohup", "time", "exec", "command", "call", "start"}
+)
+POWERSHELL_VALUE_OPTIONS = frozenset(
+    {"-executionpolicy", "-ep", "-windowstyle", "-w", "-version", "-configurationname"}
+    | {"-workingdirectory", "-wd", "-inputformat", "-outputformat", "-psconsolefile"}
 )
 CURL_REMOTE_NAME = re.compile(r"-[A-Za-z]*O[A-Za-z]*")
 CURL_OUTPUT = re.compile(r"-[A-Za-z]*?o(.*)")
@@ -296,6 +302,14 @@ def _name_findings(label: str, relative: Path) -> list[Finding]:
     return found
 
 
+def _continues(line: str) -> bool:
+    """A trailing backslash or pipe continues the command on the next line."""
+    stripped = line.rstrip()
+    return line.endswith("\\") or (
+        stripped.endswith("|") and not stripped.endswith("||")
+    )
+
+
 def logical_lines(lines: list[str]) -> list[tuple[int, str]]:
     """Join backslash continuations. Each entry keeps its first physical line number."""
     joined: list[tuple[int, str]] = []
@@ -303,8 +317,8 @@ def logical_lines(lines: list[str]) -> list[tuple[int, str]]:
     while index < len(lines):
         number = index + 1
         parts = [lines[index].rstrip("\r")]
-        while parts[-1].endswith("\\") and index + 1 < len(lines):
-            parts[-1] = parts[-1][:-1]
+        while index + 1 < len(lines) and _continues(parts[-1]):
+            parts[-1] = parts[-1].removesuffix("\\")
             index += 1
             parts.append(lines[index].rstrip("\r"))
         joined.append((number, " ".join(parts)))
@@ -395,6 +409,15 @@ def run_targets(segment: str) -> list[str]:
             for position, token in enumerate(rest):
                 if token.lower() in {"-file", "-f"} and position + 1 < len(rest):
                     return [_name(rest[position + 1])]
+            skip = False
+            for token in rest:
+                if skip:
+                    skip = False
+                elif token.lower() in POWERSHELL_VALUE_OPTIONS:
+                    skip = True
+                elif not token.startswith("-"):
+                    return [_name(token)]
+            return []
         for token in rest:
             if not token.startswith("-"):
                 return [_name(token)]
