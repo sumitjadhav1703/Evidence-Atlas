@@ -81,6 +81,9 @@ Every check used a new temporary home with no inherited credentials, run through
 | Factory Droid | Plugin | 1.23.0 | Marketplace add from a local copy and from GitHub, install `--scope user` with both `SKILL.md` files in the cache, `marketplace update`, `plugin update`, uninstall and marketplace remove, no `SKILL.md` left | PASS |
 | Antigravity CLI (formerly Gemini CLI) | Plugin | 1.5.19 | `agy plugin validate --json` read `.antigravity-plugin/plugin.json` with 2 skills and only the documented multi-tool warning; install from the folder, list showed both skills enabled, a second install replaced the first, uninstall left no `SKILL.md` | PASS |
 | Antigravity CLI (formerly Gemini CLI) | Plugin | 1.5.19 | `agy plugin import claude` after installing the Claude Code plugin in the same home: 2 skills imported | PASS |
+| GitHub Copilot CLI | Plugin | 1.0.117 | After the push, from GitHub at this branch: `copilot plugin marketplace add 'sumitjadhav1703/Evidence-Atlas#feat/agent-plugins'`, install reported `Installed 2 skills`, `copilot skill list` showed both | PASS |
+| Factory Droid | Plugin | 1.23.0 | After the push, `droid plugin marketplace add 'sumitjadhav1703/Evidence-Atlas#feat/agent-plugins'` registered `Evidence-Atlas@feat-agent-plugins`; install at `ba457c3` put both `SKILL.md` files in the cache | PASS |
+| Antigravity CLI (formerly Gemini CLI) | Plugin | 1.5.19 | After the push, `agy plugin validate https://github.com/sumitjadhav1703/Evidence-Atlas/tree/feat/agent-plugins/plugins/evidence-atlas` read `.antigravity-plugin/plugin.json` with 2 skills and only the documented multi-tool warning | PASS |
 | Goose | Skills | 1.61.1 | `eatlas setup --yes`, then `goose skills list` showed both skills from `~/.agents/skills` | PASS |
 | Goose | Plugin | 1.61.1 | `goose plugin install https://github.com/sumitjadhav1703/Evidence-Atlas.git` | FAIL: `No supported plugin format found` |
 | Gemini CLI | Skills | 0.71.1 | `eatlas setup --yes` with `~/.gemini` present, then `gemini skills list` showed both skills from `~/.agents/skills` | PASS |
@@ -93,5 +96,6 @@ Every check used a new temporary home with no inherited credentials, run through
 - Antigravity CLI's discovery of setup's skills in `~/.agents/skills`. `agy` has no command that lists skills without a session.
 - Skill discovery from setup in Claude Code and Codex. Neither lists skills without a session.
 - The Cursor repository import and the Kiro power import from GitHub, which need their apps.
-- Any install from GitHub that reads this branch: the GitHub checks read `main`, which already has the plugin folder and the Claude marketplace but not the new Antigravity and Cursor files.
+- Installs from GitHub `main` cover only the files `main` already has. Copilot CLI, Factory Droid and the Antigravity validator were also run against this branch on GitHub. Claude Code and Codex were not, because their files did not change.
+- Antigravity CLI cannot install from GitHub in one command: `agy plugin install` accepts a folder or `plugin@marketplace`, and `evidence-atlas@sumitjadhav1703/Evidence-Atlas` was rejected with `install target must be a directory`. One-command install needs a listing in the Antigravity Marketplace, which takes a partner submission.
 - Windows and Linux runs of the host checks.
