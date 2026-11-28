@@ -4,6 +4,10 @@ Evidence Atlas captures source text with stable citation anchors and checks quot
 
 The `eatlas` CLI captures local HTML, plain text, and approved public URLs into source-linked evidence packs.
 
+![A recorded session: capture a page, reject a wrong quote, fix it and verify](docs/assets/demo.gif)
+
+The recording is real CLI output from `python bench/demo.py`. Only the report text is typed by hand. The [transcript](docs/assets/demo-transcript.txt) is plain text.
+
 ## Try an offline evidence pack
 
 Run these commands from the repository with Python 3.11–3.13 and `uv`. Use a fresh path for each capture.
@@ -70,6 +74,20 @@ Open a new terminal if `uv` asks you to update `PATH`. Setup installs both skill
 
 On macOS or Linux, the installed shell fallback can run as `sh ~/.agents/skills/evidence-atlas/scripts/run.sh --help`. Use `eatlas setup --uninstall` to remove files created by setup that still match their tracked bytes.
 
+## Release checks and benchmarks
+
+These checks run in CI and locally. Each one fails with a readable message.
+
+```text
+python tools/check_release_lock.py
+uv run --locked --only-group audit pip-audit -r requirements-release.txt --require-hashes --no-deps --disable-pip --cache-dir <fresh directory> --format json -o audit.json
+python tools/audit_report.py --report audit.json --tool-version "pip-audit 2.10.1" --source "PyPI JSON API"
+python tools/skill_scan.py --format text
+python tools/determinism_manifest.py --out determinism.json
+```
+
+`check_release_lock.py` compares `requirements-release.txt` with the locked export. `audit_report.py` fails on any advisory without a dated exception in `tools/audit-exceptions.json`, and on an audit that could not run. `skill_scan.py` checks the skill and plugin files for hidden characters, download-and-execute patterns, unpinned runners and launcher network use. CI compares the determinism manifest from all 12 test lanes. Measured benchmark results and their method are in [bench/README.md](bench/README.md).
+
 ## Run from a checkout
 
 With Python 3.11–3.13 and `uv` installed, run these commands from the repository directory in macOS Terminal, Windows PowerShell, or Linux.
@@ -86,7 +104,7 @@ uv run --locked ruff format --check .
 
 | Surface | Platform and version | Verification |
 | --- | --- | --- |
-| Installed CLI wheel | Windows and Linux x64, Apple Silicon and Intel macOS. Python 3.11–3.13. | The 12-job hosted M3 matrix passed, including installed package tests. [CI results](https://github.com/sumitjadhav1703/Frontier-Atlas-Skill/actions/runs/46114562858) |
+| Installed CLI wheel | Windows and Linux x64, Apple Silicon and Intel macOS. Python 3.11–3.13. | The 12-job hosted matrix passed the installed-package tests, a scan of the skill bundle in the installed wheel, and a byte comparison of fixed-clock packs across all 12 lanes. Commit `107cd2c`, [CI run 46149880966](https://github.com/sumitjadhav1703/Frontier-Atlas-Skill/actions/runs/46149880966). |
 | Claude Code plugin | Apple Silicon macOS, Claude Code 2.1.317 | Disposable-profile marketplace install and discovery of both skills. |
 | Codex plugin | Apple Silicon macOS, Codex CLI 0.166.0 | Disposable-profile marketplace install and model-free enumeration of both skills. |
 | Skills CLI | Apple Silicon macOS, Skills CLI 1.8.1 | Offline listing in a disposable profile. |
