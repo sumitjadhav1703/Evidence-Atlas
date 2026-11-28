@@ -402,8 +402,11 @@ def test_installed_flag_scans_the_bundled_skills_when_present(tool, capsys):
     code = tool.main(["--installed"])
     captured = capsys.readouterr()
     if bundled.is_dir():
-        assert code == 0, captured.out
-        assert "_bundled_skill/" in captured.out
+        report = json.loads(captured.out)
+        assert code == 0, report["findings"]
+        assert report["roots"][-1] == "_bundled_skill"
+        bundled_files = [p for p in bundled.rglob("*") if p.is_file()]
+        assert report["files_scanned"] >= len(bundled_files) + 12
     else:
         assert code == 2
         assert "_bundled_skill" in captured.err
