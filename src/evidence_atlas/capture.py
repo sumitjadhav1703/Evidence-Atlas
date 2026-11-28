@@ -9,7 +9,7 @@ from .anchors import injection_text, text_sha256
 from .decode import Format, decode
 from .models import Block, Diagnostic, Source
 
-PARSER_VERSION = "1"
+PARSER_VERSION = "2"
 CAP_DIAGNOSTICS = frozenset({"parser_limit", "table_layout_capped"})
 _BLANK_LINE = re.compile(r"\n[^\S\n]*\n+")
 

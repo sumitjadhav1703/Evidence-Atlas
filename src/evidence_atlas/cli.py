@@ -74,6 +74,100 @@ def main() -> None:
                 reconfigure(encoding="utf-8", newline="\n")
 
 
+@contextmanager
+def _profile_errors(machine: bool):
+    from .errors import Problem, filesystem_problem
+
+    try:
+        yield
+    except (Problem, OSError, ValueError) as exc:
+        if isinstance(exc, Problem):
+            failure = exc
+        elif isinstance(exc, OSError):
+            failure = filesystem_problem(exc)
+        else:
+            failure = Problem(
+                "UNSAFE_PATH",
+                str(exc),
+                "Check the profile path and remove any unsafe links.",
+            )
+        if _as_json(machine):
+            _write_json(failure.as_dict(), err=True)
+            raise click.exceptions.Exit(5) from exc
+        raise EnvironmentProblem(f"{failure}\n{failure.next_action}") from exc
+
+
+@main.command()
+@click.option("--dry-run", is_flag=True, help="Preview all installation changes.")
+@click.option(
+    "--yes", is_flag=True, help="Back up and replace existing files with local edits."
+)
+@click.option(
+    "--uninstall", is_flag=True, help="Remove unchanged files created by setup."
+)
+@_json_option
+def setup(dry_run: bool, yes: bool, uninstall: bool, machine: bool) -> None:
+    """Install the bundled skills into this user's agent directories."""
+    from .errors import Problem
+    from .setup import setup_profile
+
+    if sum((dry_run, yes, uninstall)) > 1:
+        problem = Problem(
+            "INVALID_OPTIONS",
+            "Setup options cannot be combined.",
+            "Choose one of --dry-run, --yes, or --uninstall.",
+        )
+        if _as_json(machine):
+            _write_json(problem.as_dict(), err=True)
+            raise click.exceptions.Exit(2)
+        raise click.UsageError(problem.next_action)
+    with _profile_errors(machine):
+        result = setup_profile(dry_run=dry_run, yes=yes, uninstall=uninstall)
+    if _as_json(machine):
+        _write_json(result)
+    else:
+        for change in result["changes"]:
+            if change["action"] != "unchanged":
+                click.echo(f"{change['action']} {change['path']}")
+        if result["demo"] is not None:
+            click.echo("OK. Offline capture and citation check passed.")
+        click.echo(result["next_action"])
+
+
+@main.command()
+@click.option(
+    "--fix", is_flag=True, help="Repair only Evidence Atlas state in this profile."
+)
+@_json_option
+def doctor(fix: bool, machine: bool) -> None:
+    """Inspect the current profile's Evidence Atlas state."""
+    from .doctor import diagnose
+
+    with _profile_errors(machine):
+        result = diagnose(fix=fix)
+    if _as_json(machine):
+        _write_json(result)
+    else:
+        for item in result["checks"]:
+            click.echo(f"{item['status']} {item['message']}")
+            if item["next_action"]:
+                click.echo(item["next_action"])
+    if result["status"] != "ok":
+        raise click.exceptions.Exit(5)
+
+
+def _capture_destination(out: Path | None, machine: bool) -> Path:
+    if out is not None:
+        return out
+    from .setup import Profile, ensure_private
+
+    with _profile_errors(machine):
+        profile = Profile.current()
+        ensure_private(profile.data)
+        ensure_private(profile.runs)
+        return profile.runs / f"run-{uuid4().hex[:12]}"
+
+
 @main.command()
 @click.argument("input_source", required=False)
 @click.option("--format", "format_name", type=click.Choice(["html", "text"]))
@@ -140,7 +234,7 @@ def capture(
                 format_name=format_name,
                 keep_raw=keep_raw,
             )
-        _capture_url(out or Path(f"run-{uuid4().hex[:12]}"), settings, machine)
+        _capture_url(_capture_destination(out, machine), settings, machine)
         return
     if allow_http:
         raise click.UsageError("--allow-http applies to URL capture")
@@ -181,7 +275,9 @@ def capture(
             limits=Limits(max_bytes=max_bytes, caps_applied=caps),
             sources=[source],
         )
-        run = create(out, evidence, raw=data if keep_raw else None)
+        run = create(
+            _capture_destination(out, machine), evidence, raw=data if keep_raw else None
+        )
     if _as_json(machine):
         _write_json(
             {"run": str(run), "outcome": source.outcome, "source_id": source.id}

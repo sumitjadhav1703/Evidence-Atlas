@@ -31,7 +31,12 @@ _AGENT_ROOTS = (
     ("cursor", ("cursor", "cursor-agent"), Path(".cursor"), Path(".cursor/skills")),
     ("gemini", ("gemini",), Path(".gemini"), Path(".gemini/skills")),
     ("copilot", ("copilot",), Path(".copilot"), Path(".copilot/skills")),
-    ("opencode", ("opencode",), Path(".config/opencode"), Path(".config/opencode/skills")),
+    (
+        "opencode",
+        ("opencode",),
+        Path(".config/opencode"),
+        Path(".config/opencode/skills"),
+    ),
 )
 _DEFAULT_AGENTS = {"claude", "codex"}
 _CONFIG = {"schema_version": 1}
@@ -49,9 +54,17 @@ class Profile:
     def current(cls) -> "Profile":
         home = directory_path(Path.home())
         dirs = PlatformDirs(_APP, appauthor=False, roaming=False)
-        return cls(home, *(in_home(home, path) for path in (
-            dirs.user_data_path, dirs.user_cache_path, dirs.user_config_path,
-        )))
+        return cls(
+            home,
+            *(
+                in_home(home, path)
+                for path in (
+                    dirs.user_data_path,
+                    dirs.user_cache_path,
+                    dirs.user_config_path,
+                )
+            ),
+        )
 
     @property
     def manifest(self) -> Path:
@@ -74,19 +87,36 @@ class Profile:
         return self.data / "quarantine"
 
     def managed_dirs(self) -> tuple[Path, ...]:
-        return tuple(dict.fromkeys((self.data, self.cache, self.config, self.runs, self.quarantine)))
+        return tuple(
+            dict.fromkeys(
+                (self.data, self.cache, self.config, self.runs, self.quarantine)
+            )
+        )
 
     def paths(self) -> dict[str, str]:
-        return {name: str(getattr(self, name)) for name in (
-            "home", "data", "cache", "config", "runs", "quarantine", "manifest", "config_file",
-        )}
+        return {
+            name: str(getattr(self, name))
+            for name in (
+                "home",
+                "data",
+                "cache",
+                "config",
+                "runs",
+                "quarantine",
+                "manifest",
+                "config_file",
+            )
+        }
 
 
 def in_home(home: Path, path: Path) -> Path:
     path = directory_path(path)
     if not path.is_relative_to(home) or path == home:
-        raise Problem("UNSAFE_PATH", f"Path is outside the current profile: {path}",
-                      "Point the platform state directory to this user's home.")
+        raise Problem(
+            "UNSAFE_PATH",
+            f"Path is outside the current profile: {path}",
+            "Point the platform state directory to this user's home.",
+        )
     return path
 
 
@@ -121,8 +151,11 @@ def read_manifest(profile: Profile) -> InstallManifest:
     try:
         return InstallManifest.model_validate_json(raw)
     except ValidationError as exc:
-        raise Problem("ENV_STATE_CORRUPT", "The install ownership manifest is invalid.",
-                      _STATE_NEXT) from exc
+        raise Problem(
+            "ENV_STATE_CORRUPT",
+            "The install ownership manifest is invalid.",
+            _STATE_NEXT,
+        ) from exc
 
 
 def save_manifest(profile: Profile, manifest: InstallManifest) -> None:
@@ -150,8 +183,12 @@ def install_lock(profile: Profile) -> Iterator[None]:
 
                 fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as exc:
-            raise Problem("INSTALL_BUSY", "Evidence Atlas setup or repair is already in progress.",
-                          "Wait for the other command to finish, then retry.", retryable=True) from exc
+            raise Problem(
+                "INSTALL_BUSY",
+                "Evidence Atlas setup or repair is already in progress.",
+                "Wait for the other command to finish, then retry.",
+                retryable=True,
+            ) from exc
         yield
 
 
@@ -160,7 +197,8 @@ def uv_problem() -> Problem | None:
         return None
     command = (
         'powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"'
-        if os.name == "nt" else "curl -LsSf https://astral.sh/uv/install.sh | sh"
+        if os.name == "nt"
+        else "curl -LsSf https://astral.sh/uv/install.sh | sh"
     )
     return Problem("UV_MISSING", "uv was not found on PATH.", command)
 
@@ -168,37 +206,49 @@ def uv_problem() -> Problem | None:
 def bundle_files() -> dict[Path, bytes]:
     module = Path(__file__).parent
     packaged = module / "_bundled_skill"
-    tree = packaged if packaged.is_dir() else (
-        module.parents[1] / "plugins" / _APP / "skills"
-    )
+    # Installers may hardlink wheel assets to their cache. Only this read-only
+    # bundle can share an inode. Profile destinations still use strict checks.
+    from_wheel = packaged.exists() or packaged.is_symlink()
+    tree = packaged if from_wheel else (module.parents[1] / "plugins" / _APP / "skills")
+    tree = directory_path(tree)
     assets = {}
     for skill in _SKILLS:
         directory = directory_path(tree / skill)
-        if not file_exists(directory / "SKILL.md"):
-            raise Problem("BUNDLE_MISSING", f"The bundled {skill} skill is missing.",
-                          "Reinstall Evidence Atlas from its official wheel.")
+        if not file_exists(directory / "SKILL.md", allow_hardlinks=from_wheel):
+            raise Problem(
+                "BUNDLE_MISSING",
+                f"The bundled {skill} skill is missing.",
+                "Reinstall Evidence Atlas from its official wheel.",
+            )
         for source in sorted(directory.rglob("*")):
-            if source.is_dir() and not source.is_symlink():
+            if source.is_dir():
+                directory_path(source)
                 continue
-            data = read_file(source)
-            if data is not None:
-                assets[source.relative_to(tree)] = data
+            directory_path(source.parent)
+            if file_exists(source, allow_hardlinks=from_wheel):
+                assets[source.relative_to(tree)] = source.read_bytes()
     return assets
 
 
 def detect_agents(profile: Profile) -> list[dict[str, str | bool]]:
     return [
-        {"id": name, "detected": (profile.home / config).is_dir()
-         or any(shutil.which(binary) for binary in binaries),
-         "path": str(profile.home / target)}
+        {
+            "id": name,
+            "detected": (profile.home / config).is_dir()
+            or any(shutil.which(binary) for binary in binaries),
+            "path": str(profile.home / target),
+        }
         for name, binaries, config, target in _AGENT_ROOTS
     ]
 
 
-def allowed_files(profile: Profile, assets: dict[Path, bytes]) -> dict[str, tuple[Path, bytes]]:
+def allowed_files(
+    profile: Profile, assets: dict[Path, bytes]
+) -> dict[str, tuple[Path, bytes]]:
     return {
         (root / asset).as_posix(): (profile.home / root / asset, data)
-        for _, _, _, root in _AGENT_ROOTS for asset, data in assets.items()
+        for _, _, _, root in _AGENT_ROOTS
+        for asset, data in assets.items()
     }
 
 
@@ -208,8 +258,11 @@ def backup(profile: Profile, path: Path, data: bytes, *, write: bool) -> Path:
     saved = saved.with_name(f"{saved.name}.{sha256(data).hexdigest()[:16]}.bak")
     current = read_file(saved)
     if current is not None and current != data:
-        raise Problem("BACKUP_EXISTS", f"The backup path is already occupied: {saved}",
-                      "Move the conflicting backup and retry.")
+        raise Problem(
+            "BACKUP_EXISTS",
+            f"The backup path is already occupied: {saved}",
+            "Move the conflicting backup and retry.",
+        )
     if write and current is None:
         saved.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         atomic_write(saved, data)
@@ -221,8 +274,13 @@ def _change(path: Path, action: str) -> dict[str, str]:
 
 
 def _setup_changes(
-    profile: Profile, agents: list, assets: dict[Path, bytes], manifest: InstallManifest,
-    *, write: bool, yes: bool,
+    profile: Profile,
+    agents: list,
+    assets: dict[Path, bytes],
+    manifest: InstallManifest,
+    *,
+    write: bool,
+    yes: bool,
 ) -> list[dict[str, str]]:
     changes: list[dict[str, str]] = []
     modifications: list[tuple[Path, str, bytes, bytes | None]] = []
@@ -238,31 +296,53 @@ def _setup_changes(
             key = path.relative_to(profile.home).as_posix()
             expected = manifest.files.get(key)
             if current == data:
-                changes.append(_change(path, "unchanged"))
+                if yes and expected is None:
+                    modifications.append((path, "adopt", data, current))
+                else:
+                    changes.append(_change(path, "unchanged"))
                 continue
-            if current is not None and (expected is None or sha256(current).hexdigest() != expected.sha256):
-                if write and not yes:
-                    raise Problem("SKILL_CONFLICT", f"Existing skill file has local edits: {path}",
-                                  "Review the file and rerun eatlas setup --yes to back it up and update it.")
+            if current is not None and (
+                expected is None or sha256(current).hexdigest() != expected.sha256
+            ):
+                if not yes:
+                    raise Problem(
+                        "SKILL_CONFLICT",
+                        f"Existing skill file has local edits: {path}",
+                        "Review the file and rerun eatlas setup --yes to back it up and update it.",
+                    )
                 saved = backup(profile, path, current, write=False)
                 modifications.append((saved, "backup", current, None))
                 directories.add(saved.parent)
-            modifications.append((path, "create" if current is None else "update", data, current))
+            modifications.append(
+                (path, "create" if current is None else "update", data, current)
+            )
             directories.add(path.parent)
 
     if read_file(profile.config_file) is None:
-        modifications.insert(0, (profile.config_file, "initialize", json_bytes(_CONFIG), None))
+        modifications.insert(
+            0, (profile.config_file, "initialize", json_bytes(_CONFIG), None)
+        )
     manifest_exists = file_exists(profile.manifest)
     if not manifest_exists:
         changes.append(_change(profile.manifest, "create"))
-    elif any(action in {"create", "update"} for _, action, _, _ in modifications):
+    elif any(
+        action in {"create", "update", "adopt"} for _, action, _, _ in modifications
+    ):
         changes.append(_change(profile.manifest, "update"))
     if not file_exists(profile.lock):
         changes.append(_change(profile.lock, "create"))
-    missing = {ancestor for path in directories for ancestor in (path, *path.parents)
-               if ancestor != profile.home and ancestor.is_relative_to(profile.home)
-               and not ancestor.is_dir()}
-    changes += [_change(path, "mkdir") for path in sorted(missing, key=lambda path: (len(path.parts), path))]
+    missing = {
+        ancestor
+        for path in directories
+        for ancestor in (path, *path.parents)
+        if ancestor != profile.home
+        and ancestor.is_relative_to(profile.home)
+        and not ancestor.is_dir()
+    }
+    changes += [
+        _change(path, "mkdir")
+        for path in sorted(missing, key=lambda path: (len(path.parts), path))
+    ]
     changes += [_change(path, action) for path, action, _, _ in modifications]
     if not write:
         return changes
@@ -282,8 +362,12 @@ def _setup_changes(
             atomic_write(path, data)
             continue
         if read_file(path) != previous:
-            raise Problem("SKILL_CONFLICT", f"Skill changed during installation: {path}",
-                          "Review the current file, then rerun setup.", retryable=True)
+            raise Problem(
+                "SKILL_CONFLICT",
+                f"Skill changed during installation: {path}",
+                "Review the current file, then rerun setup.",
+                retryable=True,
+            )
         key = path.relative_to(profile.home).as_posix()
         ownership = manifest.files.get(key)
         manifest.files[key] = Ownership(
@@ -292,7 +376,8 @@ def _setup_changes(
         )
         manifest.tool_version = version(_APP)
         save_manifest(profile, manifest)
-        atomic_write(path, data)
+        if action != "adopt":
+            atomic_write(path, data)
     return changes
 
 
@@ -305,11 +390,18 @@ def _uninstall(profile: Profile, assets: dict[Path, bytes]) -> list[dict[str, st
         changes = []
         for key, ownership in tuple(manifest.files.items()):
             if key not in allowed:
-                raise Problem("ENV_STATE_CORRUPT", "Install manifest references an unknown skill file.",
-                              _STATE_NEXT)
+                raise Problem(
+                    "ENV_STATE_CORRUPT",
+                    "Install manifest references an unknown skill file.",
+                    _STATE_NEXT,
+                )
             path, _ = allowed[key]
             current = read_file(path)
-            if ownership.created and current is not None and sha256(current).hexdigest() == ownership.sha256:
+            if (
+                ownership.created
+                and current is not None
+                and sha256(current).hexdigest() == ownership.sha256
+            ):
                 path.unlink()
                 changes.append(_change(path, "remove"))
             elif current is not None:
@@ -326,21 +418,33 @@ def _demo(profile: Profile) -> dict[str, str]:
         pack = path / "run"
         report = path / "report.md"
         quote = source.read_text(encoding="utf-8").strip()
-        report.write_bytes(f'"{quote}" [S1#B1]\n'.encode("utf-8"))
-        for command in (
-            ("capture", str(source), "--out", str(pack), "--json"),
-            ("check", str(report), "--run", str(pack), "--json"),
+        report.write_bytes(f'"{quote}" [S1#B1]\n'.encode())
+        for command, field, expected in (
+            (("capture", str(source), "--out", str(pack), "--json"), "outcome", "ok"),
+            (
+                ("check", str(report), "--run", str(pack), "--json"),
+                "status",
+                "verified",
+            ),
         ):
+            problem = Problem(
+                "DEMO_FAILED",
+                f"Offline demo did not complete {command[0]}.",
+                "Run eatlas doctor --json to inspect the current profile.",
+            )
             try:
                 result = subprocess.run(
-                    [sys.executable, "-m", "evidence_atlas", *command], cwd=path,
-                    capture_output=True, check=True, timeout=30,
+                    [sys.executable, "-m", "evidence_atlas", *command],
+                    cwd=path,
+                    capture_output=True,
+                    check=True,
+                    timeout=30,
                 )
-                if not isinstance(json.loads(result.stdout), dict):
-                    raise ValueError("Expected JSON from the demo")
+                payload = json.loads(result.stdout)
             except (subprocess.SubprocessError, ValueError) as exc:
-                raise Problem("DEMO_FAILED", f"Offline demo did not complete {command[0]}.",
-                              "Run eatlas doctor --json to inspect the current profile.") from exc
+                raise problem from exc
+            if not isinstance(payload, dict) or payload.get(field) != expected:
+                raise problem
     return {"capture": "ok", "check": "verified"}
 
 
@@ -353,15 +457,22 @@ def setup_profile(*, dry_run: bool, yes: bool, uninstall: bool) -> dict:
     if uninstall:
         changes = _uninstall(profile, assets)
     elif dry_run:
-        changes = _setup_changes(profile, agents, assets, read_manifest(profile), write=False, yes=yes)
+        changes = _setup_changes(
+            profile, agents, assets, read_manifest(profile), write=False, yes=True
+        )
     else:
         # Detect conflicts before creating any state for an unapproved overwrite.
-        _setup_changes(profile, agents, assets, read_manifest(profile), write=False, yes=yes)
+        _setup_changes(
+            profile, agents, assets, read_manifest(profile), write=False, yes=yes
+        )
         with install_lock(profile):
-            changes = _setup_changes(profile, agents, assets, read_manifest(profile), write=True, yes=yes)
+            changes = _setup_changes(
+                profile, agents, assets, read_manifest(profile), write=True, yes=yes
+            )
     return {
         "status": "dry_run" if dry_run else "uninstalled" if uninstall else "ok",
-        "agents": agents, "changes": changes,
+        "agents": agents,
+        "changes": changes,
         "demo": None if dry_run or uninstall else _demo(profile),
         "next_action": "Run eatlas doctor --json to inspect this profile.",
     }

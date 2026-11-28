@@ -94,6 +94,7 @@ _MARKS: dict[str, InlineType] = {
 }
 _TOKENS = re.compile(r"\s+|\S+")
 _TABLE_LAYOUT_BUDGET = 100_000
+_MAX_DOM_DEPTH = 240
 
 
 def _is_boilerplate(node: HtmlElement) -> bool:
@@ -504,9 +505,31 @@ def _finalize(drafts: list[Draft], keep: list[bool]) -> list[Block]:
     return blocks
 
 
-def _parser_diagnostics(parser: html.HTMLParser) -> list[Diagnostic]:
+def _cap_dom_depth(root: HtmlElement) -> bool:
+    """Bound evidence traversal uniformly across libxml2 builds."""
+    pending = [(root, 0)]
+    capped = False
+    while pending:
+        node, depth = pending.pop()
+        if depth < _MAX_DOM_DEPTH:
+            pending.extend((child, depth + 1) for child in node if len(child))
+        else:
+            # Text following a deep child belongs to the retained parent.
+            node.text = (node.text or "") + "".join(child.tail or "" for child in node)
+            del node[:]
+            capped = True
+    return capped
+
+
+def _parser_diagnostics(
+    parser: html.HTMLParser, *, depth_capped: bool = False
+) -> list[Diagnostic]:
     errors = list(parser.error_log)
-    if any(error.type_name == "ERR_RESOURCE_LIMIT" for error in errors):
+    if depth_capped or any(
+        error.type_name == "ERR_RESOURCE_LIMIT"
+        or "excessive depth" in error.message.lower()
+        for error in errors
+    ):
         return [
             Diagnostic(
                 code="parser_limit", message="HTML exceeded the parser safety limits"
@@ -540,6 +563,7 @@ def extract_html(
         )
     except etree.ParserError:
         return "", [], [], _parser_diagnostics(parser), 0, False
+    depth_capped = _cap_dom_depth(root)
     body = root.find("body")
     head = root.find("head")
     if head is not None:
@@ -556,10 +580,10 @@ def extract_html(
     main = _semantic_roots(body)
     dom = DomBlocks(base_url)
     dom.flow(body, False, main)
-    if not main:
+    if not main and not depth_capped:
         main = _trafilatura_roots(source_html, dom.blocks, body)
     keep = [not main or _in_roots(draft.node, main) for draft in dom.blocks]
-    diagnostics = _parser_diagnostics(parser)
+    diagnostics = _parser_diagnostics(parser, depth_capped=depth_capped)
     if dom.table_cells_without_layout:
         diagnostics.append(
             Diagnostic(
