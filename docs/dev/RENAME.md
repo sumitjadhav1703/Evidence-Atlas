@@ -19,7 +19,7 @@ The product, the PyPI package, both marketplaces and the plugin are all called `
 
 ## Do it before the first PyPI release
 
-The PyPI trusted publisher is tied to the repository name. If you rename the repository after adding the pending publisher, edit the publisher's repository field on pypi.org to match. Otherwise `release.yml` cannot publish. The PyPI project page also shows the project URLs from the tagged commit permanently for that version, so renaming first keeps the 0.1.0 links canonical.
+The PyPI trusted publisher is tied to the repository name. If you rename the repository after adding the pending publisher, remove that publisher on pypi.org and add a new one with the new name. Publishers cannot be edited. Otherwise `release.yml` cannot publish. The PyPI project page also shows the project URLs from the tagged commit permanently for that version, so renaming first keeps the 0.1.0 links canonical.
 
 Recommended order:
 

@@ -32,7 +32,7 @@ On pypi.org: Account settings → Publishing → Add a new pending publisher →
 | Workflow name | `release.yml` |
 | Environment name | `pypi` |
 
-Fill in the environment. PyPI treats it as optional, but without it any job in the workflow with an OIDC token could publish. A pending publisher does not reserve the name until the first upload. If you rename the repository (see [RENAME.md](RENAME.md)), do it before this step or edit the repository field afterwards.
+Fill in the environment. PyPI treats it as optional, but without it any job in the workflow with an OIDC token could publish. A pending publisher does not reserve the name until the first upload. If you rename the repository (see [RENAME.md](RENAME.md)), do it before this step. A publisher cannot be edited, so after a rename you would remove it and add a new one.
 
 ## 3. One-time: create the GitHub `pypi` environment
 
@@ -41,7 +41,7 @@ On GitHub: Settings → Environments → New environment → `pypi`.
 - Required reviewers: add yourself, so every publish waits for your approval.
 - Deployment branches and tags: Selected branches and tags → add the tag rule `v*`.
 
-Also protect `main` (require the CI checks and a pull request) and the `v*` tag pattern (Settings → Rules).
+Also protect `main` (require the CI checks and a pull request) and the `v*` tag pattern (Settings → Rules → New tag ruleset). For tags, enable "Restrict updates" and keep yourself on the bypass list. If you also enable "Restrict deletions", the tag rollback below needs that bypass.
 
 ## 4. Upload to TestPyPI by hand
 
@@ -49,7 +49,7 @@ Create an API token on test.pypi.org (Account settings → API tokens). Its scop
 
 ```sh
 git switch feat/distribution && git pull --ff-only
-read -rs TEST_PYPI_TOKEN && export TEST_PYPI_TOKEN
+read -rs TEST_PYPI_TOKEN
 rm -rf dist
 SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" uv build --out-dir dist
 python3 tools/check_artifacts.py dist
@@ -58,15 +58,15 @@ TWINE_USERNAME=__token__ TWINE_PASSWORD="$TEST_PYPI_TOKEN" uv run --locked --onl
 unset TEST_PYPI_TOKEN
 ```
 
-`read -rs` waits for you to paste the token and does not echo it or store it in your shell history.
+`read -rs` waits for you to paste the token and does not echo it or store it in your shell history. The variable is not exported, so only the upload command sees it.
 
-Check the TestPyPI package in a fresh environment. The dependencies come from PyPI with hashes checked. Only `evidence-atlas` comes from TestPyPI, and `--no-deps` keeps anything else from being pulled from it.
+Check the TestPyPI package in a fresh environment. The dependencies come from PyPI with hashes checked. Only `evidence-atlas` comes from TestPyPI: `--no-deps` stops dependencies and `--no-build` stops build tools from being pulled from it.
 
 ```sh
 cd "$(mktemp -d)"
-uv venv check-env
+uv venv --python 3.13 check-env
 uv pip install --python check-env --only-binary :all: --require-hashes -r "$OLDPWD/requirements-release.txt"
-uv pip install --python check-env --no-deps --index-url https://test.pypi.org/simple/ evidence-atlas==0.1.0
+uv pip install --python check-env --no-deps --no-build --index-url https://test.pypi.org/simple/ evidence-atlas==0.1.0
 check-env/bin/eatlas --version
 cd "$OLDPWD"
 ```
@@ -75,17 +75,22 @@ On Windows the executable is `check-env\Scripts\eatlas.exe`. Also look at https:
 
 ## 5. Merge the pull request, then tag
 
-Merge the pull request into `main` on GitHub. Then:
+Merge the pull request into `main` on GitHub. Then update `main` and wait for its CI run to finish green:
 
 ```sh
 git switch main
 git pull --ff-only origin main
-gh run list --branch main --limit 1
+gh run watch "$(gh run list --branch main --workflow ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
+```
+
+Only when that exits 0, tag the same commit:
+
+```sh
 git tag -a v0.1.0 -m "Evidence Atlas 0.1.0"
 git push origin v0.1.0
 ```
 
-Wait for the run on `main` to finish green before you tag. The tag push starts `release.yml`. It checks that the tag equals the package version, reruns the gates, builds, smoke-tests the exact wheel, attests the artifacts, then waits for your approval of the `pypi` deployment (Actions → the run → Review deployments). After approval it publishes to PyPI.
+The tag push starts `release.yml`. It checks that the tag equals the package version, reruns the gates, builds, smoke-tests the exact wheel, attests the artifacts, then waits for your approval of the `pypi` deployment (Actions → the run → Review deployments). After approval it publishes to PyPI.
 
 ## 6. Create the GitHub Release
 
@@ -103,6 +108,7 @@ rm -rf dist checksums
 gh run download "$RUN" -n dist -D dist
 gh run download "$RUN" -n checksums -D checksums
 gh attestation verify dist/evidence_atlas-0.1.0-py3-none-any.whl -R sumitjadhav1703/Frontier-Atlas-Skill
+gh attestation verify dist/evidence_atlas-0.1.0.tar.gz -R sumitjadhav1703/Frontier-Atlas-Skill
 gh release create v0.1.0 dist/* --generate-notes
 gh release upload v0.1.0 checksums/SHA256SUMS
 ```
@@ -129,6 +135,6 @@ Then in Claude Code:
 ## If something goes wrong
 
 - **A tag you have not pushed yet:** `git tag -d v0.1.0`.
-- **A pushed tag whose workflow failed before publishing:** fix the problem on a branch, merge it, then `git push origin :refs/tags/v0.1.0`, `git tag -d v0.1.0`, and tag again.
+- **A pushed tag whose workflow failed before publishing:** fix the problem on a branch, merge it, then `git push origin :refs/tags/v0.1.0` (needs the ruleset bypass if tag deletions are restricted), `git tag -d v0.1.0`, and tag again.
 - **A bad release on PyPI:** yank it (project → Manage → Releases → Options → Yank) and release `0.1.1`. PyPI never lets you upload `0.1.0` again.
 - **A bad TestPyPI upload:** TestPyPI is only a rehearsal and is separate from PyPI, so you can still publish `0.1.0` to PyPI. Fix the problem on the branch first. TestPyPI will reject a second `0.1.0` upload, so check the fix with the local steps in step 4 instead.

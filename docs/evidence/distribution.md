@@ -17,7 +17,7 @@ Environment: macOS 27.2.1 arm64, CPython 3.13.14, uv 0.12.5, Claude Code 2.1.332
   - eight keywords
   - sorted classifiers: Alpha, Console, Developers, Science/Research, Windows, macOS, Linux, Python 3, 3.11, 3.12 and 3.13, and two Topic classifiers. There is no License classifier, because PEP 639's `license = "MIT"` replaces it.
   - `Homepage`, `Issues` and `Source` URLs
-- The upper bound dropped Python 3.14+ wheels from `uv.lock`. All 36 pinned runtime versions stayed the same. 596 of 1,193 hashes, all for 3.14 wheels, left the export. I regenerated `requirements-release.txt` with the documented `uv export` command, and its new SHA-256 is `ef7e589b…62ebc7`. `tools/check_release_lock.py` reports OK.
+- The upper bound dropped Python 3.14+ wheels from `uv.lock`. All 36 pinned runtime versions stayed the same. 596 of 1,193 hashes, all for CPython 3.14 and 3.15 wheels (`cp314`, `cp314t`, `cp315`, `cp315t`), left the export. I regenerated `requirements-release.txt` with the documented `uv export` command, and its new SHA-256 is `ef7e589b…62ebc7`. `tools/check_release_lock.py` reports OK.
 - `uv build`, `check_artifacts.py` and `twine check --strict` all passed. The wheel METADATA shows the new Author, Keywords, Project-URL, Classifier and `Requires-Python: <3.14,>=3.11` fields.
 - In a fresh venv I installed the hash-locked dependencies and then the wheel. `eatlas --version` printed 0.1.0. The README demo then ran: capture `ok`, the fake `99 mm` quote gave `quote_mismatch` with exit 4, the corrected quote gave `verified` with exit 0, and `cite` returned `[S1#B4]`.
 

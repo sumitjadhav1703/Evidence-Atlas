@@ -77,3 +77,16 @@ def test_order_merge_before_tag_and_release_after_publish():
 def test_release_files_come_from_the_attested_run():
     assert "gh run download" in DOC and "-n dist" in DOC
     assert "gh attestation verify" in DOC
+
+
+def test_token_is_not_exported_and_testpypi_cannot_supply_builds():
+    assert "export TEST_PYPI_TOKEN" not in DOC
+    [install] = [line for line in commands(DOC) if "test.pypi.org/simple" in line]
+    assert "--no-deps" in install and "--no-build" in install
+    assert any(line.startswith("uv venv --python 3.13") for line in commands(DOC))
+
+
+def test_ci_is_checked_before_the_tag_is_created():
+    watch = DOC.index("gh run watch")
+    assert "--workflow ci.yml" in DOC
+    assert watch < DOC.index("git tag -a v0.1.0")

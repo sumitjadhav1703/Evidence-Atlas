@@ -88,3 +88,22 @@ def test_no_unmeasured_speed_claim():
 def test_gif_follow_up_is_tracked_in_docs_dev():
     todo = (ROOT / "docs" / "dev" / "TODO.md").read_text(encoding="utf-8")
     assert "GIF" in todo and "exit code 4" in todo
+
+
+def test_links_work_on_the_pypi_page():
+    # README.md becomes the permanent PyPI description, where relative links 404.
+    import re
+
+    targets = re.findall(r"\]\(([^)\s]+)\)", README)
+    relative = [t for t in targets if not re.match(r"^(https?:|mailto:|#)", t)]
+    assert relative == []
+
+
+def test_absolute_repository_links_point_at_real_paths():
+    import re
+
+    base = "https://github.com/sumitjadhav1703/Frontier-Atlas-Skill/"
+    paths = re.findall(re.escape(base) + r"(?:blob|tree)/main/([^)#\s]+)", README)
+    assert paths
+    missing = [path for path in paths if not (ROOT / path).exists()]
+    assert missing == []
