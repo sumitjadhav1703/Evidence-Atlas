@@ -33,7 +33,7 @@ def test_top_level_permissions_are_read_only(flow):
     assert flow["permissions"] == {"contents": "read"}
 
 
-def test_only_publish_holds_an_oidc_token_and_only_attest_writes_attestations(flow):
+def test_only_publish_and_attest_hold_oidc_tokens(flow):
     jobs = flow["jobs"]
     for name, job in jobs.items():
         permissions = job.get("permissions", {})
@@ -73,6 +73,7 @@ def test_publish_needs_every_gate_and_the_pypi_environment(flow):
         "SOURCE_DATE_EPOCH",
         "tools/check_artifacts.py",
         "twine check --strict",
+        "tools/install_smoke.py dist/",
     ):
         assert command in build_steps + str(jobs["build"].get("env", {})), command
 

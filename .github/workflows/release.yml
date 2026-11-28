@@ -74,6 +74,9 @@ jobs:
           uv build --out-dir dist
           python3 tools/check_artifacts.py dist --checksums "$RUNNER_TEMP/SHA256SUMS"
           uv run --locked --only-group release twine check --strict dist/*
+          # Install and exercise the exact wheel that will be uploaded, off PATH.
+          uv run --no-project --python 3.12 python tools/install_smoke.py dist/evidence_atlas-*.whl \
+            --constraints requirements-release.txt
           mkdir -p checksums && cp "$RUNNER_TEMP/SHA256SUMS" checksums/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
