@@ -31,6 +31,7 @@ DEFAULT_ROOTS = (
     ROOT / "plugins" / "evidence-atlas",
     ROOT / ".claude-plugin",
     ROOT / ".agents",
+    ROOT / ".cursor-plugin",
 )
 
 MAX_DESCRIPTION = 1024

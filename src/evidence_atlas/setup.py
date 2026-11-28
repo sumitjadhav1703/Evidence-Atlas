@@ -37,6 +37,8 @@ _AGENT_ROOTS = (
         Path(".config/opencode"),
         Path(".config/opencode/skills"),
     ),
+    ("kiro", ("kiro", "kiro-cli"), Path(".kiro"), Path(".kiro/skills")),
+    ("cline", ("cline",), Path(".cline"), Path(".cline/skills")),
 )
 _DEFAULT_AGENTS = {"claude", "codex"}
 _CONFIG = {"schema_version": 1}

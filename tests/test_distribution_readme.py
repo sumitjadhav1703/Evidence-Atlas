@@ -21,20 +21,54 @@ AGENTS_DOC_PATH = ROOT / "docs" / "agents.md"
 AGENTS_DOC = (
     AGENTS_DOC_PATH.read_text(encoding="utf-8") if AGENTS_DOC_PATH.exists() else ""
 )
-PRODUCTION_PATH = ROOT / "docs" / "evidence" / "production.md"
-PRODUCTION = (
-    PRODUCTION_PATH.read_text(encoding="utf-8") if PRODUCTION_PATH.exists() else ""
+HOSTS_PATH = ROOT / "docs" / "evidence" / "agent-plugins.md"
+HOSTS = HOSTS_PATH.read_text(encoding="utf-8") if HOSTS_PATH.exists() else ""
+HARNESSES = (
+    "Claude Code",
+    "Codex",
+    "Cursor",
+    "Antigravity CLI (formerly Gemini CLI)",
+    "GitHub Copilot CLI",
+    "OpenCode",
+    "Kiro",
+    "Windsurf (Devin Desktop)",
+    "Goose",
+    "Amp",
+    "Cline",
+    "Roo Code",
+    "Factory Droid",
 )
-NAMES = {
+SETUP_NAMES = {
     "claude": "Claude Code",
     "codex": "Codex",
     "cursor": "Cursor",
-    "gemini": "Gemini CLI",
-    "copilot": "Copilot CLI",
+    "gemini": "Antigravity CLI (formerly Gemini CLI)",
+    "copilot": "GitHub Copilot CLI",
     "opencode": "OpenCode",
+    "kiro": "Kiro",
+    "cline": "Cline",
 }
-AGENTS = {NAMES[key]: folder for key, _, _, folder in _AGENT_ROOTS}
-STATUSES = {"Tested", "Documented, untested"}
+# Folder each harness reads from setup: its own, or the shared ~/.agents/skills.
+FOLDERS = {SETUP_NAMES[key]: folder.as_posix() for key, _, _, folder in _AGENT_ROOTS}
+FOLDERS |= {
+    name: ".agents/skills" for name in ("Windsurf (Devin Desktop)", "Goose", "Amp")
+}
+FOLDERS["Factory Droid"] = ".agents/skills"
+STATUSES = ("Tested", "Documented, untested", "Not supported")
+STATUS = re.compile(
+    r"Skills: (Tested|Documented, untested|Not supported)\. "
+    r"Plugin: (Tested|Documented, untested|Not supported)\."
+)
+# The command that removes each native package.
+PLUGIN_REMOVAL = {
+    "Claude Code": "/plugin uninstall evidence-atlas@evidence-atlas",
+    "Codex": "codex plugin remove evidence-atlas@evidence-atlas",
+    "Antigravity CLI (formerly Gemini CLI)": "agy plugin uninstall evidence-atlas",
+    "GitHub Copilot CLI": "copilot plugin uninstall evidence-atlas",
+    "Kiro": "/powers uninstall evidence-atlas",
+    "Windsurf (Devin Desktop)": "devin plugins remove evidence-atlas",
+    "Factory Droid": "droid plugin uninstall evidence-atlas@Evidence-Atlas",
+}
 NUMBER = r"\d+(?:[.,]\d+)*"
 # Result files: dated evidence logs, the benchmark page and its data, the demo transcript.
 EVIDENCE = set(
@@ -131,37 +165,68 @@ def test_badges_are_ci_and_license_only():
     assert "pypi" not in top.lower()
 
 
-def agent_rows() -> dict[str, list[str]]:
-    table = section("Supported agents")
-    rows = {}
-    for line in table.splitlines():
-        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        if line.startswith("|") and len(cells) >= 4 and cells[0] in AGENTS:
-            rows[cells[0]] = cells
-    return rows
+def table_rows(text: str) -> list[list[str]]:
+    return [
+        [cell.strip() for cell in line.strip().strip("|").split("|")]
+        for line in text.splitlines()
+        if line.startswith("| ") and not line.startswith("| ---")
+    ]
 
 
-def test_supported_agents_table_lists_the_six_setup_agents():
+def agent_rows() -> dict[str, dict[str, str]]:
+    header, *rows = table_rows(section("Supported agents"))
+    assert header == ["Harness", "Skill install", "Plugin install", "Status"]
+    found = {}
+    for harness, skills, plugin, status in rows:
+        match = STATUS.fullmatch(status)
+        assert match, (harness, status)
+        found[harness] = {
+            "skills": skills,
+            "plugin": plugin,
+            "Skills": match.group(1),
+            "Plugin": match.group(2),
+        }
+    return found
+
+
+def test_supported_agents_table_lists_every_harness_once():
     rows = agent_rows()
-    assert set(rows) == set(AGENTS)
-    header = section("Supported agents").split("\n| ", 1)[1].split("\n", 1)[0]
-    assert "Status" in header
-    for name, cells in rows.items():
-        assert STATUSES & set(cells), (name, cells)
-        folder = f"~/{AGENTS[name].as_posix()}"
-        assert folder in " ".join(cells), (name, folder)
+    assert list(rows) == list(HARNESSES)
+    for name, folder in FOLDERS.items():
+        assert f"~/{folder}" in rows[name]["skills"], (name, folder)
+    assert set(SETUP_NAMES.values()) <= set(FOLDERS)
 
 
-def test_every_tested_row_has_a_recorded_host_check():
-    checks = PRODUCTION.split("\n## Host checks\n", 1)[1].split("\n## ", 1)[0]
-    tested = [name for name, cells in agent_rows().items() if "Tested" in cells]
-    assert tested, "expected at least one tested agent"
-    for name in tested:
-        rows = [line for line in checks.splitlines() if line.startswith(f"| {name} |")]
-        assert rows and all("PASS" in row for row in rows), name
-    for name, cells in agent_rows().items():
-        if "Tested" not in cells:
-            assert "Documented, untested" in cells, name
+def test_not_supported_cells_give_a_reason():
+    for name, row in agent_rows().items():
+        for kind, cell in (("Skills", row["skills"]), ("Plugin", row["plugin"])):
+            if row[kind] == "Not supported":
+                assert cell.startswith("Not supported: "), (name, kind)
+                assert len(cell.split()) >= 8, (name, kind, cell)
+            else:
+                assert not cell.startswith("Not supported"), (name, kind)
+
+
+def test_every_tested_cell_has_a_recorded_passing_host_check():
+    checks = HOSTS.split("\n## Host checks\n", 1)[1].split("\n## ", 1)[0]
+    rows = table_rows(checks)
+    assert rows[0][:2] == ["Harness", "Kind"]
+    tested = 0
+    for name, row in agent_rows().items():
+        for kind in ("Skills", "Plugin"):
+            recorded = [r for r in rows[1:] if r[0] == name and r[1] == kind]
+            if row[kind] == "Tested":
+                tested += 1
+                assert recorded and all(r[-1] == "PASS" for r in recorded), (name, kind)
+            else:
+                assert not any(r[-1] == "PASS" for r in recorded), (name, kind)
+    assert tested >= 4
+
+
+def agents_section(name: str) -> str:
+    start = AGENTS_DOC.index(f"\n## {name}\n")
+    end = AGENTS_DOC.find("\n## ", start + 1)
+    return AGENTS_DOC[start : end if end != -1 else len(AGENTS_DOC)]
 
 
 def test_uninstall_section_covers_cli_plugins_and_the_tool():
@@ -177,16 +242,19 @@ def test_uninstall_section_covers_cli_plugins_and_the_tool():
         assert command in text, command
 
 
-def test_agents_doc_covers_each_agent_with_a_verified_link():
-    for name, folder in AGENTS.items():
-        start = AGENTS_DOC.index(f"\n## {name}\n")
-        end = AGENTS_DOC.find("\n## ", start + 1)
-        body = AGENTS_DOC[start : end if end != -1 else len(AGENTS_DOC)]
-        assert f"~/{folder.as_posix()}" in body, name
-        assert re.search(r"\]\(https://[^)]+\)", body), name
-        assert "eatlas uninstall" in body, name
-    assert "/plugin uninstall evidence-atlas@evidence-atlas" in AGENTS_DOC
-    assert "codex plugin remove evidence-atlas@evidence-atlas" in AGENTS_DOC
+def test_agents_doc_gives_install_update_remove_and_a_doc_link_for_each_harness():
+    rows = agent_rows()
+    for name in HARNESSES:
+        body = agents_section(name)
+        for label in ("**Install:**", "**Update:**", "**Remove:**", "**Docs:**"):
+            assert label in body, (name, label)
+        assert re.search(r"\*\*Docs:\*\*.*\]\(https://[^)]+\)", body), name
+        if rows[name]["Skills"] != "Not supported":
+            assert "eatlas uninstall --yes" in body, name
+            assert f"~/{FOLDERS[name]}" in body, name
+        if name in PLUGIN_REMOVAL:
+            assert PLUGIN_REMOVAL[name] in body, name
+            assert rows[name]["Plugin"] != "Not supported", name
     assert "docs/agents.md" in README
 
 
@@ -222,7 +290,7 @@ def test_links_work_on_the_pypi_page():
 
 def test_absolute_repository_links_point_at_real_paths():
     base = "https://github.com/sumitjadhav1703/Evidence-Atlas/"
-    paths = re.findall(re.escape(base) + r"(?:blob|tree)/main/([^)#\s]+)", README)
+    paths = re.findall(re.escape(base) + r"(?:blob|tree)/main/([^)#\s`]+)", README)
     assert paths
     missing = [path for path in paths if not (ROOT / path).exists()]
     assert missing == []

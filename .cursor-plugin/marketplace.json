@@ -1,0 +1,31 @@
+{
+  "name": "evidence-atlas",
+  "owner": {
+    "name": "Evidence Atlas contributors"
+  },
+  "metadata": {
+    "description": "Evidence Atlas skills that capture sources and check every cited quote in a report against them."
+  },
+  "plugins": [
+    {
+      "name": "evidence-atlas",
+      "source": "plugins/evidence-atlas",
+      "description": "Capture evidence packs and check report citations against source text.",
+      "version": "0.1.0",
+      "author": {
+        "name": "Evidence Atlas contributors"
+      },
+      "repository": "https://github.com/sumitjadhav1703/Evidence-Atlas",
+      "license": "MIT",
+      "keywords": [
+        "evidence",
+        "citations",
+        "citation check",
+        "source capture",
+        "fact checking",
+        "research report",
+        "verify quotes"
+      ]
+    }
+  ]
+}
