@@ -50,6 +50,34 @@ jobs:
           diff first/SHA256SUMS second/SHA256SUMS
           uv run --locked --only-group release twine check --strict first/*.whl first/*.tar.gz
 
+  uv-tool-probe:
+    # TEMPORARY (M5 Task 12): record what uv tool install creates on each OS.
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest, macos-15-intel]
+    env:
+      UV_PYTHON: '3.12'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: '0.12.5'
+          enable-cache: false
+      - name: Build the wheel and probe uv tool install
+        shell: bash
+        run: |
+          uv build --wheel --out-dir dist
+          uv run --no-project --python 3.12 python tools/probe_uv_tool.py dist/evidence_atlas-0.1.0-py3-none-any.whl --out probe.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: uv-tool-probe-${{ matrix.os }}
+          path: probe.json
+
   skill-scan:
     runs-on: ubuntu-latest
     timeout-minutes: 10
