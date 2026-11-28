@@ -63,10 +63,10 @@ Source: [results/perf.json](results/perf.json). timings vary by machine and load
 
 | Measure | Result | Target | Met |
 | --- | --- | --- | --- |
-| `eatlas --version` (20 runs after one warm-up) | median 59.5 ms, p95 60.0 ms | under 300 ms | True |
-| Offline capture of 512,135 bytes, in process | 0.144 s (median of 5) | under 1.5 s | True |
-| The same capture through the CLI | 0.364 s, peak 67.1 MiB | n/a | n/a |
-| 20 URLs on 5 controlled origins (150 ms per response) | 1.309 s, 25 requests, peak 6 in flight overall and 2 per origin | limits 6 and 2 | n/a |
+| `eatlas --version` (20 runs after one warm-up) | median 60.4 ms, p95 63.3 ms | under 300 ms | True |
+| Offline capture of 512,135 bytes, in process | 0.148 s (median of 5) | under 1.5 s | True |
+| The same capture through the CLI | 0.335 s, peak 67.1 MiB | n/a | n/a |
+| 20 URLs on 5 controlled origins (150 ms per response) | 1.288 s, 25 requests, peak 6 in flight overall and 2 per origin | limits 6 and 2 | n/a |
 | Peak memory of that collection | 63.7 MiB | under 300 MiB | True |
 
 ### Research flow
@@ -75,9 +75,9 @@ Source: [results/research.json](results/research.json). synthetic: ten generated
 
 | Depth | Topics | Sources collected | Relevance | Fact coverage | Claims verified | Mean seconds | Mean requests | INDEX tokens | Pack tokens |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| quick | 10 | 8.0 | 1.000 | 0.143 | 1.000 | 0.250 | 9.0 | 322 | 21157 |
-| standard | 10 | 20.0 | 1.000 | 0.357 | 1.000 | 0.269 | 21.0 | 743 | 48386 |
-| deep | 10 | 40.0 | 1.000 | 0.714 | 1.000 | 0.298 | 41.0 | 1477 | 76871 |
+| quick | 10 | 8.0 | 1.000 | 0.143 | 1.000 | 0.255 | 9.0 | 322 | 21157 |
+| standard | 10 | 20.0 | 1.000 | 0.357 | 1.000 | 0.278 | 21.0 | 743 | 48386 |
+| deep | 10 | 40.0 | 1.000 | 0.714 | 1.000 | 0.314 | 41.0 | 1477 | 76871 |
 
 Tokens: measured.
 
@@ -87,13 +87,13 @@ Source: [results/install.json](results/install.json). Path tested: uv tool insta
 
 | Step | cold cache (s) | warm cache (s) |
 | --- | ---: | ---: |
-| uv tool install | 2.418 | 0.056 |
-| eatlas --version | 0.543 | 0.47 |
-| setup --dry-run | 0.367 | 0.351 |
-| setup --yes | 0.386 | 0.386 |
-| doctor | 0.108 | 0.108 |
-| setup --uninstall | 0.108 | 0.106 |
-| **total** | 3.93 | 1.477 |
+| uv tool install | 11.654 | 0.063 |
+| eatlas --version | 0.608 | 0.511 |
+| setup --dry-run | 0.577 | 0.399 |
+| setup --yes | 0.46 | 0.399 |
+| doctor | 0.118 | 0.116 |
+| setup --uninstall | 0.137 | 0.167 |
+| **total** | 13.554 | 1.655 |
 
 Untested install paths:
 

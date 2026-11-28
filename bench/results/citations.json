@@ -1,10 +1,12 @@
 {
   "environment": {
+    "commit": "c11ae9456d9614c75937d3aafa8503edf02a611a",
     "evidence_atlas": "0.1.0",
     "fixed_clock": "2025-05-11T12:30:00Z",
     "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
     "python": "3.13.14",
-    "trafilatura": "2.3.1"
+    "trafilatura": "2.3.1",
+    "tree_clean": true
   },
   "schema": "bench-citations/1",
   "summary": {
