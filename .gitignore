@@ -21,3 +21,4 @@ audit.json
 audit-report.txt
 determinism.json
 lanes/
+packs/

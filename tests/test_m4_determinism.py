@@ -164,6 +164,42 @@ def test_command_line_writes_the_manifest_file(tmp_path):
     assert b"\r" not in target.read_bytes()
 
 
+def test_packs_option_copies_every_pack_for_diagnosis(tmp_path):
+    shutil.copy(FIXTURES / "article.html", tmp_path / "article.html")
+    target = tmp_path / "out" / "determinism.json"
+    packs = tmp_path / "packs"
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(TOOLS / "determinism_manifest.py"),
+            "--fixtures",
+            str(tmp_path),
+            "--out",
+            str(target),
+            "--packs",
+            str(packs),
+        ],
+        cwd=ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stderr
+    names = sorted(path.name for path in packs.iterdir())
+    assert "article.html" in names
+    assert (
+        "stdin_text-crlf" in names
+        and "hidden-instruction.html_high-recall" not in names
+    )
+    copied = {
+        p.relative_to(packs / "article.html").as_posix()
+        for p in (packs / "article.html").rglob("*")
+        if p.is_file()
+    }
+    assert copied == PACK_FILES
+
+
 # --- comparer -------------------------------------------------------------
 
 

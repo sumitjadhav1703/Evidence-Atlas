@@ -14,6 +14,8 @@ import argparse
 import hashlib
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -140,17 +142,28 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--fixtures", type=Path, default=FIXTURES)
     parser.add_argument("--clock", default=CLOCK)
     parser.add_argument(
+        "--packs",
+        type=Path,
+        help="also copy every pack here, one folder per case, for diagnosing a difference",
+    )
+    parser.add_argument(
         "--no-extras", action="store_true", help="skip stdin and high-recall cases"
     )
     args = parser.parse_args(argv)
     try:
         with tempfile.TemporaryDirectory(prefix="eatlas-det-") as parent:
-            manifest = build_manifest(
+            cases = capture_cases(
                 Path(parent) / WORKDIR_NAME,
                 args.fixtures,
                 args.clock,
                 not args.no_extras,
             )
+            manifest = hash_runs(cases, args.clock)
+            if args.packs:
+                for name, (_, run) in cases.items():
+                    if run.is_dir():
+                        safe = re.sub(r"[^A-Za-z0-9._-]", "_", name)
+                        shutil.copytree(run, args.packs / safe)
     except (CaptureError, OSError) as error:
         print(f"determinism manifest failed: {error}", file=sys.stderr)
         return 2
