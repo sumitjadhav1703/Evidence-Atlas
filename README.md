@@ -104,7 +104,7 @@ uv run --locked ruff format --check .
 
 | Surface | Platform and version | Verification |
 | --- | --- | --- |
-| Installed CLI wheel | Windows and Linux x64, Apple Silicon and Intel macOS. Python 3.11–3.13. | The 12-job hosted matrix passed the installed-package tests, a scan of the skill bundle in the installed wheel, and a byte comparison of fixed-clock packs across all 12 lanes. Commit `107cd2c`, [CI run 46149880966](https://github.com/sumitjadhav1703/Frontier-Atlas-Skill/actions/runs/46149880966). |
+| Installed CLI wheel | Windows and Linux x64, Apple Silicon and Intel macOS. Python 3.11–3.13. | The 12-job hosted matrix passed the installed-package tests, a scan of the skill bundle in the installed wheel, and a byte comparison of fixed-clock packs across all 12 lanes. Commit `1dd8dca`, [CI run 46153352122](https://github.com/sumitjadhav1703/Frontier-Atlas-Skill/actions/runs/46153352122). |
 | Claude Code plugin | Apple Silicon macOS, Claude Code 2.1.317 | Disposable-profile marketplace install and discovery of both skills. |
 | Codex plugin | Apple Silicon macOS, Codex CLI 0.166.0 | Disposable-profile marketplace install and a model-free App Server `plugin/read` enumeration of both skills. Standalone `skills/list` did not list the plugin skills. |
 | Skills CLI | Apple Silicon macOS, Skills CLI 1.8.1 | Offline listing in a disposable profile. |
