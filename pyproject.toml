@@ -35,6 +35,8 @@ dev = [
     "pytest==8.4.2",
     "ruff==0.17.4",
 ]
+# CI and local release checks only. Never part of the wheel or the release export.
+audit = ["pip-audit==2.10.1"]
 
 [tool.uv]
 exclude-newer = "14 days"
