@@ -23,6 +23,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from importlib.util import find_spec
 from pathlib import Path
+from urllib.parse import urlsplit
 
 SCANNER = "skill_scan 1"
 ROOT = Path(__file__).resolve().parents[1]
@@ -69,9 +70,10 @@ HIDDEN_CATEGORIES = frozenset({"Cf", "Co", "Cs", "Zl", "Zp"})
 
 DOWNLOAD = r"\b(?:curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm)\b"
 FLAGS = re.IGNORECASE
+PATH_PREFIX = r"/?(?:[\w.-]+/)*"
 PIPE_TARGET = (
-    r"\|\s*(?:(?:\S*/)?(?:env|xargs|sudo)\s+(?:-\S+\s+)*)*"
-    r"(?:\S*/)?(?:(?:ba|z|da|k|c|fi)?sh|python[0-9.]*|perl|ruby|node|php|iex"
+    rf"\|\s*(?:{PATH_PREFIX}(?:env|xargs|sudo)\s+(?:-\S+\s+)*)*"
+    rf"{PATH_PREFIX}(?:(?:ba|z|da|k|c|fi)?sh|python[0-9.]*|perl|ruby|node|php|iex"
     r"|Invoke-Expression|pwsh|powershell(?:\.exe)?)\b"
 )
 DOWNLOAD_EXECUTE = [
@@ -119,18 +121,37 @@ DOWNLOAD_ANY = re.compile(DOWNLOAD + r"|\burlretrieve\b", FLAGS)
 CHMOD_EXEC = re.compile(r"\bchmod\s+(?:\S+\s+)*(?:[ugoa]*\+x|[0-7]{3,4})\b")
 RUNNER = re.compile(
     r"(?<![\w-])(?:uvx|bunx|pipx\s+(?:run|install)|uv\s+tool\s+(?:run|install)"
-    r"|uv\s+pip\s+install|uv\s+run\s+(?:\S+\s+)*?--with(?:-requirements)?"
+    r"|uv\s+pip\s+install|uv\s+run\s+(?:[^\s;&|]+\s+){0,8}?--with(?:-requirements)?"
     r"|(?:python[0-9.]*\s+-m\s+)?pip[0-9.]*\s+install|npx|npm\s+(?:exec|install|i|add)"
     r"|pnpm\s+(?:dlx|add|install|i)|yarn\s+(?:dlx|add)|bun\s+(?:x|add|install))"
     r"(?![\w-])(?P<rest>[^`\n]*)"
 )
 COMMAND_SEPARATOR = re.compile(r"&&|\|\||[;|]")
 PINNED = re.compile(r"==|\.whl\b|@\d")
-SAVED_AS = re.compile(
-    r"(?:(?<=\s)(?:-o|-O|--output|--output-document|-OutFile)[ =]+|>\s*)[\"']?"
-    r"(?P<name>[^\s\"';&|<>]+)",
-    FLAGS,
+SEGMENT_SPLIT = re.compile(r"&&|\|\||[;|&(]")
+DOWNLOADERS = frozenset(
+    {"curl", "wget", "invoke-webrequest", "iwr", "invoke-restmethod", "irm"}
 )
+INTERPRETERS = frozenset(
+    {
+        "sh",
+        "bash",
+        "zsh",
+        "dash",
+        "ksh",
+        "csh",
+        "fish",
+        "python",
+        "perl",
+        "ruby",
+        "node",
+    }
+    | {"php", "source", ".", "powershell", "pwsh"}
+)
+WRAPPERS = frozenset(
+    {"sudo", "env", "nohup", "time", "exec", "command", "call", "start"}
+)
+CURL_REMOTE_NAME = re.compile(r"-[A-Za-z]*O[A-Za-z]*")
 ESCAPE = re.compile(r"\\u([0-9A-Fa-f]{4})|\\U([0-9A-Fa-f]{8})")
 LATEST = re.compile(r"@latest\b", FLAGS)
 LAUNCHER_NETWORK = re.compile(
@@ -258,16 +279,88 @@ def logical_lines(lines: list[str]) -> list[tuple[int, str]]:
     return joined
 
 
-def _runs_saved_file(line: str, name: str) -> bool:
-    escaped = re.escape(name.removeprefix("./"))
-    interpreter = (
-        r"(?:^|[\s;&|(])(?:(?:ba|z|da|k|c|fi)?sh|python[0-9.]*|perl|ruby|node|php|source"
-        r"|powershell(?:\.exe)?|pwsh)\b(?:[^|;&\n]*?[\s/\"'])?"
-        + escaped
-        + r"(?![\w.-])"
-    )
-    direct = r"(?:^|[\s;&|(])\./" + escaped + r"(?![\w.-])"
-    return bool(re.search(interpreter, line, FLAGS) or re.search(direct, line, FLAGS))
+def _name(token: str) -> str:
+    name = token.strip("\"'")
+    for prefix in ("./", ".\\"):
+        if name.startswith(prefix):
+            name = name.removeprefix(prefix)
+    return name
+
+
+def _usable(name: str) -> bool:
+    return bool(name) and name != "-" and not name.startswith(("/dev/", "-"))
+
+
+def _url_name(token: str) -> str:
+    return urlsplit(token.strip("\"'")).path.rsplit("/", 1)[-1]
+
+
+def downloaded_names(segment: str) -> list[str]:
+    """File names a download command in this segment writes."""
+    tokens = segment.split()
+    lowered = [token.lower() for token in tokens]
+    program = next((word for word in lowered if word in DOWNLOADERS), None)
+    if program is None:
+        return []
+    names: list[str] = []
+    explicit = False
+    for index, token in enumerate(tokens):
+        following = tokens[index + 1] if index + 1 < len(tokens) else ""
+        if (
+            token in {">", ">>"}
+            or (program == "curl" and token in {"-o", "--output"})
+            or (program == "wget" and token in {"-O", "--output-document"})
+            or (lowered[index] == "-outfile")
+        ):
+            names.append(_name(following))
+            explicit = True
+        elif token.startswith(">") and len(token) > 1:
+            names.append(_name(token.lstrip(">")))
+            explicit = True
+    if not explicit:
+        remote_name = program == "wget" or (
+            program == "curl"
+            and any(
+                token == "--remote-name" or CURL_REMOTE_NAME.fullmatch(token)
+                for token in tokens
+            )
+        )
+        if remote_name:
+            names += [
+                _url_name(t)
+                for t in tokens
+                if t.lower().startswith(("http://", "https://"))
+            ]
+    return [name for name in names if _usable(name)]
+
+
+def run_targets(segment: str) -> list[str]:
+    """File names an interpreter or ./path in this segment executes."""
+    tokens = segment.split()
+    index = 0
+    while index < len(tokens) and (
+        tokens[index].lower() in WRAPPERS
+        or (index and tokens[index].startswith("-"))
+        or ("=" in tokens[index] and not tokens[index].startswith("."))
+    ):
+        index += 1
+    if index >= len(tokens):
+        return []
+    program = tokens[index]
+    base = program.rsplit("/", 1)[-1].rsplit("\\", 1)[-1].lower().removesuffix(".exe")
+    if base.startswith("python"):
+        base = "python"
+    if base in INTERPRETERS:
+        rest = tokens[index + 1 :]
+        for position, token in enumerate(rest):
+            if token.lower() in {"-file", "-f"} and position + 1 < len(rest):
+                return [_name(rest[position + 1])]
+            if not token.startswith("-"):
+                return [_name(token)]
+        return []
+    if program.startswith(("./", ".\\")):
+        return [_name(program)]
+    return []
 
 
 def _pattern_findings(label: str, lines: list[str]) -> list[Finding]:
@@ -279,7 +372,7 @@ def _pattern_findings(label: str, lines: list[str]) -> list[Finding]:
     logical = logical_lines(lines)
     downloads = False
     chmods: list[tuple[int, int]] = []
-    saved: list[tuple[int, str]] = []
+    saved: dict[str, int] = {}
     for number, line in logical:
         for detail, pattern in DOWNLOAD_EXECUTE:
             match = pattern.search(line)
@@ -314,22 +407,20 @@ def _pattern_findings(label: str, lines: list[str]) -> list[Finding]:
             add(number, match.start() + 1, "unpinned_runner", "@latest is not a pin")
         if DOWNLOAD_ANY.search(line):
             downloads = True
-            for target in SAVED_AS.finditer(line):
-                name = target.group("name")
-                if name and name != "-" and not name.startswith(("/dev/", "-")):
-                    saved.append((number, name))
+        for segment in SEGMENT_SPLIT.split(line):
+            for name in run_targets(segment):
+                if name in saved and saved[name] <= number:
+                    add(
+                        number,
+                        1,
+                        "download_execute",
+                        f"runs {name}, which the file downloads",
+                    )
+            for name in downloaded_names(segment):
+                saved.setdefault(name, number)
         match = CHMOD_EXEC.search(line)
         if match:
             chmods.append((number, match.start() + 1))
-    for number, line in logical:
-        for first_line, name in saved:
-            if number >= first_line and _runs_saved_file(line, name):
-                add(
-                    number,
-                    1,
-                    "download_execute",
-                    f"runs {name}, which the file downloads",
-                )
     if downloads:
         for number, column in chmods:
             add(
