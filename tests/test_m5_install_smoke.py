@@ -69,6 +69,9 @@ def test_caller_variables_that_could_leak_state_are_dropped(smoke, tmp_path):
     assert "CODEX_HOME" not in env and "CLAUDE_CONFIG_DIR" not in env
     assert env["UV_TOOL_BIN_DIR"] != "/elsewhere"
     assert env["UV_CACHE_DIR"] == "/cache"
+    assert smoke.profile_env(tmp_path / "p", tmp_path / "uv", {"PATH": "/x"})[
+        "UV_CACHE_DIR"
+    ] == str(tmp_path / "p" / "uv-cache")
 
 
 def test_failed_steps_make_the_report_fail(smoke):
@@ -79,3 +82,12 @@ def test_failed_steps_make_the_report_fail(smoke):
     assert not report.ok
     assert [item["name"] for item in report.steps] == ["one", "two"]
     assert report.steps[1] == {"name": "two", "ok": False, "detail": "broken"}
+
+
+def test_leftover_files_lists_every_file_left_in_the_profile(smoke, tmp_path):
+    home = tmp_path / "home"
+    (home / ".agents" / "skills").mkdir(parents=True)
+    assert smoke.leftover_files(home) == []
+    (home / "Library" / "x").mkdir(parents=True)
+    (home / "Library" / "x" / "config.json").write_text("{}", encoding="utf-8")
+    assert smoke.leftover_files(home) == ["Library/x/config.json"]
