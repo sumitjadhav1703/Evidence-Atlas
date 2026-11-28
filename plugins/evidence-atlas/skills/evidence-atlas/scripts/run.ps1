@@ -8,8 +8,11 @@ $Names = @('eatlas.exe', 'eatlas')
 if (-not $Target) {
     $Uv = Get-Command uv -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($Uv) {
-        $Bin = & $Uv.Source tool dir --bin 2>$null | Select-Object -First 1
-        if ($LASTEXITCODE -eq 0 -and $Bin) {
+        # Capture all output first. Stopping a native pipeline early can change $LASTEXITCODE.
+        $Output = @(& $Uv.Source tool dir --bin 2>$null)
+        $Code = $LASTEXITCODE
+        $Bin = if ($Output.Count -gt 0) { [string]$Output[0] } else { '' }
+        if ($Code -eq 0 -and $Bin) {
             foreach ($Name in $Names) {
                 $Candidate = Join-Path $Bin.Trim() $Name
                 if (Test-Path -LiteralPath $Candidate -PathType Leaf) {

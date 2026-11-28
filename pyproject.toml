@@ -33,6 +33,7 @@ dev = [
     "hatchling==1.33.0",
     "jsonschema==4.26.0",
     "pytest==8.4.2",
+    "pyyaml==6.0.3",
     "ruff==0.17.4",
 ]
 # CI and local release checks only. Never part of the wheel or the release export.

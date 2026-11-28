@@ -214,11 +214,11 @@ def smoke(wheel: Path, constraints: Path | None, report: Report) -> None:
             report.step("skill launcher", False, "no PowerShell found")
         else:
             result = run([*command, "--version"], env, profile)
-            report.step(
-                "skill launcher",
-                result.returncode == 0 and "0.1.0" in result.stdout,
-                f"{Path(command[-1]).name}: exit {result.returncode} {result.stdout.strip() or tail(result)}",
-            )
+            ok = result.returncode == 0 and "0.1.0" in result.stdout
+            detail = f"{Path(command[-1]).name}: exit {result.returncode} {result.stdout.strip() or tail(result)}"
+            if not ok:
+                detail += f" | shell={Path(command[0]).name} uv tool dir --bin={bin_dir} entry exists={exe.exists()}"
+            report.step("skill launcher", ok, detail)
 
         skill = home / ".agents" / "skills" / "evidence-atlas" / "SKILL.md"
         original = skill.read_bytes()
