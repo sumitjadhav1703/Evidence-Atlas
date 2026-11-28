@@ -16,7 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugins" / "evidence-atlas"
 PROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
 VERSION = PROJECT["project"]["version"]
-PIN = re.compile(r"evidence-atlas==([0-9][^\s\"'`]*)")
+# A version is digits, letters, dots, plus and hyphen, ending in a letter or digit.
+PIN = re.compile(r"evidence-atlas==([0-9][0-9A-Za-z.+-]*[0-9A-Za-z])")
 TEXT_SUFFIXES = {".md", ".json", ".yaml", ".yml", ".sh", ".ps1", ".toml", ".txt"}
 
 

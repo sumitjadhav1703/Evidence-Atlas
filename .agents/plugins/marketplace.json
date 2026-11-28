@@ -1,7 +1,7 @@
 {
-  "name": "evidence-atlas-local",
+  "name": "evidence-atlas",
   "interface": {
-    "displayName": "Evidence Atlas Local"
+    "displayName": "Evidence Atlas"
   },
   "plugins": [
     {
