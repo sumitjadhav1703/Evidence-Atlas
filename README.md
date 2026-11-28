@@ -70,8 +70,8 @@ uv run --locked ruff check .
 uv run --locked ruff format --check .
 ```
 
-Local verification used Apple Silicon macOS. Claude Code and Codex both discovered the plugin skills in disposable profiles. Windows, Linux, Intel macOS, PowerShell, and authenticated research sessions remain untested locally. The hosted workflow covers Windows, Linux, and both macOS architectures.
+Local verification used Apple Silicon macOS. Claude Code and Codex both discovered the plugin skills in disposable profiles. The M3 hosted matrix passed 12 jobs across Windows, Linux, Apple Silicon, and Intel macOS on Python 3.11–3.13. PowerShell launcher execution and authenticated research sessions remain unverified. [M3 CI results](https://github.com/sumitjadhav1703/Frontier-Atlas-Skill/actions/runs/46114562858)
 
 ## Project guide
 
-This checkout contains the Evidence Atlas project. Open this directory directly when working in Codex or another editor. The [project status and handoff](docs/STATUS.md) tracks the current milestone. The [implementation plan](CODEX_PLAN.md), [agent instructions](AGENTS.md), and [milestone evidence](docs/evidence/) travel with the repository.
+Open this checkout directly in Kiro or another editor. [HANDOFF.md](HANDOFF.md) maps the code, lists the remaining milestones, and gives exact verification commands. The [implementation plan](CODEX_PLAN.md), [agent instructions](AGENTS.md), and [milestone evidence](docs/evidence/) travel with the repository.
