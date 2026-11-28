@@ -54,11 +54,25 @@ class Report:
         return bool(ok)
 
 
-def leftover_files(home: Path) -> list[str]:
-    """Every file still under the profile home, as forward-slash relative paths."""
+# Files other programs write into the profile during the smoke. Running run.ps1
+# makes PowerShell cache its startup data here; Evidence Atlas never owns it.
+FOREIGN = ("AppData/Local/Microsoft/PowerShell/",)
+
+
+def _files(home: Path) -> list[str]:
     return sorted(
         p.relative_to(home).as_posix() for p in home.rglob("*") if p.is_file()
     )
+
+
+def leftover_files(home: Path) -> list[str]:
+    """Files still under the profile home, minus those other programs wrote."""
+    return [path for path in _files(home) if not path.startswith(FOREIGN)]
+
+
+def foreign_files(home: Path) -> list[str]:
+    """Files under the profile home that other programs wrote."""
+    return [path for path in _files(home) if path.startswith(FOREIGN)]
 
 
 def system_path() -> list[str]:
@@ -284,7 +298,8 @@ def smoke(wheel: Path, constraints: Path | None, report: Report) -> None:
         report.step(
             "uninstall --purge --yes",
             result.returncode == 0 and not left,
-            f"exit {result.returncode} files left={left}",
+            f"exit {result.returncode} files left={left}"
+            f" (not counted, written by other programs: {foreign_files(home)})",
         )
         result = run([str(uv), "tool", "uninstall", "evidence-atlas"], env, profile)
         report.step(
