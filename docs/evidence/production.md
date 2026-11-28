@@ -117,6 +117,25 @@ Each check used a new temporary profile: `CLAUDE_CONFIG_DIR=$(mktemp -d)` for Cl
 
 The quick start in the README was also run with the installed CLI: capture of a one-line `notes.txt` gave `ok`, the wrong quote gave `1:10 quote_mismatch [S1#B1]` with exit 4, the corrected quote gave `1:10 verified [S1#B1]` with exit 0, `cite` returned `[S1#B1]`, and the DOCX export succeeded.
 
+## Release checks
+
+Run on commit `2b63a10` on 2026-11-29:
+
+| Check | Result |
+| --- | --- |
+| `uv lock --check` | Resolved 95 packages, no drift |
+| `uv run --locked ruff check .` and `ruff format --check .` | All checks passed; 106 files already formatted |
+| `uv run --locked pytest -q -W error` (offline, loopback only) | 594 passed, 3 skipped. The skips are 2 PowerShell tests (no `pwsh`) and the Pillow render test, which runs only when Pillow is importable. |
+| `python3 tools/check_release_lock.py` | OK, 36 pins |
+| `pip-audit` on `requirements-release.txt` with `--require-hashes` and a fresh cache, then `tools/audit_report.py` | 36 packages audited, 0 skipped, 0 vulnerabilities, 0 exceptions, PASS |
+| `python3 tools/skill_scan.py --format text` | 14 files scanned, 0 findings, PASS |
+| `claude plugin validate .` and `./plugins/evidence-atlas` | Validation passed; the plugin check warned `ICON_MISSING` |
+| `git diff --check main...HEAD` | No whitespace errors |
+| `uv build`, `tools/check_artifacts.py`, `twine check --strict` | PASS. Wheel SHA-256 `c515d0fe…1753a0`, sdist `46da8f3c…d488` |
+| Clean venv: hash-locked dependencies, then the wheel with `--no-index --no-deps` | `eatlas, version 0.1.0`. The fixture capture gave `ok`, the `99 mm` quote gave `quote_mismatch` with exit 4, the `32 mm` quote gave `verified` with exit 0, and `cite` returned `[S1#B4]`. |
+| The same venv in a temporary home | `uninstall` preview created no files. `setup --yes` wrote 21 files. `uninstall --purge` without `--yes` listed every path and exited 2. `uninstall --yes` left no files. |
+| `tools/install_smoke.py` with the wheel and `--constraints` | 14 of 14 steps PASS. After `uninstall --yes` the only file left was the backup of the edited skill, reported as kept. `uninstall --purge --yes` left no files. |
+
 ## Not tested
 
 - Cursor, Gemini CLI, Copilot CLI and OpenCode were not installed, so no agent loaded the skills. The README marks them "Documented, untested".
