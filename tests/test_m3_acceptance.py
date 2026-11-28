@@ -127,6 +127,37 @@ def test_setup_preview_install_demo_and_idempotence(profile, tmp_path):
     assert cli("doctor")["status"] == "ok"
 
 
+def test_setup_reads_hardlinked_bundle_but_rejects_hardlinked_destination(
+    profile, monkeypatch, tmp_path
+):
+    from evidence_atlas import setup
+
+    home, _ = profile
+    module = tmp_path / "wheel" / "evidence_atlas"
+    bundle = module / "_bundled_skill"
+    shutil.copytree(PLUGIN / "skills", bundle)
+    shutil.copyfile(Path(setup.__file__).with_name("_demo.txt"), module / "_demo.txt")
+    monkeypatch.setattr(setup, "__file__", str(module / "setup.py"))
+    source = bundle / SKILLS[0] / "SKILL.md"
+    cached = tmp_path / "cached SKILL.md"
+    os.link(source, cached)
+
+    assert source.stat().st_nlink == 2
+    assert cli("setup", "--yes")["status"] == "ok"
+    installed = installed_paths(home)[0]
+    assert installed.read_bytes() == cached.read_bytes() == source.read_bytes()
+    assert installed.stat().st_nlink == 1
+
+    unrelated = tmp_path / "unrelated user file"
+    original = b"User data outside the install targets.\n"
+    unrelated.write_bytes(original)
+    installed.unlink()
+    os.link(unrelated, installed)
+
+    typed_error(cli("setup", "--yes", expected=5), "UNSAFE_PATH")
+    assert unrelated.read_bytes() == installed.read_bytes() == original
+
+
 def test_doctor_repairs_owned_state_and_uninstall_preserves_user_files(
     profile, tmp_path
 ):

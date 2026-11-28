@@ -11,7 +11,9 @@ class OutputExists(ValueError):
     """A destination reserved for a new run is already occupied."""
 
 
-def _inspect(path: Path, *, directory: bool) -> os.stat_result | None:
+def _inspect(
+    path: Path, *, directory: bool, allow_hardlinks: bool = False
+) -> os.stat_result | None:
     try:
         info = path.lstat()
     except FileNotFoundError:
@@ -26,7 +28,7 @@ def _inspect(path: Path, *, directory: bool) -> os.stat_result | None:
             f"Symbolic links and reparse points are forbidden in run paths: {path}"
         )
     expected = stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode)
-    if not expected or (not directory and info.st_nlink != 1):
+    if not expected or (not directory and not allow_hardlinks and info.st_nlink != 1):
         raise ValueError(f"Unexpected filesystem entry in run path: {path}")
     return info
 
@@ -50,8 +52,8 @@ def directory_path(path: Path, *, fresh: bool = False) -> Path:
     return path
 
 
-def file_exists(path: Path) -> bool:
-    return _inspect(path, directory=False) is not None
+def file_exists(path: Path, *, allow_hardlinks: bool = False) -> bool:
+    return _inspect(path, directory=False, allow_hardlinks=allow_hardlinks) is not None
 
 
 def replace_path(staged: Path, target: Path) -> None:

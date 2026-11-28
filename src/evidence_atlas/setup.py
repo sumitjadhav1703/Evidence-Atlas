@@ -206,27 +206,27 @@ def uv_problem() -> Problem | None:
 def bundle_files() -> dict[Path, bytes]:
     module = Path(__file__).parent
     packaged = module / "_bundled_skill"
-    tree = (
-        packaged
-        if packaged.is_dir()
-        else (module.parents[1] / "plugins" / _APP / "skills")
-    )
+    # Installers may hardlink wheel assets to their cache. Only this read-only
+    # bundle can share an inode. Profile destinations still use strict checks.
+    from_wheel = packaged.exists() or packaged.is_symlink()
+    tree = packaged if from_wheel else (module.parents[1] / "plugins" / _APP / "skills")
     tree = directory_path(tree)
     assets = {}
     for skill in _SKILLS:
         directory = directory_path(tree / skill)
-        if not file_exists(directory / "SKILL.md"):
+        if not file_exists(directory / "SKILL.md", allow_hardlinks=from_wheel):
             raise Problem(
                 "BUNDLE_MISSING",
                 f"The bundled {skill} skill is missing.",
                 "Reinstall Evidence Atlas from its official wheel.",
             )
         for source in sorted(directory.rglob("*")):
-            if source.is_dir() and not source.is_symlink():
+            if source.is_dir():
+                directory_path(source)
                 continue
-            data = read_file(source)
-            if data is not None:
-                assets[source.relative_to(tree)] = data
+            directory_path(source.parent)
+            if file_exists(source, allow_hardlinks=from_wheel):
+                assets[source.relative_to(tree)] = source.read_bytes()
     return assets
 
 
