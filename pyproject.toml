@@ -63,7 +63,7 @@ eatlas = "evidence_atlas.cli:main"
 dev = [
     "hatchling==1.33.0",
     "jsonschema==4.26.0",
-    "pytest==9.0.3",
+    "pytest==9.2.0",
     "pyyaml==6.0.3",
     "ruff==0.17.4",
 ]
