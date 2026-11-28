@@ -39,6 +39,8 @@ dev = [
 audit = ["pip-audit==2.10.1"]
 # Benchmarks only: token counting and demo rendering. Never part of the wheel or the release export.
 bench = ["tiktoken==0.14.0", "Pillow==12.3.0"]
+# Local release checks only (metadata validation). Never part of the wheel or the release export.
+release = ["twine==7.0.0"]
 
 [tool.uv]
 exclude-newer = "14 days"
