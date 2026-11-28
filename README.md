@@ -19,7 +19,19 @@ Open `artifacts/demo-run/INDEX.md` for the reading order and caveats. Each sourc
 
 ## Verify a report
 
-Save this line to `artifacts/demo-run/report.md` after running the offline example.
+First inspect the source block.
+
+```text
+uv run --locked eatlas show artifacts/demo-run --source S1 --block B4 --json
+```
+
+Save this deliberate mismatch to `artifacts/demo-run/report.md`.
+
+```markdown
+"The median leaf width was 99 mm in week four." [S1#B4]
+```
+
+Run `uv run --locked eatlas check artifacts/demo-run/report.md --run artifacts/demo-run`. It reports `quote_mismatch` and exits 4. Replace the report text with the captured quote.
 
 ```markdown
 "The median leaf width was 32 mm in week four." [S1#B4]
@@ -70,8 +82,18 @@ uv run --locked ruff check .
 uv run --locked ruff format --check .
 ```
 
-Local verification used Apple Silicon macOS. Claude Code and Codex both discovered the plugin skills in disposable profiles. The M3 hosted matrix passed 12 jobs across Windows, Linux, Apple Silicon, and Intel macOS on Python 3.11–3.13. PowerShell launcher execution and authenticated research sessions remain unverified. [M3 CI results](https://github.com/sumitjadhav1703/Frontier-Atlas-Skill/actions/runs/46114562858)
+## Verified support
+
+| Surface | Platform and version | Verification |
+| --- | --- | --- |
+| Installed CLI wheel | Windows and Linux x64, Apple Silicon and Intel macOS. Python 3.11–3.13. | The 12-job hosted M3 matrix passed, including installed package tests. [CI results](https://github.com/sumitjadhav1703/Frontier-Atlas-Skill/actions/runs/46114562858) |
+| Claude Code plugin | Apple Silicon macOS, Claude Code 2.1.317 | Disposable-profile marketplace install and discovery of both skills. |
+| Codex plugin | Apple Silicon macOS, Codex CLI 0.166.0 | Disposable-profile marketplace install and model-free enumeration of both skills. |
+| Skills CLI | Apple Silicon macOS, Skills CLI 1.8.1 | Offline listing in a disposable profile. |
+| Kiro Power and authenticated host sessions | Pending | Native Kiro installation, PowerShell launcher execution, and authenticated research are unverified. |
+
+See [M3 evidence](docs/evidence/M3.md) for exact commands and coverage.
 
 ## Project guide
 
-Open this checkout directly in Kiro or another editor. [HANDOFF.md](HANDOFF.md) maps the code, lists the remaining milestones, and gives exact verification commands. The [implementation plan](CODEX_PLAN.md), [agent instructions](AGENTS.md), and [milestone evidence](docs/evidence/) travel with the repository.
+Open this checkout directly in Kiro or another editor. [HANDOFF.md](HANDOFF.md) maps the code and current milestone. Use the [agent instructions](AGENTS.md), [contribution guide](CONTRIBUTING.md), and [verification gates](docs/verification.md) when making changes. The [v0.1 contract](CODEX_PLAN.md) and [roadmap](docs/roadmap.md) describe the release order.
