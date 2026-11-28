@@ -1,0 +1,65 @@
+{
+  "capture_500kb": {
+    "blocks": 2989,
+    "cli_wall_seconds": 0.335,
+    "in_process_runs": 5,
+    "in_process_seconds": 0.148,
+    "input_bytes": 512135,
+    "memory": "measured",
+    "met": true,
+    "peak_rss_mib": 67.1,
+    "target_seconds": 1.5
+  },
+  "cli_startup": {
+    "command": "eatlas --version",
+    "first_run_ms": 61.2,
+    "max_ms": 64.0,
+    "median_ms": 60.4,
+    "met": true,
+    "min_ms": 59.7,
+    "p95_ms": 63.3,
+    "runs": 20,
+    "target_ms": 300
+  },
+  "collect_20": {
+    "delay_ms": 150,
+    "depth": "standard with --scope seeds-only",
+    "elapsed_seconds": 1.288,
+    "includes": "interpreter start, robots checks and page fetches",
+    "memory": "measured",
+    "met_memory": true,
+    "origins": 5,
+    "pages_ok": 20,
+    "peak_global_concurrency": 6,
+    "peak_origin_concurrency": 2,
+    "peak_rss_mib": 63.7,
+    "requests_by_host": {
+      "origin1.test": 5,
+      "origin2.test": 5,
+      "origin3.test": 5,
+      "origin4.test": 5,
+      "origin5.test": 5
+    },
+    "requests_total": 25,
+    "status": "measured",
+    "target_peak_mib": 300,
+    "transport": "controlled loopback origins through the production network guard",
+    "urls_requested": 20
+  },
+  "environment": {
+    "commit": "c11ae9456d9614c75937d3aafa8503edf02a611a",
+    "evidence_atlas": "0.1.0",
+    "fixed_clock": "2025-05-11T12:30:00Z",
+    "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+    "python": "3.13.14",
+    "trafilatura": "2.3.1",
+    "tree_clean": true
+  },
+  "limits": {
+    "global_concurrency": 6,
+    "per_origin_concurrency": 2
+  },
+  "note": "timings vary by machine and load; compare with the targets, not with other runs",
+  "schema": "bench-perf/1",
+  "smoke": false
+}

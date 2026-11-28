@@ -4,8 +4,8 @@ Evidence Atlas is an offline-first Python CLI and two agent skills in one reposi
 
 ## Start here
 
-1. Read [AGENTS.md](AGENTS.md), [the technical plan](CODEX_PLAN.md), and [the milestone status](docs/STATUS.md). The earlier Frontier Atlas Local project is separate.
-2. Confirm the repository and start a task branch from current `main`. The only long-lived branch is `main` in [Frontier-Atlas-Skill](https://github.com/sumitjadhav1703/Frontier-Atlas-Skill).
+1. Read [AGENTS.md](AGENTS.md), [the v0.1 contract](CODEX_PLAN.md), and [the milestone status](docs/STATUS.md). Use [verification gates](docs/verification.md) for change acceptance and [the roadmap](docs/roadmap.md) for work after v0.1. The earlier Frontier Atlas Local project is separate.
+2. Check the active branch and working tree. If this checkout is already on `work/v01-release-readiness` with handoff documentation changes, stay on that branch and preserve the documentation. For a fresh checkout, start a task branch from current `main`. The only long-lived branch is `main` in [Frontier-Atlas-Skill](https://github.com/sumitjadhav1703/Frontier-Atlas-Skill).
 
    ```sh
    git remote -v
@@ -30,8 +30,8 @@ Evidence Atlas is an offline-first Python CLI and two agent skills in one reposi
 ## Verified state
 
 - M0–M3 are complete at the locally reviewed and hosted CI level. PR #1 merged at `2bb4952` after all 12 jobs passed across the four supported OS targets and Python 3.11–3.13.
-- The handoff verifier reran 147 offline tests, Ruff, formatting, and lock validation. The five loopback cases ran in the earlier hosted matrix. The isolated wheel demo captured offline evidence and verified a citation. Claude Code, Codex, and the Skills CLI discovered both skills locally.
-- M4 is open. The prior session stopped during packaging and benchmark work. `requirements-release.txt` is the only code-adjacent artifact recovered from that attempt. It exactly matches the runtime-only lock export. Private vulnerability reporting is enabled. [M4 checkpoint](docs/evidence/M4.md)
+- On the verified `db86657` source baseline, 147 offline tests and five loopback tests passed on Apple Silicon macOS. The freshly built wheel passed the 147 offline tests. Ruff, formatting, lock validation, and all 12 jobs in the handoff PR passed. Claude Code, Codex, and the Skills CLI discovered both skills locally. Full authenticated host research remains untested. [Hosted handoff run](https://github.com/sumitjadhav1703/Frontier-Atlas-Skill/actions/runs/46140915678)
+- M4 is implemented on `work/v01-release-readiness` and awaits independent review and owner merge ([PR #3](https://github.com/sumitjadhav1703/Frontier-Atlas-Skill/pull/3)). The security gates, benchmarks and their results are in [docs/evidence/M4.md](docs/evidence/M4.md) and [bench/README.md](bench/README.md). The stash named `Unreviewed M4 drafts before Kiro planning handoff` was read as a reference only (it suggested the `pip-audit` pin) and is untouched.
 - M5 is pending. Version `0.1.0` already agrees in the package, skill metadata, and launchers. There is no release tag.
 
 ## Code map
@@ -71,3 +71,29 @@ Use the security checklist and thresholds in [plan sections 10–11](CODEX_PLAN.
 - A developer environment and an installed wheel are separate verification paths. Test both, including Windows profile paths and the macOS `/var` alias.
 - Persist completed crawl observations before waiting for earlier URLs. Keep replay order stable, and retain per-request robots, redirect, and destination checks when sharing a hop.
 - Keep synthetic captures, tokens, account data, and private archives out of Git. PDF input, keyless discovery, browser rendering, and MCP are deferred.
+
+## Prompt for Kiro
+
+```text
+Continue Evidence Atlas from this checkout. Read AGENTS.md, CONTRIBUTING.md,
+HANDOFF.md, docs/verification.md, CODEX_PLAN.md, and docs/roadmap.md. Check Git
+status first and preserve the documentation-only handoff. If already on
+work/v01-release-readiness, use that branch. Otherwise branch from current main.
+Use only sumitjadhav1703/Frontier-Atlas-Skill and the Evidence Atlas checkout.
+
+Finish M4 one gate at a time. Verify the baseline, add test-first coverage,
+finish the lock audit, skill scan, cross-OS determinism, benchmarks and support
+evidence. Record exact commands, outcomes, and untested checks. Get independent
+review before moving to M5. Use only synthetic or approved fixtures and keep
+provider calls and credentials out of the tool and tests.
+
+After M4 approval, finish M5 and verify one-command, version-pinned installation
+from a local wheel. Test setup, Doctor, uninstall, and the installed CLI without
+relying on an existing PATH entry. Prepare and test release artifacts without
+publishing them. Leave unresolved release blockers explicit.
+
+After stable v0.1, implement the roadmap in sequence. Add opt-in local MCP,
+then richer evidence, then self-hosted workers. Verify every scale tier before
+claiming support. Use reviewed pull requests into main for completed work and
+keep main as the sole long-lived branch.
+```

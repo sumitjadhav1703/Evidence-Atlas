@@ -1,11 +1,77 @@
 name: CI
 
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  schedule:
+    # Weekly, so new advisories surface without a code change.
+    - cron: '17 5 * * 1'
 
 permissions:
   contents: read
 
 jobs:
+  release-lock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: '0.12.5'
+          enable-cache: false
+      - name: Check the lock and the release requirements export
+        run: |
+          uv lock --check
+          python3 tools/check_release_lock.py
+
+  skill-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Scan the canonical skills, launchers and manifests
+        run: python3 tools/skill_scan.py --format text
+
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: '0.12.5'
+          enable-cache: false
+      - name: Audit the hash-locked runtime requirements
+        shell: bash
+        run: |
+          version="$(uv run --locked --only-group audit pip-audit --version)"
+          # A fresh HTTP cache keeps stale advisory data out of the result.
+          # pip-audit exits non-zero for findings and for errors. The report
+          # tool decides: a missing or malformed report is "audit unavailable".
+          rm -f audit.json
+          uv run --locked --only-group audit pip-audit \
+            -r requirements-release.txt --require-hashes --no-deps --disable-pip \
+            --progress-spinner off --cache-dir "$RUNNER_TEMP/pip-audit-cache" \
+            --format json -o audit.json || echo "pip-audit exited with status $?"
+          python3 tools/audit_report.py --report audit.json \
+            --requirements requirements-release.txt \
+            --tool-version "$version" --source "PyPI JSON API" | tee audit-report.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: dependency-audit
+          path: |
+            audit.json
+            audit-report.txt
+          if-no-files-found: ignore
+
   test:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
@@ -40,3 +106,34 @@ jobs:
           uv run --no-sync ruff format --check .
           uv run --no-sync python -c "from pathlib import Path; from evidence_atlas import __file__; canonical = Path('plugins/evidence-atlas/skills'); bundled = Path(__file__).parent / '_bundled_skill'; contents = lambda root: {p.relative_to(root): p.read_bytes() for p in root.rglob('*') if p.is_file()}; expected = contents(canonical); assert expected and contents(bundled) == expected, 'Installed wheel skill assets differ from the plugin'"
           uv run --no-sync pytest -q
+      - name: Scan the skill bundle inside the installed wheel
+        run: uv run --no-sync python tools/skill_scan.py --installed --format text
+      - name: Hash fixed-clock evidence packs
+        run: uv run --no-sync python tools/determinism_manifest.py --out determinism.json --packs packs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: determinism-${{ matrix.os }}-py${{ matrix.python }}
+          path: determinism.json
+          if-no-files-found: error
+      - name: Keep the packs so a byte difference can be inspected
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packs-${{ matrix.os }}-py${{ matrix.python }}
+          path: packs
+          retention-days: 7
+          if-no-files-found: error
+
+  determinism-compare:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: determinism-*
+          path: lanes
+      - name: Compare pack bytes across all operating systems and Python versions
+        run: python3 tools/determinism_compare.py lanes --expect 12

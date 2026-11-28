@@ -525,6 +525,10 @@ def _parser_diagnostics(
     parser: html.HTMLParser, *, depth_capped: bool = False
 ) -> list[Diagnostic]:
     errors = list(parser.error_log)
+    # libxml2 before 2.14 (the Windows lxml wheel bundles 2.11) reports HTML5 and
+    # custom elements as invalid tags. Those are valid input, not recovered
+    # markup, and reporting them made packs differ across operating systems.
+    recoveries = [error for error in errors if error.type_name != "HTML_UNKNOWN_TAG"]
     if depth_capped or any(
         error.type_name == "ERR_RESOURCE_LIMIT"
         or "excessive depth" in error.message.lower()
@@ -535,12 +539,12 @@ def _parser_diagnostics(
                 code="parser_limit", message="HTML exceeded the parser safety limits"
             )
         ]
-    if errors:
+    if recoveries:
         return [
             Diagnostic(
                 code="parse_recovery",
                 message="Recovered imperfect HTML",
-                count=len(errors),
+                count=len(recoveries),
             )
         ]
     return []
