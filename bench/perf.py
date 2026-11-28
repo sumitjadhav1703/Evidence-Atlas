@@ -341,6 +341,10 @@ def measure_capture(target_bytes: int, repeats: int, workdir: Path) -> dict:
     }
 
 
+def collect_failure_status(code: int, stderr: str) -> str:
+    return f"failed: collect exited {code}: {stderr.strip()[-300:]}"
+
+
 def measure_collect(origins: int, per_origin: int, delay: float, workdir: Path) -> dict:
     hosts = [f"origin{number}.test" for number in range(1, origins + 1)]
     urls = origins * per_origin
@@ -390,10 +394,7 @@ def measure_collect(origins: int, per_origin: int, delay: float, workdir: Path) 
     finally:
         server.stop()
     if code != 0:
-        return {
-            **result,
-            "status": f"not measured: collect exited {code}: {stderr.strip()[-300:]}",
-        }
+        return {**result, "status": collect_failure_status(code, stderr)}
     counts = json.loads(stdout)["counts"]
     stats = server.stats()
     peak, memory = memory_status(raw, sys.platform)

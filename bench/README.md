@@ -1,18 +1,18 @@
 # Evidence Atlas benchmarks
 
-These benchmarks measure what the v0.1 CLI does on controlled, synthetic input. They support claims about this tool on these inputs and no claims about arbitrary websites. Every number below comes from a result file in [results/](results/), and a test fails when this page and those files disagree.
+These benchmarks measure what the v0.1 CLI does on controlled, synthetic input. They support claims about this tool on these inputs and no claims about arbitrary websites. Every number below comes from a result file in [results/](results/), and a test fails when this page and those files disagree. Each result file records the commit it was produced from and whether the tree was clean.
 
 ## Method
 
 - **Corpus.** `python bench/make_corpus.py` writes 44 original pages to [corpus/](corpus/): 11 each of article, docs, table and card pages. Every third page uses plain `div` elements with opaque class names instead of landmark elements. The generator knows which text is page content and which is page chrome, so the labels in `labels.json` are exact for these pages. A test fails when the committed files differ from the generator output.
 - **Block recall.** The share of labeled content strings found in the output after NFKC normalization and whitespace collapse. Matching is case-sensitive.
 - **Boilerplate precision.** The share of retained units that contain no labeled chrome string. Units are evidence blocks for Evidence Atlas and non-blank Markdown lines for the baseline, so the two precision numbers are not like for like. "Labeled chrome strings kept" counts distinct labeled strings that appear in the output, summed over pages.
-- **Baseline.** `trafilatura.extract(output_format="markdown", include_tables=True)` at the version listed with each result.
+- **Baseline.** `trafilatura.extract(html, output_format="markdown", include_tables=True, include_comments=False, include_links=False, include_images=False)` at the version listed with each result. Of those options only `include_comments` differs from the Trafilatura defaults.
 - **Tokens.** `cl100k_base` through `tiktoken`, labeled indicative. The data file is cached outside Git and checked by tiktoken against its published SHA-256. When it is unavailable the report says "not measured".
 - **Golden tables.** Row, column, rowspan, colspan, header flag and text must match for every cell. Five of the 11 table pages use spans.
 - **Performance.** The collection runs the production CLI, scheduler and network guard against loopback origins with fixed virtual hosts. It measures the tool, not a real network. Timing varies with the machine and its load.
 - **Research flow.** Ten generated sites, one per topic, each with 8 seeds and 56 relevant pages. Relevance and one fact per page are labeled by construction. For each depth preset the run collects the same 8 seeds, finds the facts present in the pack, writes a report that cites them, and counts the claims `eatlas check` verifies. This measures coverage and traceability on synthetic sites, not research quality.
-- **Install timing.** A temporary profile, with the uv tool directory off `PATH` and `eatlas` run by absolute path.
+- **Install timing.** A temporary profile, with the uv tool directory off `PATH` and `eatlas` run by absolute path. The first run starts with an empty uv cache and has network access to PyPI. The second reuses the cache the first one filled.
 - **Limits.** The pages are short and template-built, the chrome is easy for link-density heuristics, and each result comes from one machine. Re-running on another machine changes the `environment` block and the timings.
 
 ## Commands

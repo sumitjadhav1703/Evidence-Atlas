@@ -167,11 +167,19 @@ def test_perf_smoke_measures_startup_capture_and_collection(run, tmp_path):
     assert capture["target_seconds"] == 1.5 and capture["input_bytes"] > 0
     assert capture["in_process_seconds"] > 0
     collect = report["collect_20"]
-    if collect["status"].startswith("not measured"):
+    if collect["status"].startswith("not measured: loopback bind failed"):
         pytest.skip(collect["status"])
+    assert collect["status"] == "measured", collect["status"]
     assert collect["urls_requested"] == 6 and collect["origins"] == 2
     assert collect["pages_ok"] == 6
     assert collect["requests_total"] >= 6
     assert 1 <= collect["peak_origin_concurrency"] <= 2
     assert 1 <= collect["peak_global_concurrency"] <= 6
     assert report["limits"] == {"global_concurrency": 6, "per_origin_concurrency": 2}
+
+
+def test_a_failed_collection_is_reported_as_failed_not_unmeasured(perf):
+    status = perf.collect_failure_status(3, "boom\n" * 200)
+    assert status.startswith("failed: collect exited 3")
+    assert len(status) < 400
+    assert not status.startswith("not measured")

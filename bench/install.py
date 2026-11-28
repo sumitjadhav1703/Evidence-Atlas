@@ -1,13 +1,13 @@
 """Time a clean-profile install of a local wheel with uv.
 
 Only the path that was run is reported. The profile is a temporary directory,
-the tool bin directory is not on PATH, and uv resolves dependencies from its
-warm cache with --offline. A first install on a cold cache would also download
-packages and take longer.
+the tool bin directory is not on PATH, and uv has network access. The install
+runs once on a cold uv cache and once on the cache the first run filled.
 """
 
 from __future__ import annotations
 
+import hashlib
 import os
 import subprocess
 import sys
@@ -141,6 +141,7 @@ def run_install(wheel: Path, environment: dict) -> dict:
         "environment": {**environment, "uv": version},
         "path_tested": PATH_TESTED,
         "wheel": wheel.name,
+        "wheel_sha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),
         "runs": runs,
         "all_ok": all(run["all_ok"] for run in runs),
         "untested": UNTESTED,

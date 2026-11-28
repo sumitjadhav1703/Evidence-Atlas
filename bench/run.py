@@ -60,8 +60,33 @@ def version_of(name: str) -> str | None:
         return None
 
 
+def source_commit() -> dict:
+    """The commit the numbers were produced from, and whether the tree was clean."""
+    try:
+        head = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=30,
+        ).stdout.strip()
+        status = subprocess.run(
+            ["git", "status", "--porcelain", "--untracked-files=no"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=30,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return {"commit": None, "tree_clean": None}
+    return {"commit": head, "tree_clean": not status}
+
+
 def environment() -> dict:
     return {
+        **source_commit(),
         "python": platform.python_version(),
         "platform": platform.platform(),
         "evidence_atlas": version_of("evidence-atlas"),

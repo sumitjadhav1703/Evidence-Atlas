@@ -230,3 +230,50 @@ def test_required_provenance_arguments(tool, tmp_path):
     with pytest.raises(SystemExit) as stop:
         tool.main(["--report", str(report)], today=TODAY)
     assert stop.value.code == 2
+
+
+PINS = (
+    "aiohttp==3.14.5 \\\n"
+    "    --hash=sha256:" + "a" * 64 + "\n"
+    "    # via evidence-atlas\n"
+    "click==8.5.1 \\\n"
+    "    --hash=sha256:" + "b" * 64 + "\n"
+)
+
+
+def with_requirements(tool, tmp_path, report, pins=PINS):
+    path = write(tmp_path / "audit.json", report)
+    requirements = tmp_path / "requirements-release.txt"
+    requirements.write_text(pins, encoding="utf-8", newline="\n")
+    return tool.main(
+        ["--report", str(path), *BASE, "--requirements", str(requirements)], today=TODAY
+    )
+
+
+def test_a_report_that_covers_every_pin_passes(tool, tmp_path, capsys):
+    assert with_requirements(tool, tmp_path, CLEAN) == 0
+    assert "pinned packages covered: 2" in capsys.readouterr().out
+
+
+def test_a_report_missing_a_pinned_package_is_unavailable(tool, tmp_path, capsys):
+    partial = {"dependencies": [dep("click", "8.5.1")]}
+    assert with_requirements(tool, tmp_path, partial) == 2
+    err = capsys.readouterr().err
+    assert "audit unavailable" in err and "aiohttp" in err
+
+
+def test_a_report_for_another_version_is_unavailable(tool, tmp_path, capsys):
+    stale = {"dependencies": [dep("aiohttp", "3.14.4"), dep("click", "8.5.1")]}
+    assert with_requirements(tool, tmp_path, stale) == 2
+    assert "aiohttp==3.14.5" in capsys.readouterr().err
+
+
+def test_names_compare_case_and_separator_insensitively(tool, tmp_path):
+    pins = "Typing_Extensions==4.16.0 \\\n    --hash=sha256:" + "c" * 64 + "\n"
+    report = {"dependencies": [dep("typing-extensions", "4.16.0")]}
+    assert with_requirements(tool, tmp_path, report, pins) == 0
+
+
+def test_an_empty_requirements_file_is_an_error(tool, tmp_path, capsys):
+    assert with_requirements(tool, tmp_path, CLEAN, pins="# nothing pinned\n") == 2
+    assert "no pinned packages" in capsys.readouterr().err

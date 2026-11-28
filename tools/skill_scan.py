@@ -43,6 +43,10 @@ BASE64_MIN_DISTINCT = 10
 # handled by category. Variation selectors and invisible fillers are listed here.
 INVISIBLE_RANGES = (
     (0xFE00, 0xFE0F),  # variation selectors
+    (
+        0xE0000,
+        0xE007F,
+    ),  # tag characters, listed so the result does not depend on the Unicode tables
     (0xE0100, 0xE01EF),  # variation selectors supplement
 )
 INVISIBLE_POINTS = frozenset(
@@ -58,25 +62,22 @@ INVISIBLE_POINTS = frozenset(
         0x2800,
         0x3164,
         0xFFA0,
+        0xFFFC,  # object replacement character
     }
 )
 HIDDEN_CATEGORIES = frozenset({"Cf", "Co", "Cs", "Zl", "Zp"})
 
 DOWNLOAD = r"\b(?:curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm)\b"
 FLAGS = re.IGNORECASE
+PIPE_TARGET = (
+    r"\|\s*(?:(?:\S*/)?(?:env|xargs|sudo)\s+(?:-\S+\s+)*)*"
+    r"(?:\S*/)?(?:(?:ba|z|da|k|c|fi)?sh|python[0-9.]*|perl|ruby|node|php|iex"
+    r"|Invoke-Expression|pwsh|powershell(?:\.exe)?)\b"
+)
 DOWNLOAD_EXECUTE = [
     (
-        "pipes a download into a shell",
-        re.compile(
-            rf"{DOWNLOAD}.*\|\s*(?:sudo\s+(?:-\S+\s+)*)?(?:ba|z|da|k|c|fi)?sh\b", FLAGS
-        ),
-    ),
-    (
-        "pipes a download into an interpreter",
-        re.compile(
-            rf"{DOWNLOAD}.*\|\s*(?:sudo\s+)?(?:python[0-9.]*|perl|ruby|node|php|iex|Invoke-Expression)\b",
-            FLAGS,
-        ),
+        "pipes a download into a shell or interpreter",
+        re.compile(rf"{DOWNLOAD}.*{PIPE_TARGET}", FLAGS),
     ),
     (
         "pipes into Invoke-Expression",
@@ -117,10 +118,20 @@ ENCODED_PAYLOAD = [
 DOWNLOAD_ANY = re.compile(DOWNLOAD + r"|\burlretrieve\b", FLAGS)
 CHMOD_EXEC = re.compile(r"\bchmod\s+(?:\S+\s+)*(?:[ugoa]*\+x|[0-7]{3,4})\b")
 RUNNER = re.compile(
-    r"\b(?:uvx|pipx\s+(?:run|install)|uv\s+tool\s+(?:run|install)|uv\s+pip\s+install"
-    r"|(?:python[0-9.]*\s+-m\s+)?pip[0-9.]*\s+install|npx)\b(?P<rest>[^`\n]*)"
+    r"(?<![\w-])(?:uvx|bunx|pipx\s+(?:run|install)|uv\s+tool\s+(?:run|install)"
+    r"|uv\s+pip\s+install|uv\s+run\s+(?:\S+\s+)*?--with(?:-requirements)?"
+    r"|(?:python[0-9.]*\s+-m\s+)?pip[0-9.]*\s+install|npx|npm\s+(?:exec|install|i|add)"
+    r"|pnpm\s+(?:dlx|add|install|i)|yarn\s+(?:dlx|add)|bun\s+(?:x|add|install))"
+    r"(?![\w-])(?P<rest>[^`\n]*)"
 )
+COMMAND_SEPARATOR = re.compile(r"&&|\|\||[;|]")
 PINNED = re.compile(r"==|\.whl\b|@\d")
+SAVED_AS = re.compile(
+    r"(?:(?<=\s)(?:-o|-O|--output|--output-document|-OutFile)[ =]+|>\s*)[\"']?"
+    r"(?P<name>[^\s\"';&|<>]+)",
+    FLAGS,
+)
+ESCAPE = re.compile(r"\\u([0-9A-Fa-f]{4})|\\U([0-9A-Fa-f]{8})")
 LATEST = re.compile(r"@latest\b", FLAGS)
 LAUNCHER_NETWORK = re.compile(
     r"https?://|\b(?:curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|urllib|urlretrieve"
@@ -164,6 +175,18 @@ def _describe(char: str) -> str:
     return f"U+{ord(char):04X} {unicodedata.name(char, 'unnamed character')}"
 
 
+def _classify(char: str) -> str | None:
+    """Return the rule for a character that must not appear, or None."""
+    if char in "\t\r\n":
+        return None
+    category = unicodedata.category(char)
+    if category == "Cc":
+        return "control_character"
+    if category in HIDDEN_CATEGORIES or _invisible(char):
+        return "hidden_unicode"
+    return None
+
+
 def _character_findings(
     label: str, lines: list[str], skip_first: bool
 ) -> list[Finding]:
@@ -183,18 +206,68 @@ def _character_findings(
         for column, char in enumerate(line, 1):
             if skip_first and number == 1 and column == 1:
                 continue
-            if char in "\t\r":
+            rule = _classify(char)
+            if rule:
+                found.append(Finding(label, number, column, rule, _describe(char)))
+        for match in ESCAPE.finditer(line):
+            code = int(match.group(1) or match.group(2), 16)
+            if code > 0x10FFFF or 0xD800 <= code <= 0xDFFF:
                 continue
-            category = unicodedata.category(char)
-            if category == "Cc":
+            char = chr(code)
+            if _classify(char) == "hidden_unicode":
                 found.append(
-                    Finding(label, number, column, "control_character", _describe(char))
-                )
-            elif category in HIDDEN_CATEGORIES or _invisible(char):
-                found.append(
-                    Finding(label, number, column, "hidden_unicode", _describe(char))
+                    Finding(
+                        label,
+                        number,
+                        match.start() + 1,
+                        "hidden_unicode",
+                        f"{_describe(char)} written as an escape",
+                    )
                 )
     return found
+
+
+def _name_findings(label: str, relative: Path) -> list[Finding]:
+    found = []
+    for part in relative.parts:
+        for char in part:
+            if _classify(char):
+                found.append(
+                    Finding(
+                        label,
+                        1,
+                        1,
+                        "hidden_unicode",
+                        f"{_describe(char)} in a file name",
+                    )
+                )
+    return found
+
+
+def logical_lines(lines: list[str]) -> list[tuple[int, str]]:
+    """Join backslash continuations. Each entry keeps its first physical line number."""
+    joined: list[tuple[int, str]] = []
+    index = 0
+    while index < len(lines):
+        number, text = index + 1, lines[index].rstrip("\r")
+        while text.endswith("\\") and index + 1 < len(lines):
+            index += 1
+            text = text[:-1] + " " + lines[index].rstrip("\r")
+        joined.append((number, text))
+        index += 1
+    return joined
+
+
+def _runs_saved_file(line: str, name: str) -> bool:
+    escaped = re.escape(name.removeprefix("./"))
+    interpreter = (
+        r"(?:^|[\s;&|(])(?:(?:ba|z|da|k|c|fi)?sh|python[0-9.]*|perl|ruby|node|php|source"
+        r"|powershell(?:\.exe)?|pwsh)\b(?:[^|;&\n]*?[\s/\"'])?"
+        + escaped
+        + r"(?![\w.-])"
+    )
+    direct = r"(?:^|[\s;&|(])\./" + escaped + r"(?![\w.-])"
+    return bool(re.search(interpreter, line, FLAGS) or re.search(direct, line, FLAGS))
 
 
 def _pattern_findings(label: str, lines: list[str]) -> list[Finding]:
@@ -203,9 +276,11 @@ def _pattern_findings(label: str, lines: list[str]) -> list[Finding]:
     def add(number: int, column: int, rule: str, detail: str) -> None:
         found.setdefault((number, rule), Finding(label, number, column, rule, detail))
 
+    logical = logical_lines(lines)
     downloads = False
     chmods: list[tuple[int, int]] = []
-    for number, line in enumerate(lines, 1):
+    saved: list[tuple[int, str]] = []
+    for number, line in logical:
         for detail, pattern in DOWNLOAD_EXECUTE:
             match = pattern.search(line)
             if match:
@@ -226,7 +301,8 @@ def _pattern_findings(label: str, lines: list[str]) -> list[Finding]:
                 break
             match = BASE64_CANDIDATE.search(line, match.end())
         for runner in RUNNER.finditer(line):
-            if not PINNED.search(runner.group("rest")):
+            command = COMMAND_SEPARATOR.split(runner.group("rest"))[0]
+            if not PINNED.search(command):
                 add(
                     number,
                     runner.start() + 1,
@@ -236,10 +312,24 @@ def _pattern_findings(label: str, lines: list[str]) -> list[Finding]:
         match = LATEST.search(line)
         if match:
             add(number, match.start() + 1, "unpinned_runner", "@latest is not a pin")
-        downloads = downloads or bool(DOWNLOAD_ANY.search(line))
+        if DOWNLOAD_ANY.search(line):
+            downloads = True
+            for target in SAVED_AS.finditer(line):
+                name = target.group("name")
+                if name and name != "-" and not name.startswith(("/dev/", "-")):
+                    saved.append((number, name))
         match = CHMOD_EXEC.search(line)
         if match:
             chmods.append((number, match.start() + 1))
+    for number, line in logical:
+        for first_line, name in saved:
+            if number >= first_line and _runs_saved_file(line, name):
+                add(
+                    number,
+                    1,
+                    "download_execute",
+                    f"runs {name}, which the file downloads",
+                )
     if downloads:
         for number, column in chmods:
             add(
@@ -381,6 +471,7 @@ def scan(roots: Sequence[Path]) -> dict[str, object]:
             relative = path.relative_to(base)
             label = f"{root.name}/{relative.as_posix()}" if root.is_dir() else root.name
             files += 1
+            findings += _name_findings(label, relative)
             if path.is_symlink():
                 findings.append(
                     Finding(label, 1, 1, "symlink", "symbolic links are not allowed")

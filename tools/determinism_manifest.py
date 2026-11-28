@@ -35,6 +35,11 @@ STDIN_CASES = {
         ("--format", "text"),
         "Line one\r\nLine two\r\n\u00dcn\u00efcode \u092a\u0941\u0923\u0947\r\n".encode(),
     ),
+    # Broken nesting makes libxml2 report recoveries, a path the valid fixtures never reach.
+    "stdin:html-malformed": (
+        ("--format", "html"),
+        b"<p><b>bold</p></b><div><span>text</div><table><tr><td>cell</table><p>end",
+    ),
     "stdin:html-crlf": (
         ("--format", "html"),
         "<h1>Title</h1>\r\n<p>w\u00f6rld</p>\r\n".encode(),

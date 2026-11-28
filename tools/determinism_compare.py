@@ -102,6 +102,17 @@ def compare(lanes: dict[str, dict]) -> tuple[list[list[str]], int, int]:
                     else f"sha256 {entry.get('sha256')} ({entry.get('bytes')} bytes)"
                 )
             check(f"case={case} file={name}", values)
+    for case in all_cases:
+        for lane, manifest in sorted(lanes.items()):
+            entry = manifest["cases"].get(case)
+            if entry is None:
+                continue
+            if entry.get("exit_code") != 0:
+                differences.append(
+                    [f"BAD case={case}: exit code {entry.get('exit_code')} in {lane}"]
+                )
+            elif not entry.get("files"):
+                differences.append([f"BAD case={case}: no pack files in {lane}"])
     return differences, len(all_cases), file_count
 
 

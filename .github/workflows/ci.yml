@@ -61,6 +61,7 @@ jobs:
             --progress-spinner off --cache-dir "$RUNNER_TEMP/pip-audit-cache" \
             --format json -o audit.json || echo "pip-audit exited with status $?"
           python3 tools/audit_report.py --report audit.json \
+            --requirements requirements-release.txt \
             --tool-version "$version" --source "PyPI JSON API" | tee audit-report.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

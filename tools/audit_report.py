@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -19,6 +20,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 DEFAULT_EXCEPTIONS = Path(__file__).with_name("audit-exceptions.json")
+PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==([^\s\\;]+)")
 
 
 class AuditUnavailable(Exception):
@@ -101,6 +103,43 @@ def parse_report(text: str) -> tuple[int, list[Finding], list[tuple[str, str, st
     return len(dependencies), findings, skipped
 
 
+def _canonical(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def load_pins(path: Path) -> dict[str, str]:
+    """Return canonical package name to version for each `name==version` line."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as error:
+        raise AuditUnavailable(f"cannot read {path}: {error}") from error
+    pins = {}
+    for line in text.splitlines():
+        match = PIN.match(line)
+        if match:
+            pins[_canonical(match.group(1))] = match.group(2)
+    if not pins:
+        raise AuditUnavailable(f"no pinned packages found in {path}")
+    return pins
+
+
+def check_coverage(pins: dict[str, str], dependencies: list[dict]) -> int:
+    """Require the report to audit exactly the pinned versions. Return the count covered."""
+    audited = {
+        _canonical(item["name"]): item.get("version", "") for item in dependencies
+    }
+    missing = [
+        f"{name}=={version}"
+        for name, version in sorted(pins.items())
+        if audited.get(name) != version
+    ]
+    if missing:
+        raise AuditUnavailable(
+            "the report does not cover these pinned packages: " + ", ".join(missing)
+        )
+    return len(pins)
+
+
 def load_exceptions(path: Path) -> list[AuditException]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -150,6 +189,11 @@ def main(argv: Sequence[str] | None = None, today: date | None = None) -> int:
         "--source", required=True, help="advisory source used by the audit"
     )
     parser.add_argument("--exceptions", type=Path, default=DEFAULT_EXCEPTIONS)
+    parser.add_argument(
+        "--requirements",
+        type=Path,
+        help="pinned requirements file; the report must cover every pin at its version",
+    )
     args = parser.parse_args(argv)
     today = today or datetime.now(UTC).date()
 
@@ -168,6 +212,16 @@ def main(argv: Sequence[str] | None = None, today: date | None = None) -> int:
     except AuditUnavailable as error:
         print(f"audit unavailable: {error}", file=sys.stderr)
         return 2
+
+    covered = None
+    if args.requirements is not None:
+        try:
+            covered = check_coverage(
+                load_pins(args.requirements), json.loads(text)["dependencies"]
+            )
+        except AuditUnavailable as error:
+            print(f"audit unavailable: {error}", file=sys.stderr)
+            return 2
 
     blocking: list[str] = []
     excepted: list[str] = []
@@ -195,6 +249,8 @@ def main(argv: Sequence[str] | None = None, today: date | None = None) -> int:
     print(f"date: {today.isoformat()}")
     print(f"packages audited: {packages - len(skipped)}")
     print(f"packages skipped: {len(skipped)}")
+    if covered is not None:
+        print(f"pinned packages covered: {covered}")
     print(f"vulnerabilities: {len(findings)}")
     print(f"excepted: {len(excepted)}")
     if blocking:

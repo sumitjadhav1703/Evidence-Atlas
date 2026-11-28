@@ -50,7 +50,7 @@ def test_every_fixture_and_the_stdin_cases_are_covered(manifest):
     names = set(manifest["cases"])
     assert {"article.html", "multilingual.txt", "crlf.txt", "empty.txt"} <= names
     assert "hidden-instruction.html#high-recall" in names
-    assert {"stdin:text-crlf", "stdin:html-crlf"} <= names
+    assert {"stdin:text-crlf", "stdin:html-crlf", "stdin:html-malformed"} <= names
     fixtures = {p.name for p in FIXTURES.iterdir() if p.suffix in {".html", ".txt"}}
     assert fixtures <= names
 
@@ -302,3 +302,26 @@ def test_a_single_lane_is_not_a_comparison(comparer, tmp_path, capsys):
     write_lanes(tmp_path, {LANES[0]: lane_manifest()})
     assert comparer.main([str(tmp_path)]) == 2
     assert "at least two lanes" in capsys.readouterr().err
+
+
+def test_every_lane_failing_the_same_way_is_not_a_pass(comparer, tmp_path, capsys):
+    write_lanes(tmp_path, {lane: lane_manifest(exit_code=3) for lane in LANES})
+    assert comparer.main([str(tmp_path), "--expect", "3"]) == 1
+    out = capsys.readouterr().out
+    assert "article.html" in out and "exit code 3" in out
+
+
+def test_a_case_without_pack_files_is_not_a_pass(comparer, tmp_path, capsys):
+    empty = lane_manifest()
+    empty["cases"]["article.html"]["files"] = {}
+    write_lanes(tmp_path, {lane: empty for lane in LANES})
+    assert comparer.main([str(tmp_path), "--expect", "3"]) == 1
+    assert "no pack files" in capsys.readouterr().out
+
+
+def test_the_malformed_html_case_exercises_the_recovery_diagnostic(runs):
+    _, cases = runs
+    code, run = cases["stdin:html-malformed"]
+    assert code == 0
+    manifest = json.loads((run / "MANIFEST.json").read_bytes())
+    assert any("Recovered imperfect HTML" in item for item in manifest["warnings"])
