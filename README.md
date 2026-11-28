@@ -61,18 +61,37 @@ The default scope follows relevant links within the registrable domains in the s
 
 ## Install the skills from a local wheel
 
-Build the wheel from this checkout or use a wheel supplied by the project owner. With `uv` available, run these commands from the directory containing `dist/`.
+Build the wheel from this checkout or use a wheel supplied by the project owner. With `uv` available, run these commands from the directory containing `dist/`. `--constraints` installs the exact dependency versions in `requirements-release.txt`.
+
+macOS or Linux:
 
 ```text
-uv tool install ./dist/evidence_atlas-0.1.0-py3-none-any.whl
-eatlas setup --dry-run
-eatlas setup --yes
-eatlas doctor --json
+uv tool install --constraints requirements-release.txt ./dist/evidence_atlas-0.1.0-py3-none-any.whl
+"$(uv tool dir --bin)/eatlas" setup --dry-run
+"$(uv tool dir --bin)/eatlas" setup --yes
+"$(uv tool dir --bin)/eatlas" doctor --json
 ```
 
-Open a new terminal if `uv` asks you to update `PATH`. Setup installs both skills for detected local agents and verifies an offline capture and citation. A generated `capture` run goes into the managed runs directory. Supply `--out` when you want another location. Doctor repairs owned profile data and managed runs. Use `eatlas pack RUN` to rebuild derived files for a pack you created outside that directory.
+Windows PowerShell:
 
-On macOS or Linux, the installed shell fallback can run as `sh ~/.agents/skills/evidence-atlas/scripts/run.sh --help`. Use `eatlas setup --uninstall` to remove files created by setup that still match their tracked bytes.
+```text
+uv tool install --constraints requirements-release.txt .\dist\evidence_atlas-0.1.0-py3-none-any.whl
+& "$(uv tool dir --bin)\eatlas.exe" setup --dry-run
+& "$(uv tool dir --bin)\eatlas.exe" setup --yes
+& "$(uv tool dir --bin)\eatlas.exe" doctor --json
+```
+
+The commands call `eatlas` by its full path, so they work before uv's tool directory is on `PATH`. Run `uv tool update-shell` and open a new terminal to use plain `eatlas`. Doctor reports `CLI_PATH` as `info` until then. Setup installs both skills for detected local agents and verifies an offline capture and citation. The skill launchers (`scripts/run.sh` and `scripts/run.ps1`) find the CLI on `PATH`, in `uv tool dir --bin`, or in `~/.local/bin`.
+
+`--constraints` pins versions, but `uv tool install` does not check the hashes in that file. For a hash-verified install, use a virtual environment:
+
+```text
+uv venv eatlas-env
+uv pip install --python eatlas-env --only-binary :all: --require-hashes -r requirements-release.txt
+uv pip install --python eatlas-env --no-index --no-deps ./dist/evidence_atlas-0.1.0-py3-none-any.whl
+```
+
+A generated `capture` run goes into the managed runs directory. Supply `--out` when you want another location. Doctor repairs owned profile data and managed runs. Use `eatlas pack RUN` to rebuild derived files for a pack you created outside that directory. Use `eatlas setup --uninstall` to remove skill files created by setup that still match their tracked bytes, then `uv tool uninstall evidence-atlas`.
 
 ## Release checks and benchmarks
 
@@ -105,10 +124,11 @@ uv run --locked ruff format --check .
 | Surface | Platform and version | Verification |
 | --- | --- | --- |
 | Installed CLI wheel | Windows and Linux x64, Apple Silicon and Intel macOS. Python 3.11–3.13. | The 12-job hosted matrix passed the installed-package tests, a scan of the skill bundle in the installed wheel, and a byte comparison of fixed-clock packs across all 12 lanes. Commit `1dd8dca`, [CI run 46153352122](https://github.com/sumitjadhav1703/Frontier-Atlas-Skill/actions/runs/46153352122). |
+| `uv tool install` of the wheel, off PATH | Ubuntu, Windows Server 2025, macOS arm64 and Intel, uv 0.12.5, Python 3.12 | `tools/install_smoke.py` in CI: install, setup preview and install, doctor, skill launcher (`run.sh` or `run.ps1`), repair of an edited skill, reinstall and uninstall. [CI run 46169209058](https://github.com/sumitjadhav1703/Frontier-Atlas-Skill/actions/runs/46169209058). |
 | Claude Code plugin | Apple Silicon macOS, Claude Code 2.1.317 | Disposable-profile marketplace install and discovery of both skills. |
 | Codex plugin | Apple Silicon macOS, Codex CLI 0.166.0 | Disposable-profile marketplace install and a model-free App Server `plugin/read` enumeration of both skills. Standalone `skills/list` did not list the plugin skills. |
 | Skills CLI | Apple Silicon macOS, Skills CLI 1.8.1 | Offline listing in a disposable profile. |
-| Kiro Power and authenticated host sessions | Pending | Native Kiro installation, PowerShell launcher execution, and authenticated research are unverified. |
+| Kiro Power and authenticated host sessions | Pending | A Kiro Power import and authenticated research sessions are unverified. `plugin.json` validates against the Agent Plugins 1.0.0 schema. |
 
 See [M3 evidence](docs/evidence/M3.md) for exact commands and coverage.
 

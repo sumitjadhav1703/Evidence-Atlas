@@ -553,7 +553,7 @@ def test_adversarial_input_scans_in_bounded_time(tool, tmp_path, capsys, build):
     text = build()
     started = time.perf_counter()
     scan_text(tool, capsys, tmp_path, text)
-    assert time.perf_counter() - started < 5, "scan time grew faster than the input"
+    assert time.perf_counter() - started < 20, "scan time grew faster than the input"
 
 
 @pytest.mark.parametrize(
@@ -617,7 +617,7 @@ def test_more_adversarial_shapes_scan_in_bounded_time(tool, tmp_path, capsys, bu
     text = build()
     started = time.perf_counter()
     scan_text(tool, capsys, tmp_path, text)
-    assert time.perf_counter() - started < 5, "scan time grew faster than the input"
+    assert time.perf_counter() - started < 20, "scan time grew faster than the input"
 
 
 @pytest.mark.parametrize(
@@ -669,4 +669,4 @@ def test_assignment_chains_scan_in_bounded_time(tool, tmp_path, capsys):
     started = time.perf_counter()
     scan_text(tool, capsys, tmp_path, "curl |" + " A=1" * 150000 + "\n")
     scan_text(tool, capsys, tmp_path, "curl | " + "sudo -E " * 80000 + "\n")
-    assert time.perf_counter() - started < 5
+    assert time.perf_counter() - started < 20

@@ -27,6 +27,63 @@ jobs:
           uv lock --check
           python3 tools/check_release_lock.py
 
+  artifacts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: '0.12.5'
+          enable-cache: false
+      - name: Build the wheel and sdist twice with a fixed epoch and inspect them
+        shell: bash
+        env:
+          SOURCE_DATE_EPOCH: '1577836800'
+        run: |
+          # Build outside the checkout so the second sdist cannot pick up the first build.
+          out="$RUNNER_TEMP/artifacts"
+          uv build --out-dir "$out/first"
+          uv build --out-dir "$out/second"
+          python3 tools/check_artifacts.py "$out/first" --checksums "$out/first.sha256"
+          python3 tools/check_artifacts.py "$out/second" --checksums "$out/second.sha256"
+          diff "$out/first.sha256" "$out/second.sha256"
+          uv run --locked --only-group release twine check --strict "$out"/first/*
+
+  install-smoke:
+    # uv tool install of the built wheel in a disposable profile, with eatlas off PATH.
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest, macos-15-intel]
+    env:
+      UV_PYTHON: '3.12'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: '0.12.5'
+          enable-cache: false
+      - name: Build the wheel and run the install smoke
+        shell: bash
+        run: |
+          uv build --wheel --out-dir "$RUNNER_TEMP/dist"
+          uv run --no-project --python 3.12 python tools/install_smoke.py \
+            "$RUNNER_TEMP/dist/evidence_atlas-0.1.0-py3-none-any.whl" \
+            --constraints requirements-release.txt --out install-smoke.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: install-smoke-${{ matrix.os }}
+          path: install-smoke.json
+          if-no-files-found: ignore
+
   skill-scan:
     runs-on: ubuntu-latest
     timeout-minutes: 10

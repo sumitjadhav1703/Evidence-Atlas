@@ -1,0 +1,34 @@
+# Changelog
+
+All notable changes to Evidence Atlas are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). The owner sets the release date when tagging.
+
+## [0.1.0] - Unreleased
+
+### Added
+
+- `eatlas` CLI with `capture`, `collect`, `pack`, `read`, `show`, `cite`, `check`, `export`, `setup` and `doctor`, and `python -m evidence_atlas` as a fallback entry point.
+- Offline capture of HTML, plain text and standard input into an evidence pack: `MANIFEST.json`, `INDEX.md`, one `sources/S<n>.md` per source, `evidence.json`, `links.json`, `REPORT_TEMPLATE.md`, plus Markdown and DOCX exports. Anchors take the form `S<n>#B<m>` and are stable for the same input and parser version.
+- Guarded collection of approved public URLs with depth presets (`quick`, `standard`, `deep`), a relevance-ordered frontier, robots.txt checks, connect-time destination policy, byte limits, per-origin pacing and `--resume`.
+- `eatlas check` verifies that each cited anchor exists and each adjacent quote appears in the cited block, with optional approximate suggestions.
+- Two agent skills, `evidence-atlas` and the explicit-only `eatlas-research`, with plugin manifests for Claude Code, Codex and the portable Agent Plugins format (including Kiro's `author` and `keywords` fields).
+- `eatlas setup` installs the bundled skills into detected agent profiles with tracked ownership, backups and scoped uninstall. `eatlas doctor` diagnoses and repairs owned state.
+- Benchmarks in `bench/` with committed results: extraction quality on 44 synthetic pages, the seeded citation-error test, startup, capture and collection performance, a synthetic research-flow measurement, and clean-profile install timing.
+
+### Security
+
+- Collection is HTTPS by default and validates every destination, redirect and robots.txt request at connect time against private, loopback, link-local, CGNAT, multicast and metadata addresses.
+- Captured text is marked untrusted, anchor look-alikes are escaped, injection-style phrases are flagged and exports are inert.
+- Release gates in CI: a drift check between `uv.lock` and the hash-pinned `requirements-release.txt`, a `pip-audit` audit of the runtime pins with dated exceptions, a static skill scanner, and a byte comparison of fixed-clock packs across Windows, Linux and macOS on Python 3.11 to 3.13.
+- Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+
+### Fixed
+
+- Windows packs no longer carry a spurious `parse_recovery` diagnostic for valid HTML5 pages. The lxml Windows wheel bundles libxml2 2.11, which reports elements such as `main` and `article` as unknown tags.
+
+### Known limitations
+
+- Authenticated research sessions in Claude Code and Codex, a Kiro Power import and PowerShell launcher execution outside CI are untested.
+- PDF input, keyless discovery, JavaScript rendering and an MCP server are not part of this release.
+- `uv tool install` resolves transitive dependencies at install time and is not hash-verified. The hash-verified route installs `requirements-release.txt` with `--require-hashes` before the wheel.
+- The skill scanner is a static line checker. A clean scan does not prove a skill is safe. Its documented gaps are listed in `docs/evidence/M4.md`.
+- Benchmark numbers come from synthetic pages on one macOS arm64 machine.
