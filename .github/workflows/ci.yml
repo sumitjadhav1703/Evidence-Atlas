@@ -27,6 +27,16 @@ jobs:
           uv lock --check
           python3 tools/check_release_lock.py
 
+  skill-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Scan the canonical skills, launchers and manifests
+        run: python3 tools/skill_scan.py --format text
+
   audit:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -95,3 +105,5 @@ jobs:
           uv run --no-sync ruff format --check .
           uv run --no-sync python -c "from pathlib import Path; from evidence_atlas import __file__; canonical = Path('plugins/evidence-atlas/skills'); bundled = Path(__file__).parent / '_bundled_skill'; contents = lambda root: {p.relative_to(root): p.read_bytes() for p in root.rglob('*') if p.is_file()}; expected = contents(canonical); assert expected and contents(bundled) == expected, 'Installed wheel skill assets differ from the plugin'"
           uv run --no-sync pytest -q
+      - name: Scan the skill bundle inside the installed wheel
+        run: uv run --no-sync python tools/skill_scan.py --installed --format text
