@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 
@@ -147,3 +148,39 @@ def test_command_line_entry_point_lists_subcommands():
     )
     assert result.returncode == 0
     assert "quality" in result.stdout and "citations" in result.stdout
+
+
+def git(root, *args):
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
+def test_source_commit_ignores_the_result_files_the_run_writes(run, tmp_path):
+    (tmp_path / "bench" / "results").mkdir(parents=True)
+    (tmp_path / "code.py").write_text("print(1)\n", encoding="utf-8")
+    (tmp_path / "bench" / "results" / "quality.json").write_text(
+        "{}\n", encoding="utf-8"
+    )
+    (tmp_path / "bench" / "README.md").write_text("one\n", encoding="utf-8")
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-q", "-m", "base")
+    clean = run.source_commit(tmp_path)
+    assert len(clean["commit"]) == 40 and clean["tree_clean"] is True
+    (tmp_path / "bench" / "results" / "quality.json").write_text(
+        '{"a": 1}\n', encoding="utf-8"
+    )
+    (tmp_path / "bench" / "README.md").write_text("two\n", encoding="utf-8")
+    assert run.source_commit(tmp_path)["tree_clean"] is True
+    (tmp_path / "code.py").write_text("print(2)\n", encoding="utf-8")
+    assert run.source_commit(tmp_path)["tree_clean"] is False
+
+
+def test_source_commit_reports_unknown_outside_a_repository(run, tmp_path):
+    assert run.source_commit(tmp_path) == {"commit": None, "tree_clean": None}
