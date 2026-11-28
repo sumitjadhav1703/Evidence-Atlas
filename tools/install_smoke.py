@@ -7,7 +7,8 @@ directories. eatlas is called by the absolute path uv reports. Steps:
 
   install, --version, setup --dry-run (writes no skill files), setup --yes,
   doctor, the skill launcher, an edited skill repaired by doctor --fix,
-  a reinstall over the existing install, setup --uninstall, uv tool uninstall.
+  a reinstall over the existing install, uninstall (preview changes nothing),
+  uninstall --yes (leaves no files in the profile), uv tool uninstall.
 
 Exit codes: 0 every step passed, 1 a step failed, 2 the check could not start.
 """
@@ -53,6 +54,27 @@ class Report:
         return bool(ok)
 
 
+# Files other programs write into the profile during the smoke. Running run.ps1
+# makes PowerShell cache its startup data here; Evidence Atlas never owns it.
+FOREIGN = ("AppData/Local/Microsoft/PowerShell/",)
+
+
+def _files(home: Path) -> list[str]:
+    return sorted(
+        p.relative_to(home).as_posix() for p in home.rglob("*") if p.is_file()
+    )
+
+
+def leftover_files(home: Path) -> list[str]:
+    """Files still under the profile home, minus those other programs wrote."""
+    return [path for path in _files(home) if not path.startswith(FOREIGN)]
+
+
+def foreign_files(home: Path) -> list[str]:
+    """Files under the profile home that other programs wrote."""
+    return [path for path in _files(home) if path.startswith(FOREIGN)]
+
+
 def system_path() -> list[str]:
     if os.name == "nt":
         root = os.environ.get("SYSTEMROOT", r"C:\Windows")
@@ -80,6 +102,8 @@ def profile_env(profile: Path, uv: Path, base: dict) -> dict:
             "XDG_CACHE_HOME": str(home / ".cache"),
             "UV_TOOL_DIR": str(profile / "tools"),
             "UV_TOOL_BIN_DIR": str(profile / "bin"),
+            # uv's own download cache stays outside the home that uninstall must clean.
+            "UV_CACHE_DIR": base.get("UV_CACHE_DIR") or str(profile / "uv-cache"),
             "PATH": os.pathsep.join([str(uv.parent), *system_path()]),
         }
     )
@@ -244,13 +268,38 @@ def smoke(wheel: Path, constraints: Path | None, report: Report) -> None:
             f"reinstall exit {result.returncode}, doctor {payload(after).get('status')}",
         )
 
-        result = run([str(exe), "setup", "--uninstall", "--json"], env, profile)
+        before = {p: p.read_bytes() for p in home.rglob("*") if p.is_file()}
+        result = run([str(exe), "uninstall", "--json"], env, profile)
+        after = {p: p.read_bytes() for p in home.rglob("*") if p.is_file()}
         report.step(
-            "setup --uninstall",
+            "uninstall preview",
+            result.returncode == 0
+            and payload(result).get("status") == "preview"
+            and before == after,
+            f"status={payload(result).get('status')} files unchanged={before == after}",
+        )
+        result = run([str(exe), "uninstall", "--yes", "--json"], env, profile)
+        left = leftover_files(home)
+        kept = {
+            Path(entry["path"]).resolve().relative_to(home.resolve()).as_posix()
+            for entry in payload(result).get("keep", [])
+        }
+        report.step(
+            "uninstall --yes",
             result.returncode == 0
             and payload(result).get("status") == "uninstalled"
-            and not skill_files(),
-            f"status={payload(result).get('status')} skill files left={len(skill_files())}",
+            and set(left) == kept,
+            f"status={payload(result).get('status')} left={left} (each one reported as kept)",
+        )
+        result = run(
+            [str(exe), "uninstall", "--purge", "--yes", "--json"], env, profile
+        )
+        left = leftover_files(home)
+        report.step(
+            "uninstall --purge --yes",
+            result.returncode == 0 and not left,
+            f"exit {result.returncode} files left={left}"
+            f" (not counted, written by other programs: {foreign_files(home)})",
         )
         result = run([str(uv), "tool", "uninstall", "evidence-atlas"], env, profile)
         report.step(

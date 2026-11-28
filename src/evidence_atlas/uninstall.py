@@ -1,0 +1,336 @@
+"""Remove what Evidence Atlas created, and only that.
+
+The plan is computed first and has no side effects. Applying it deletes only
+files that setup installed and that are still byte-identical, plus the
+program's own settings, lock and cache. Saved runs, backups and quarantine hold
+user data and are removed only with ``purge``. Anything unrecognised is kept and
+reported. A folder is removed only when every file inside it was removed.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import stat
+from contextlib import nullcontext
+from dataclasses import dataclass, field
+from hashlib import sha256
+from pathlib import Path
+
+from .errors import Problem
+from .setup import (
+    _AGENT_ROOTS,
+    _SKILLS,
+    Profile,
+    allowed_files,
+    bundle_files,
+    install_lock,
+    read_file,
+    read_manifest,
+    save_manifest,
+)
+from .storage import directory_path, file_exists
+
+LAST_STEP = "uv tool uninstall evidence-atlas"
+PLUGIN_STEP = (
+    "If you installed the Claude Code plugin, remove it in Claude Code with "
+    "/plugin uninstall evidence-atlas@evidence-atlas"
+)
+NEXT_STEPS = [LAST_STEP, PLUGIN_STEP]
+
+_CACHE_ENTRY = re.compile(r"[a-f0-9]{64}\.json")
+# setup's self-check scratch folder: TemporaryDirectory(prefix="demo-") adds 8 characters.
+_DEMO_ENTRY = re.compile(r"demo-[a-z0-9_]{8}")
+_QUARANTINE_ENTRY = re.compile(r"(?:run|cache|install-manifest)-[a-f0-9]{32}")
+_BACKUP = re.compile(r".+\.[a-f0-9]{16}\.bak")
+_CONFIG_BACKUP = re.compile(r"config\.json(?:\.[a-f0-9]{64})?\.bak")
+
+MODIFIED = "modified since setup"
+PREEXISTING = "existed before setup"
+FOREIGN = "not created by Evidence Atlas"
+RUN_KEPT = "saved evidence; use --purge"
+BACKUP_KEPT = "backup of your edited file; use --purge"
+QUARANTINE_KEPT = "quarantined data; use --purge"
+INVALID_RUN = "not a valid evidence pack"
+LINKED = "symbolic or hard link; not followed"
+NOT_EMPTY = "folder still holds files"
+
+
+@dataclass
+class Plan:
+    purge: bool
+    files: list[tuple[Path, str]] = field(default_factory=list)
+    directories: list[Path] = field(default_factory=list)
+    keep: list[tuple[Path, str]] = field(default_factory=list)
+    skill_owners: dict[Path, tuple[str, str]] = field(default_factory=dict)
+
+    def remove_entries(self) -> list[dict[str, str]]:
+        entries = [{"path": str(path), "kind": kind} for path, kind in self.files]
+        entries += [{"path": str(path), "kind": "folder"} for path in self.directories]
+        return entries
+
+    def keep_entries(self) -> list[dict[str, str]]:
+        return [{"path": str(path), "reason": reason} for path, reason in self.keep]
+
+
+def _linked(path: Path) -> bool:
+    info = path.lstat()
+    reparse = getattr(info, "st_file_attributes", 0) & getattr(
+        stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0
+    )
+    if stat.S_ISLNK(info.st_mode) or reparse:
+        return True
+    return stat.S_ISREG(info.st_mode) and info.st_nlink != 1
+
+
+def _real_dir(path: Path) -> bool:
+    """A folder that is not a symlink, junction or other reparse point."""
+    return os.path.lexists(path) and not _linked(path) and path.is_dir()
+
+
+def _tree(root: Path) -> tuple[list[Path], list[Path]]:
+    """Regular files under root, and any links found (never followed)."""
+    files: list[Path] = []
+    links: list[Path] = []
+    for directory, subdirectories, names in os.walk(root, followlinks=False):
+        base = Path(directory)
+        # os.walk enters Windows junctions even with followlinks=False, so prune them.
+        entered = []
+        for name in subdirectories:
+            if _linked(base / name):
+                links.append(base / name)
+            else:
+                entered.append(name)
+        subdirectories[:] = entered
+        for name in names:
+            path = base / name
+            (links if _linked(path) else files).append(path)
+    return sorted(files), sorted(links)
+
+
+def _collect_directories(root: Path, removed: set[Path], plan: Plan) -> bool:
+    """Add root and its subfolders when every file below them will be removed."""
+    if not _real_dir(root):
+        return False
+    empty = True
+    for entry in sorted(root.iterdir()):
+        if _real_dir(entry):
+            if not _collect_directories(entry, removed, plan):
+                empty = False
+        elif entry not in removed:
+            empty = False
+    if empty and root not in plan.directories:
+        plan.directories.append(root)
+    return empty
+
+
+def _valid_run(path: Path) -> bool:
+    from .doctor import _validate_run
+
+    try:
+        return _validate_run(path)
+    except (Problem, ValueError, UnicodeError):
+        return False
+
+
+def _remove(plan: Plan, removed: set[Path], path: Path, kind: str) -> None:
+    plan.files.append((path, kind))
+    removed.add(path)
+
+
+def _plan_skills(profile: Profile, plan: Plan, removed: set[Path]) -> None:
+    allowed = allowed_files(profile, bundle_files())
+    manifest = read_manifest(profile)
+    tracked: set[Path] = set()
+    for key, ownership in manifest.files.items():
+        if key not in allowed:
+            raise Problem(
+                "ENV_STATE_CORRUPT",
+                "Install manifest references an unknown skill file.",
+                "Run eatlas doctor --fix, then retry.",
+            )
+        path, _ = allowed[key]
+        tracked.add(path)
+        current = read_file(path)  # raises UNSAFE_PATH for links
+        if current is None:
+            continue
+        if not ownership.created:
+            plan.keep.append((path, PREEXISTING))
+        elif sha256(current).hexdigest() != ownership.sha256:
+            plan.keep.append((path, MODIFIED))
+        else:
+            _remove(plan, removed, path, "skill")
+            plan.skill_owners[path] = (key, ownership.sha256)
+    for _, _, _, target in _AGENT_ROOTS:
+        for skill in _SKILLS:
+            folder = profile.home / target / skill
+            if not os.path.lexists(folder):
+                continue
+            if _linked(folder):
+                plan.keep.append((folder, LINKED))
+                continue
+            if not folder.is_dir():
+                continue
+            directory_path(folder)
+            files, links = _tree(folder)
+            plan.keep += [(path, LINKED) for path in links]
+            plan.keep += [(path, FOREIGN) for path in files if path not in tracked]
+            _collect_directories(folder, removed, plan)
+
+
+def _plan_folder(
+    plan: Plan, removed: set[Path], entry: Path, kind: str, kept_reason: str
+) -> None:
+    """A run or quarantine entry: all of it goes with --purge, or it is kept whole."""
+    if _linked(entry):
+        files, links = [], [entry]
+    elif entry.is_dir():
+        files, links = _tree(entry)
+    else:
+        files, links = [entry], []
+    if links:
+        plan.keep.append((entry, LINKED))
+    elif not plan.purge:
+        plan.keep.append((entry, kept_reason))
+    else:
+        for path in files:
+            _remove(plan, removed, path, kind)
+
+
+def _plan_state(profile: Profile, plan: Plan, removed: set[Path]) -> None:
+    roots = [
+        r
+        for r in dict.fromkeys((profile.data, profile.config, profile.cache))
+        if r.is_dir()
+    ]
+    for root in roots:
+        directory_path(root)
+    runs, quarantine = profile.runs, profile.quarantine
+    backups = profile.data / "backups"
+    for path, kind in (
+        (profile.config_file, "settings"),
+        (profile.manifest, "manifest"),
+        (profile.lock, "lock"),
+    ):
+        if file_exists(path):  # raises UNSAFE_PATH for links
+            _remove(plan, removed, path, kind)
+    claimed: set[Path] = set(removed)
+
+    if _real_dir(runs):
+        for entry in sorted(runs.iterdir()):
+            claimed.add(entry)
+            if not _real_dir(entry):
+                plan.keep.append((entry, LINKED if _linked(entry) else FOREIGN))
+            elif not _valid_run(entry):
+                plan.keep.append((entry, INVALID_RUN))
+            else:
+                _plan_folder(plan, removed, entry, "run", RUN_KEPT)
+    if _real_dir(quarantine):
+        for entry in sorted(quarantine.iterdir()):
+            claimed.add(entry)
+            if _QUARANTINE_ENTRY.fullmatch(entry.name):
+                _plan_folder(plan, removed, entry, "quarantine", QUARANTINE_KEPT)
+            else:
+                plan.keep.append((entry, FOREIGN))
+    if _real_dir(backups):
+        files, links = _tree(backups)
+        plan.keep += [(path, LINKED) for path in links]
+        claimed.update(files + links)
+        for path in files:
+            if not _BACKUP.fullmatch(path.name):
+                plan.keep.append((path, FOREIGN))
+            elif plan.purge:
+                _remove(plan, removed, path, "backup")
+            else:
+                plan.keep.append((path, BACKUP_KEPT))
+
+    for root in roots:
+        # On Windows the cache folder sits inside the data folder; plan it only once.
+        skip = claimed | {other for other in roots if root in other.parents}
+        files, links = _tree(root)
+        for path in links:
+            if not any(parent in skip for parent in (path, *path.parents)):
+                plan.keep.append((path, LINKED))
+        for path in files:
+            if any(parent in skip for parent in (path, *path.parents)):
+                continue
+            relative = path.relative_to(root)
+            if root == profile.cache and (
+                (len(relative.parts) == 1 and _CACHE_ENTRY.fullmatch(path.name))
+                or (
+                    len(relative.parts) > 1 and _DEMO_ENTRY.fullmatch(relative.parts[0])
+                )
+            ):
+                _remove(plan, removed, path, "cache")
+            elif path.parent == profile.config and _CONFIG_BACKUP.fullmatch(path.name):
+                if plan.purge:
+                    _remove(plan, removed, path, "backup")
+                else:
+                    plan.keep.append((path, BACKUP_KEPT))
+            else:
+                plan.keep.append((path, FOREIGN))
+    for root in sorted(roots, key=lambda path: len(path.parts)):
+        _collect_directories(root, removed, plan)
+
+
+def plan_uninstall(*, purge: bool) -> tuple[Profile, Plan]:
+    """Compute what uninstall would remove and keep. Changes nothing."""
+    profile = Profile.current()
+    plan = Plan(purge=purge)
+    removed: set[Path] = set()
+    _plan_skills(profile, plan, removed)
+    _plan_state(profile, plan, removed)
+    plan.keep = sorted(dict.fromkeys(plan.keep), key=lambda item: str(item[0]))
+    return profile, plan
+
+
+def _delete(path: Path, kind: str, profile: Profile, plan: Plan, manifest) -> None:
+    # Refuse (UNSAFE_PATH) if any folder above the file became a link after planning.
+    directory_path(path.parent)
+    if kind == "skill":
+        key, digest = plan.skill_owners[path]
+        current = read_file(path)
+        if current is None:
+            return
+        if sha256(current).hexdigest() != digest:
+            raise Problem(
+                "SKILL_CONFLICT",
+                f"Skill changed during uninstall: {path}",
+                "Review the current file, then rerun eatlas uninstall.",
+                retryable=True,
+            )
+        path.unlink()
+        if key in manifest.files:
+            del manifest.files[key]
+            save_manifest(profile, manifest)
+    elif file_exists(path):
+        path.unlink()
+
+
+def apply_uninstall(profile: Profile, plan: Plan) -> None:
+    """Delete the planned files, then the lock, then folders that are now empty."""
+    deferred = {profile.manifest, profile.lock}
+    lock = install_lock(profile) if file_exists(profile.lock) else nullcontext()
+    with lock:
+        manifest = read_manifest(profile)
+        for path, kind in plan.files:
+            if path not in deferred:
+                _delete(path, kind, profile, plan, manifest)
+        if any(path == profile.manifest for path, _ in plan.files) and file_exists(
+            profile.manifest
+        ):
+            profile.manifest.unlink()
+    # Windows cannot delete a file that is still locked, so the lock goes after release.
+    if any(path == profile.lock for path, _ in plan.files) and file_exists(
+        profile.lock
+    ):
+        profile.lock.unlink()
+    for directory in sorted(
+        plan.directories, key=lambda path: len(path.parts), reverse=True
+    ):
+        try:
+            directory.rmdir()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            plan.keep.append((directory, NOT_EMPTY))

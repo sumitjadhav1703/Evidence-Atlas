@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
     "project"
 ]
-REPO = "https://github.com/sumitjadhav1703/Frontier-Atlas-Skill"
+REPO = "https://github.com/sumitjadhav1703/Evidence-Atlas"
 
 
 def test_identity_and_license():

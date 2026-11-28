@@ -1,9 +1,10 @@
-"""Record a real CLI session and render it as a short GIF.
+"""Record a real CLI session as docs/assets/demo-transcript.txt.
 
 The transcript holds the CLI's own output. Only the report text is written by
 hand, exactly as the README shows. Local paths are replaced by RUN.
 
-    python bench/demo.py          # rewrites docs/assets/demo-transcript.txt and demo.gif
+    uv run --locked python bench/demo.py        # rewrites the transcript
+    uv run --script bench/render_gif.py         # renders docs/assets/demo.gif from it
 """
 
 from __future__ import annotations
@@ -105,65 +106,13 @@ def record_transcript(workdir: Path) -> str:
     return "\n\n".join(blocks) + "\n"
 
 
-def render_gif(transcript: str, target: Path) -> None:
-    from PIL import Image, ImageDraw, ImageFont
-
-    steps = transcript.rstrip("\n").split("\n\n")
-    lines = [line for step in steps for line in [*step.split("\n"), ""]][:-1]
-    font = ImageFont.load_default(size=11)
-    cell_width, cell_height, pad = 10, 21, 16
-    columns = max(len(line) for line in lines) + 2
-    height = (len(lines) + 1) * cell_height + 2 * pad
-    size = (columns * cell_width + 2 * pad, height)
-    colors = {"prompt": (130, 220, 130), "bad": (240, 120, 120), "dim": (140, 140, 150)}
-
-    def color(line: str) -> tuple[int, int, int]:
-        if line.startswith("$ "):
-            return colors["prompt"]
-        if line.startswith("[exit"):
-            return colors["dim"] if line == "[exit 0]" else colors["bad"]
-        if "quote_mismatch" in line:
-            return colors["bad"]
-        return (225, 225, 230)
-
-    def frame(count: int) -> Image.Image:
-        image = Image.new("RGB", size, (24, 26, 32))
-        draw = ImageDraw.Draw(image)
-        for row, line in enumerate(lines[:count]):
-            for column, char in enumerate(line):
-                if char != " ":
-                    draw.text(
-                        (pad + column * cell_width, pad + row * cell_height),
-                        char,
-                        font=font,
-                        fill=color(line),
-                    )
-        return image
-
-    counts, seen = [], 0
-    for step in steps:
-        seen += len(step.split("\n")) + 1
-        counts.append(min(seen - 1, len(lines)))
-    frames = [frame(count) for count in counts]
-    durations = [1600] * (len(counts) - 1) + [4000]
-    target.parent.mkdir(parents=True, exist_ok=True)
-    frames[0].save(
-        target,
-        save_all=True,
-        append_images=frames[1:],
-        duration=durations,
-        loop=0,
-        optimize=False,
-    )
-
-
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="eatlas-demo-") as directory:
         transcript = record_transcript(Path(directory) / "work")
     ASSETS.mkdir(parents=True, exist_ok=True)
     (ASSETS / "demo-transcript.txt").write_bytes(transcript.encode("utf-8"))
-    render_gif(transcript, ASSETS / "demo.gif")
-    print(f"wrote {ASSETS / 'demo-transcript.txt'} and {ASSETS / 'demo.gif'}")
+    print(f"wrote {ASSETS / 'demo-transcript.txt'}")
+    print("render the GIF with: uv run --script bench/render_gif.py")
     return 0
 
 

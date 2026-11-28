@@ -98,13 +98,77 @@ def _profile_errors(machine: bool):
 
 
 @main.command()
+@click.option(
+    "--yes", is_flag=True, help="Apply the removal. Without it, only preview."
+)
+@click.option(
+    "--purge",
+    is_flag=True,
+    help="Also delete saved evidence runs, backups and quarantine. Needs --yes.",
+)
+@_json_option
+def uninstall(yes: bool, purge: bool, machine: bool) -> None:
+    """Remove the files Evidence Atlas created. Previews unless --yes is given."""
+    from .uninstall import NEXT_STEPS, apply_uninstall, plan_uninstall
+
+    as_json = _as_json(machine)
+    with _profile_errors(machine):
+        profile, plan = plan_uninstall(purge=purge)
+    if purge and not yes:
+        refusal = {
+            "code": "PURGE_NEEDS_YES",
+            "message": "--purge deletes saved evidence and backups, so it needs --yes.",
+            "retryable": False,
+            "next_action": "Review the list, then run eatlas uninstall --purge --yes.",
+            "would_remove": plan.remove_entries(),
+        }
+        if as_json:
+            _write_json(refusal, err=True)
+        else:
+            click.echo("--purge --yes would delete:")
+            for entry in refusal["would_remove"]:
+                click.echo(f"  {entry['path']}")
+            click.echo(f"{refusal['message']} {refusal['next_action']}")
+        raise click.exceptions.Exit(2)
+    if yes and purge and not as_json:
+        click.echo("Will delete:")
+        for entry in plan.remove_entries():
+            click.echo(f"  {entry['path']}")
+    if yes:
+        with _profile_errors(machine):
+            apply_uninstall(profile, plan)
+    result = {
+        "status": "uninstalled" if yes else "preview",
+        "purge": purge,
+        "remove": plan.remove_entries(),
+        "keep": plan.keep_entries(),
+        "next_steps": NEXT_STEPS,
+    }
+    if as_json:
+        _write_json(result)
+        return
+    if not yes:
+        click.echo("Preview. Nothing was changed. Run eatlas uninstall --yes to apply.")
+    click.echo("Removed:" if yes else "Would remove:")
+    for entry in result["remove"]:
+        click.echo(f"  {entry['path']}")
+    if result["keep"]:
+        click.echo("Kept:" if yes else "Would keep:")
+        for entry in result["keep"]:
+            click.echo(f"  {entry['path']}  ({entry['reason']})")
+    click.echo(
+        "The Claude Code plugin is removed separately: "
+        "/plugin uninstall evidence-atlas@evidence-atlas"
+    )
+    click.echo("Last step: uv tool uninstall evidence-atlas")
+
+
+@main.command()
 @click.option("--dry-run", is_flag=True, help="Preview all installation changes.")
 @click.option(
     "--yes", is_flag=True, help="Back up and replace existing files with local edits."
 )
-@click.option(
-    "--uninstall", is_flag=True, help="Remove unchanged files created by setup."
-)
+@click.option("--uninstall", is_flag=True, help="Same as eatlas uninstall --yes.")
 @_json_option
 def setup(dry_run: bool, yes: bool, uninstall: bool, machine: bool) -> None:
     """Install the bundled skills into this user's agent directories."""

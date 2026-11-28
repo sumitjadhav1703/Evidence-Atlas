@@ -57,7 +57,7 @@ def test_every_package_pin_in_skills_launchers_and_docs_matches():
     for path in text_files(PLUGIN, ROOT / "docs"):
         for found in PIN.findall(path.read_text(encoding="utf-8")):
             pins.setdefault(found, []).append(path.relative_to(ROOT).as_posix())
-    for name in ("README.md", "CHANGELOG.md", "docs/dev/HANDOFF.md"):
+    for name in ("README.md", "CHANGELOG.md", "docs/dev/RELEASE.md"):
         for found in PIN.findall((ROOT / name).read_text(encoding="utf-8")):
             pins.setdefault(found, []).append(name)
     assert pins, "expected at least one pinned launcher command"
@@ -84,7 +84,7 @@ def test_changelog_has_a_dated_section_for_this_version():
     assert text.startswith("# Changelog\n")
     heading = re.search(rf"^## \[{re.escape(VERSION)}\] - (\S+)$", text, re.MULTILINE)
     assert heading, "missing '## [VERSION] - YYYY-MM-DD' heading"
-    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}|Unreleased", heading.group(1))
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", heading.group(1)), heading.group(1)
     section = text[heading.end() :].split("\n## ", 1)[0]
     for part in ("### Added", "### Security", "### Known limitations"):
         assert part in section, part

@@ -2,16 +2,22 @@
 
 from __future__ import annotations
 
+import ast
+import importlib.util
+import re
+import struct
 import sys
+import tomllib
 
 import pytest
-from _tools import ROOT, load_bench
+from _tools import BENCH, ROOT, load_bench
 
 needs_terminal = pytest.mark.skipif(
     sys.platform == "win32", reason="recording needs a POSIX pseudo-terminal"
 )
 
 ASSETS = ROOT / "docs" / "assets"
+RENDER = BENCH / "render_gif.py"
 
 
 @pytest.fixture(scope="module")
@@ -54,20 +60,84 @@ def test_committed_transcript_matches_a_fresh_recording(transcript):
     assert committed == transcript
 
 
+def gif_frames(data: bytes) -> tuple[int, int, int]:
+    """Return (width, height, frame count) by walking GIF blocks with the stdlib."""
+    assert data[:6] == b"GIF89a"
+    width, height = struct.unpack("<HH", data[6:10])
+    flags = data[10]
+    position = 13
+    if flags & 0x80:
+        position += 3 * (2 ** ((flags & 0x07) + 1))
+
+    def skip_sub_blocks(index: int) -> int:
+        while data[index]:
+            index += data[index] + 1
+        return index + 1
+
+    frames = 0
+    while True:
+        block = data[position]
+        if block == 0x3B:
+            return width, height, frames
+        if block == 0x21:
+            position = skip_sub_blocks(position + 2)
+        elif block == 0x2C:
+            frames += 1
+            local = data[position + 9]
+            position += 10
+            if local & 0x80:
+                position += 3 * (2 ** ((local & 0x07) + 1))
+            position = skip_sub_blocks(position + 1)
+        else:
+            raise AssertionError(f"unexpected GIF block 0x{block:02x} at {position}")
+
+
 def test_committed_gif_is_a_valid_multi_frame_animation():
-    image_module = pytest.importorskip("PIL.Image")
-    path = ASSETS / "demo.gif"
-    assert path.read_bytes()[:6] == b"GIF89a"
-    assert path.stat().st_size < 300_000
-    with image_module.open(path) as gif:
-        assert gif.n_frames >= 4
+    data = (ASSETS / "demo.gif").read_bytes()
+    assert len(data) < 300_000
+    width, height, frames = gif_frames(data)
+    transcript = (ASSETS / "demo-transcript.txt").read_text(encoding="utf-8")
+    assert frames == transcript.count("\n\n") + 1
+    assert width > 300 and height > 150
 
 
-def test_renderer_writes_one_frame_per_step(demo, tmp_path):
-    image_module = pytest.importorskip("PIL.Image")
+def test_gif_renderer_is_a_standalone_script_with_one_pinned_dependency():
+    source = RENDER.read_text(encoding="utf-8")
+    block = re.search(r"^# /// script\n(.*?)^# ///$", source, re.DOTALL | re.MULTILINE)
+    assert block, "missing PEP 723 inline metadata"
+    metadata = tomllib.loads(
+        "\n".join(
+            line.removeprefix("# ").removeprefix("#")
+            for line in block.group(1).splitlines()
+        )
+    )
+    assert metadata["dependencies"] == ["pillow==13.0.0"]
+    assert metadata["requires-python"]
+    imports = {
+        node.module.split(".")[0]
+        if isinstance(node, ast.ImportFrom)
+        else alias.name.split(".")[0]
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+        for alias in node.names
+    }
+    assert imports <= {"__future__", "argparse", "pathlib", "sys", "PIL"}, imports
+
+
+def test_the_project_and_its_lock_no_longer_contain_pillow():
+    assert "pillow" not in (ROOT / "pyproject.toml").read_text(encoding="utf-8").lower()
+    assert 'name = "pillow"' not in (ROOT / "uv.lock").read_text(encoding="utf-8")
+    assert "PIL" not in (ROOT / "bench" / "demo.py").read_text(encoding="utf-8")
+
+
+def test_renderer_writes_one_frame_per_step(tmp_path):
+    pytest.importorskip("PIL.Image")
+    spec = importlib.util.spec_from_file_location("eatlas_render_gif", RENDER)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
     transcript = (ASSETS / "demo-transcript.txt").read_text(encoding="utf-8")
     target = tmp_path / "demo.gif"
-    demo.render_gif(transcript, target)
-    with image_module.open(target) as gif:
-        assert gif.n_frames == transcript.count("\n\n") + 1
-        assert gif.size[0] > 300 and gif.size[1] > 150
+    module.render_gif(transcript, target)
+    width, height, frames = gif_frames(target.read_bytes())
+    assert frames == transcript.count("\n\n") + 1
+    assert width > 300 and height > 150

@@ -8,6 +8,12 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+# One line per open alert, counted after pagination, so several pages still give one number.
+ALERTS = (
+    'gh api "repos/sumitjadhav1703/Evidence-Atlas/dependabot/alerts?state=open&per_page=100" '
+    "--paginate --jq '.[].number' | wc -l | tr -d ' '"
+)
+PIN = 'RELEASE_SHA="$(git rev-parse origin/main)"'
 DOC = (ROOT / "docs" / "dev" / "RELEASE.md").read_text(encoding="utf-8")
 FLOW = yaml.safe_load(
     (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
@@ -35,7 +41,7 @@ def test_publisher_values_match_the_workflow():
     for label, value in (
         ("PyPI project name", "evidence-atlas"),
         ("Owner", "sumitjadhav1703"),
-        ("Repository name", "Frontier-Atlas-Skill"),
+        ("Repository name", "Evidence-Atlas"),
         ("Workflow name", "release.yml"),
         ("Environment name", environment),
     ):
@@ -64,14 +70,46 @@ def test_no_real_pypi_upload_and_no_literal_token():
             assert "testpypi" in line, line
 
 
-def test_order_merge_before_tag_and_release_after_publish():
-    merge = DOC.index("Merge the pull request")
-    tag = DOC.index("git push origin v0.1.0")
-    release = DOC.index("gh release create v0.1.0 dist/* --generate-notes")
-    testpypi = DOC.index("--repository testpypi")
-    assert testpypi < merge < tag < release
-    assert "merged before" in DOC.lower()
+def test_order_merge_alerts_testpypi_tag_approve_release():
+    steps = [
+        DOC.index("Merge the pull request"),
+        DOC.index(ALERTS),
+        DOC.index("--repository testpypi"),
+        DOC.index("git tag -a v0.1.0"),
+        DOC.index("Review deployments"),
+        DOC.index("gh release create v0.1.0 dist/* --generate-notes"),
+    ]
+    assert steps == sorted(steps)
     assert "gh release view v0.1.0" in DOC
+    # TestPyPI is built from the merged main, the same commit that gets the tag.
+    upload = DOC.index("--repository testpypi")
+    switch = DOC.rfind('git switch --detach "$RELEASE_SHA"', 0, upload)
+    assert switch > DOC.index(PIN) > DOC.index("Merge the pull request")
+
+
+def test_one_recorded_commit_is_watched_built_and_tagged():
+    pinned = DOC.index(PIN)
+    assert DOC.index("git fetch origin main") < pinned
+    tag = DOC.index('git tag -a v0.1.0 "$RELEASE_SHA"')
+    assert 'gh run list --commit "$RELEASE_SHA" --workflow ci.yml' in DOC
+    assert 'test "$(git rev-parse HEAD)" = "$RELEASE_SHA"' in DOC[pinned:tag]
+    assert 'git merge-base --is-ancestor "$RELEASE_SHA" origin/main' in DOC[pinned:tag]
+    # Nothing between recording the commit and tagging it moves the checkout.
+    assert "git pull" not in DOC[pinned:tag]
+    assert 'gh run list --commit "$RELEASE_SHA" --workflow release.yml' in DOC
+
+
+def test_alert_count_must_be_zero_before_release():
+    assert ALERTS in DOC
+    assert "stop" in DOC[DOC.index(ALERTS) : DOC.index(ALERTS) + 600].lower()
+
+
+def test_prevent_self_review_is_left_off():
+    assert 'Leave "Prevent self-review" OFF' in DOC
+
+
+def test_no_rename_guide_is_referenced():
+    assert "RENAME" not in DOC
 
 
 def test_release_files_come_from_the_attested_run():
@@ -90,3 +128,4 @@ def test_ci_is_checked_before_the_tag_is_created():
     watch = DOC.index("gh run watch")
     assert "--workflow ci.yml" in DOC
     assert watch < DOC.index("git tag -a v0.1.0")
+    assert DOC.index("--repository testpypi") < DOC.index("git tag -a v0.1.0")

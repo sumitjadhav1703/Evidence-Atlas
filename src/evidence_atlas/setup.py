@@ -381,36 +381,6 @@ def _setup_changes(
     return changes
 
 
-def _uninstall(profile: Profile, assets: dict[Path, bytes]) -> list[dict[str, str]]:
-    if read_file(profile.manifest) is None:
-        return []
-    allowed = allowed_files(profile, assets)
-    with install_lock(profile):
-        manifest = read_manifest(profile)
-        changes = []
-        for key, ownership in tuple(manifest.files.items()):
-            if key not in allowed:
-                raise Problem(
-                    "ENV_STATE_CORRUPT",
-                    "Install manifest references an unknown skill file.",
-                    _STATE_NEXT,
-                )
-            path, _ = allowed[key]
-            current = read_file(path)
-            if (
-                ownership.created
-                and current is not None
-                and sha256(current).hexdigest() == ownership.sha256
-            ):
-                path.unlink()
-                changes.append(_change(path, "remove"))
-            elif current is not None:
-                changes.append(_change(path, "preserve"))
-            del manifest.files[key]
-            save_manifest(profile, manifest)
-        return changes
-
-
 def _demo(profile: Profile) -> dict[str, str]:
     source = Path(__file__).with_name("_demo.txt")
     with TemporaryDirectory(dir=profile.cache, prefix="demo-") as scratch:
@@ -453,10 +423,26 @@ def setup_profile(*, dry_run: bool, yes: bool, uninstall: bool) -> dict:
     if not uninstall and (problem := uv_problem()) is not None:
         raise problem
     agents = detect_agents(profile)
-    assets = bundle_files()
     if uninstall:
-        changes = _uninstall(profile, assets)
-    elif dry_run:
+        from .uninstall import NEXT_STEPS, apply_uninstall, plan_uninstall
+
+        profile, plan = plan_uninstall(purge=False)
+        apply_uninstall(profile, plan)
+        removed = [entry for entry in plan.remove_entries() if entry["kind"] == "skill"]
+        return {
+            "status": "uninstalled",
+            "agents": agents,
+            "changes": [{"path": e["path"], "action": "remove"} for e in removed]
+            + [{"path": e["path"], "action": "preserve"} for e in plan.keep_entries()],
+            "demo": None,
+            "next_action": f"Run {NEXT_STEPS[0]} to remove the CLI.",
+            "purge": False,
+            "remove": plan.remove_entries(),
+            "keep": plan.keep_entries(),
+            "next_steps": NEXT_STEPS,
+        }
+    assets = bundle_files()
+    if dry_run:
         changes = _setup_changes(
             profile, agents, assets, read_manifest(profile), write=False, yes=True
         )
@@ -470,9 +456,9 @@ def setup_profile(*, dry_run: bool, yes: bool, uninstall: bool) -> dict:
                 profile, agents, assets, read_manifest(profile), write=True, yes=yes
             )
     return {
-        "status": "dry_run" if dry_run else "uninstalled" if uninstall else "ok",
+        "status": "dry_run" if dry_run else "ok",
         "agents": agents,
         "changes": changes,
-        "demo": None if dry_run or uninstall else _demo(profile),
+        "demo": None if dry_run else _demo(profile),
         "next_action": "Run eatlas doctor --json to inspect this profile.",
     }
