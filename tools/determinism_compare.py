@@ -1,0 +1,148 @@
+"""Compare determinism manifests from CI lanes and fail on any difference.
+
+Usage: python tools/determinism_compare.py LANES_DIR [--expect N]
+
+LANES_DIR holds one directory per lane, each with a `determinism.json`. The
+directory name, minus a `determinism-` prefix, names the lane.
+
+Exit codes: 0 all lanes identical, 1 a difference or a missing lane,
+2 the comparison could not run.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections import defaultdict
+from collections.abc import Sequence
+from pathlib import Path
+
+MANIFEST = "determinism.json"
+PREFIX = "determinism-"
+ABSENT = "(absent)"
+
+
+class ManifestError(Exception):
+    """A lane manifest is unreadable or malformed."""
+
+
+def load_lanes(root: Path) -> dict[str, dict]:
+    lanes: dict[str, dict] = {}
+    for directory in sorted(p for p in root.iterdir() if p.is_dir()):
+        path = directory / MANIFEST
+        if not path.is_file():
+            continue
+        try:
+            manifest = json.loads(path.read_bytes())
+        except (OSError, ValueError) as error:
+            raise ManifestError(f"cannot read {path}: {error}") from error
+        if not isinstance(manifest, dict) or not isinstance(
+            manifest.get("cases"), dict
+        ):
+            raise ManifestError(f"{path} is not a determinism manifest")
+        lanes[directory.name.removeprefix(PREFIX)] = manifest
+    return lanes
+
+
+def _groups(values: dict[str, str]) -> dict[str, list[str]]:
+    grouped: dict[str, list[str]] = defaultdict(list)
+    for lane, value in values.items():
+        grouped[value].append(lane)
+    return {value: sorted(names) for value, names in sorted(grouped.items())}
+
+
+def _report(title: str, values: dict[str, str]) -> list[str] | None:
+    grouped = _groups(values)
+    if len(grouped) <= 1:
+        return None
+    lines = [f"DIFFERENT {title}"]
+    for value, names in grouped.items():
+        lines.append(f"  {value}: {', '.join(names)}")
+    return lines
+
+
+def compare(lanes: dict[str, dict]) -> tuple[list[list[str]], int, int]:
+    """Return difference blocks, the number of cases, and the number of files."""
+    differences: list[list[str]] = []
+
+    def check(title: str, values: dict[str, str]) -> None:
+        block = _report(title, values)
+        if block:
+            differences.append(block)
+
+    check("schema", {lane: str(m.get("schema")) for lane, m in lanes.items()})
+    check("clock", {lane: str(m.get("clock")) for lane, m in lanes.items()})
+    all_cases = sorted({case for m in lanes.values() for case in m["cases"]})
+    file_count = 0
+    for case in all_cases:
+        check(
+            f"case={case} presence",
+            {
+                lane: "present" if case in m["cases"] else ABSENT
+                for lane, m in lanes.items()
+            },
+        )
+        present = {
+            lane: m["cases"][case] for lane, m in lanes.items() if case in m["cases"]
+        }
+        check(
+            f"case={case} exit_code",
+            {lane: str(c.get("exit_code")) for lane, c in present.items()},
+        )
+        names = sorted({f for c in present.values() for f in c.get("files", {})})
+        file_count += len(names)
+        for name in names:
+            values = {}
+            for lane, c in present.items():
+                entry = c.get("files", {}).get(name)
+                values[lane] = (
+                    ABSENT
+                    if entry is None
+                    else f"sha256 {entry.get('sha256')} ({entry.get('bytes')} bytes)"
+                )
+            check(f"case={case} file={name}", values)
+    return differences, len(all_cases), file_count
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("root", type=Path, help="directory holding one folder per lane")
+    parser.add_argument(
+        "--expect", type=int, help="number of lanes that must be present"
+    )
+    args = parser.parse_args(argv)
+    try:
+        lanes = load_lanes(args.root)
+    except (OSError, ManifestError) as error:
+        print(str(error), file=sys.stderr)
+        return 2
+    if not lanes:
+        print(
+            f"no lane manifests ({MANIFEST}) found under {args.root}", file=sys.stderr
+        )
+        return 2
+    failed = False
+    if args.expect is not None and len(lanes) != args.expect:
+        print(
+            f"expected {args.expect} lanes, found {len(lanes)}: {', '.join(sorted(lanes))}",
+            file=sys.stderr,
+        )
+        failed = True
+    elif args.expect is None and len(lanes) < 2:
+        print("at least two lanes are needed to compare", file=sys.stderr)
+        return 2
+    differences, cases, files = compare(lanes)
+    for block in differences:
+        print("\n".join(block))
+    if differences:
+        print(f"FAIL {len(differences)} differences across {len(lanes)} lanes")
+        return 1
+    if failed:
+        return 1
+    print(f"OK {len(lanes)} lanes identical ({cases} cases, {files} files hashed)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,169 @@
+"""Hash fixed-clock Evidence Atlas packs so CI lanes can compare their bytes.
+
+Every case runs the installed CLI (`python -m evidence_atlas capture`) with
+EATLAS_FIXED_CLOCK set. The manifest lists the SHA-256 and size of each pack
+file, keyed by forward-slash paths. It holds no lane, OS, Python, or path
+information, so identical manifests mean identical bytes.
+
+Usage: python tools/determinism_manifest.py [--out FILE] [--fixtures DIR]
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from collections.abc import Sequence
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = ROOT / "tests" / "fixtures" / "m1"
+CLOCK = "2025-05-11T12:30:00Z"
+SCHEMA = "determinism-manifest/1"
+SUFFIXES = {".html", ".txt"}
+WORKDIR_NAME = "path with spaces \u092a\u0941\u0923\u0947"
+
+# Cases that read standard input. CRLF bytes catch newline translation.
+STDIN_CASES = {
+    "stdin:text-crlf": (
+        ("--format", "text"),
+        "Line one\r\nLine two\r\n\u00dcn\u00efcode \u092a\u0941\u0923\u0947\r\n".encode(),
+    ),
+    "stdin:html-crlf": (
+        ("--format", "html"),
+        "<h1>Title</h1>\r\n<p>w\u00f6rld</p>\r\n".encode(),
+    ),
+}
+HIGH_RECALL_CASE = ("hidden-instruction.html", "hidden-instruction.html#high-recall")
+
+
+class CaptureError(RuntimeError):
+    """A capture command could not run."""
+
+
+def _run_capture(
+    arguments: Sequence[str], run: Path, clock: str, stdin: bytes | None
+) -> int:
+    command = [
+        sys.executable,
+        "-m",
+        "evidence_atlas",
+        "capture",
+        *arguments,
+        "--out",
+        str(run),
+        "--json",
+    ]
+    env = {**os.environ, "EATLAS_FIXED_CLOCK": clock}
+    try:
+        result = subprocess.run(
+            command,
+            input=stdin,
+            env=env,
+            capture_output=True,
+            check=False,
+            timeout=120,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise CaptureError(f"cannot run {' '.join(command[:4])}: {error}") from error
+    return result.returncode
+
+
+def capture_cases(
+    workdir: Path,
+    fixtures: Path = FIXTURES,
+    clock: str = CLOCK,
+    extras: bool = True,
+) -> dict[str, tuple[int, Path]]:
+    """Capture each fixture (and the extra cases) and return exit code and run directory."""
+    workdir.mkdir(parents=True, exist_ok=True)
+    names = sorted(p.name for p in fixtures.iterdir() if p.suffix in SUFFIXES)
+    if not names:
+        raise CaptureError(f"no .html or .txt fixtures in {fixtures}")
+    cases: dict[str, tuple[int, Path]] = {}
+
+    def run_case(
+        name: str, arguments: Sequence[str], stdin: bytes | None = None
+    ) -> None:
+        run = workdir / f"run-{len(cases) + 1:03d}"
+        cases[name] = (_run_capture(arguments, run, clock, stdin), run)
+
+    for name in names:
+        run_case(name, [str(fixtures / name)])
+    if extras:
+        source, label = HIGH_RECALL_CASE
+        if source in names:
+            run_case(label, [str(fixtures / source), "--high-recall"])
+        for label, (options, payload) in STDIN_CASES.items():
+            run_case(label, ["-", *options], stdin=payload)
+    return cases
+
+
+def hash_runs(cases: dict[str, tuple[int, Path]], clock: str) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for name in sorted(cases):
+        exit_code, run = cases[name]
+        files: dict[str, dict[str, object]] = {}
+        if run.is_dir():
+            for path in sorted(p for p in run.rglob("*") if p.is_file()):
+                data = path.read_bytes()
+                files[path.relative_to(run).as_posix()] = {
+                    "sha256": hashlib.sha256(data).hexdigest(),
+                    "bytes": len(data),
+                }
+        result[name] = {"exit_code": exit_code, "files": files}
+    return {"schema": SCHEMA, "clock": clock, "cases": result}
+
+
+def serialize(manifest: dict[str, object]) -> bytes:
+    return (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("utf-8")
+
+
+def build_manifest(
+    workdir: Path,
+    fixtures: Path = FIXTURES,
+    clock: str = CLOCK,
+    extras: bool = True,
+) -> dict[str, object]:
+    return hash_runs(capture_cases(workdir, fixtures, clock, extras), clock)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--out", type=Path, help="write the manifest here (default: stdout)"
+    )
+    parser.add_argument("--fixtures", type=Path, default=FIXTURES)
+    parser.add_argument("--clock", default=CLOCK)
+    parser.add_argument(
+        "--no-extras", action="store_true", help="skip stdin and high-recall cases"
+    )
+    args = parser.parse_args(argv)
+    try:
+        with tempfile.TemporaryDirectory(prefix="eatlas-det-") as parent:
+            manifest = build_manifest(
+                Path(parent) / WORKDIR_NAME,
+                args.fixtures,
+                args.clock,
+                not args.no_extras,
+            )
+    except (CaptureError, OSError) as error:
+        print(f"determinism manifest failed: {error}", file=sys.stderr)
+        return 2
+    data = serialize(manifest)
+    if args.out:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_bytes(data)
+        cases = len(manifest["cases"])
+        print(f"wrote {args.out} ({cases} cases)")
+    else:
+        sys.stdout.buffer.write(data)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
