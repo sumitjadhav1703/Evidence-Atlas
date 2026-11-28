@@ -4,7 +4,7 @@ Read this whole file before writing code. It supersedes the earlier "Frontier At
 
 ## 0. Paste this into Codex first
 
-> Read CODEX_PLAN.md and HANDOFF.md. Work milestone by milestone (M0 → M5) and use the subagent roles in section 9 when available. Develop on short-lived branches and merge reviewed pull requests into `main` in Frontier-Atlas-Skill. The internship assessment repository is out of scope. Record commands, results, and untested cases for every milestone. If a milestone is blocked for more than 30 minutes, stop and report.
+> Read docs/dev/CODEX_PLAN.md and docs/dev/HANDOFF.md. Work milestone by milestone (M0 → M5) and use the subagent roles in section 9 when available. Develop on short-lived branches and merge reviewed pull requests into `main` in Frontier-Atlas-Skill. The internship assessment repository is out of scope. Record commands, results, and untested cases for every milestone. If a milestone is blocked for more than 30 minutes, stop and report.
 
 ## 1. Product in one paragraph
 

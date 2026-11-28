@@ -134,4 +134,4 @@ See [M3 evidence](docs/evidence/M3.md) for exact commands and coverage.
 
 ## Project guide
 
-Open this checkout directly in Kiro or another editor. [HANDOFF.md](HANDOFF.md) maps the code and current milestone. Use the [agent instructions](AGENTS.md), [contribution guide](CONTRIBUTING.md), and [verification gates](docs/verification.md) when making changes. The [v0.1 contract](CODEX_PLAN.md) and [roadmap](docs/roadmap.md) describe the release order.
+Open this checkout directly in Kiro or another editor. [HANDOFF.md](docs/dev/HANDOFF.md) maps the code and current milestone. Use the [agent instructions](AGENTS.md), [contribution guide](CONTRIBUTING.md), and [verification gates](docs/verification.md) when making changes. The [v0.1 contract](docs/dev/CODEX_PLAN.md) and [roadmap](docs/roadmap.md) describe the release order.

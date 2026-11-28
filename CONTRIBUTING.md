@@ -1,6 +1,6 @@
 # Contributing to Evidence Atlas
 
-Start with the current gate in [HANDOFF.md](HANDOFF.md). Use a linked issue or an owner-approved task for substantive changes. Include the expected behavior and a minimal synthetic or licensed fixture for bugs involving captured content.
+Start with the current gate in [HANDOFF.md](docs/dev/HANDOFF.md). Use a linked issue or an owner-approved task for substantive changes. Include the expected behavior and a minimal synthetic or licensed fixture for bugs involving captured content.
 
 ## Work on a task branch
 

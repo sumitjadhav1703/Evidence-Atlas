@@ -57,7 +57,7 @@ def test_every_package_pin_in_skills_launchers_and_docs_matches():
     for path in text_files(PLUGIN, ROOT / "docs"):
         for found in PIN.findall(path.read_text(encoding="utf-8")):
             pins.setdefault(found, []).append(path.relative_to(ROOT).as_posix())
-    for name in ("README.md", "CHANGELOG.md", "HANDOFF.md"):
+    for name in ("README.md", "CHANGELOG.md", "docs/dev/HANDOFF.md"):
         for found in PIN.findall((ROOT / name).read_text(encoding="utf-8")):
             pins.setdefault(found, []).append(name)
     assert pins, "expected at least one pinned launcher command"
