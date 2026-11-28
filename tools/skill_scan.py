@@ -76,45 +76,74 @@ PIPE_TARGET = (
     rf"{PATH_PREFIX}(?:(?:ba|z|da|k|c|fi)?sh|python[0-9.]*|perl|ruby|node|php|iex"
     r"|Invoke-Expression|pwsh|powershell(?:\.exe)?)\b"
 )
+
+
+def _single(pattern: re.Pattern[str]):
+    return pattern.search
+
+
+def _ordered(first: re.Pattern[str], second: re.Pattern[str]):
+    """Match `second` somewhere after the first `first`. One pass per line, so linear time."""
+
+    def match(line: str):
+        start = first.search(line)
+        return second.search(line, start.end()) if start else None
+
+    return match
+
+
 DOWNLOAD_EXECUTE = [
     (
         "pipes a download into a shell or interpreter",
-        re.compile(rf"{DOWNLOAD}.*{PIPE_TARGET}", FLAGS),
+        _ordered(re.compile(DOWNLOAD, FLAGS), re.compile(PIPE_TARGET, FLAGS)),
     ),
     (
         "pipes into Invoke-Expression",
-        re.compile(r"\|\s*(?:iex|Invoke-Expression)\b", FLAGS),
+        _single(re.compile(r"\|\s*(?:iex|Invoke-Expression)\b", FLAGS)),
     ),
     (
         "evaluates downloaded text",
-        re.compile(
-            r"\b(?:iex|Invoke-Expression)\b.*\b(?:DownloadString|DownloadFile|WebClient|iwr|irm"
-            r"|Invoke-WebRequest|Invoke-RestMethod)\b",
-            FLAGS,
+        _ordered(
+            re.compile(r"\b(?:iex|Invoke-Expression)\b", FLAGS),
+            re.compile(
+                r"\b(?:DownloadString|DownloadFile|WebClient|iwr|irm"
+                r"|Invoke-WebRequest|Invoke-RestMethod)\b",
+                FLAGS,
+            ),
         ),
     ),
     (
         "runs a downloaded command substitution",
-        re.compile(r"\b(?:ba|z)?sh\s+-c\s+[\"']?\$\(\s*(?:curl|wget)\b", FLAGS),
+        _single(
+            re.compile(r"\b(?:ba|z)?sh\s+-c\s+[\"']?\$\(\s*(?:curl|wget)\b", FLAGS)
+        ),
     ),
     (
         "runs a downloaded process substitution",
-        re.compile(r"<\(\s*(?:curl|wget)\b", FLAGS),
+        _single(re.compile(r"<\(\s*(?:curl|wget)\b", FLAGS)),
     ),
-    ("uses eval", re.compile(r"\beval\b", FLAGS)),
+    ("uses eval", _single(re.compile(r"\beval\b", FLAGS))),
 ]
 ENCODED_PAYLOAD = [
     (
         "PowerShell encoded command",
-        re.compile(
-            r"(?:powershell|pwsh)(?:\.exe)?\b.*\s-(?:e|ec|enc|encodedcommand)\b", FLAGS
+        _ordered(
+            re.compile(r"(?:powershell|pwsh)(?:\.exe)?\b", FLAGS),
+            re.compile(r"\s-(?:e|ec|enc|encodedcommand)\b", FLAGS),
         ),
     ),
-    ("PowerShell encoded command", re.compile(r"\s-EncodedCommand\b", FLAGS)),
-    ("base64 decoding", re.compile(r"\bbase64\b.*\s(?:-d|-D|--decode)\b", FLAGS)),
+    ("PowerShell encoded command", _single(re.compile(r"\s-EncodedCommand\b", FLAGS))),
     (
         "base64 decoding",
-        re.compile(r"\bFromBase64String\b|\bcertutil\b.*-decode", FLAGS),
+        _ordered(
+            re.compile(r"\bbase64\b", FLAGS),
+            re.compile(r"\s(?:-d|-D|--decode)\b", FLAGS),
+        ),
+    ),
+    ("base64 decoding", _single(re.compile(r"\bFromBase64String\b", FLAGS))),
+    (
+        "base64 decoding",
+        _ordered(re.compile(r"\bcertutil\b", FLAGS), re.compile(r"-decode", FLAGS)),
     ),
 ]
 DOWNLOAD_ANY = re.compile(DOWNLOAD + r"|\burlretrieve\b", FLAGS)
@@ -152,6 +181,8 @@ WRAPPERS = frozenset(
     {"sudo", "env", "nohup", "time", "exec", "command", "call", "start"}
 )
 CURL_REMOTE_NAME = re.compile(r"-[A-Za-z]*O[A-Za-z]*")
+CURL_OUTPUT = re.compile(r"-[A-Za-z]*?o(.*)")
+WGET_OUTPUT = re.compile(r"-[A-Za-z]*?O(.*)")
 ESCAPE = re.compile(r"\\u([0-9A-Fa-f]{4})|\\U([0-9A-Fa-f]{8})")
 LATEST = re.compile(r"@latest\b", FLAGS)
 LAUNCHER_NETWORK = re.compile(
@@ -270,29 +301,33 @@ def logical_lines(lines: list[str]) -> list[tuple[int, str]]:
     joined: list[tuple[int, str]] = []
     index = 0
     while index < len(lines):
-        number, text = index + 1, lines[index].rstrip("\r")
-        while text.endswith("\\") and index + 1 < len(lines):
+        number = index + 1
+        parts = [lines[index].rstrip("\r")]
+        while parts[-1].endswith("\\") and index + 1 < len(lines):
+            parts[-1] = parts[-1][:-1]
             index += 1
-            text = text[:-1] + " " + lines[index].rstrip("\r")
-        joined.append((number, text))
+            parts.append(lines[index].rstrip("\r"))
+        joined.append((number, " ".join(parts)))
         index += 1
     return joined
 
 
 def _name(token: str) -> str:
-    name = token.strip("\"'")
-    for prefix in ("./", ".\\"):
-        if name.startswith(prefix):
-            name = name.removeprefix(prefix)
-    return name
+    """The file's base name. Directories are ignored so `-P /tmp` and `/tmp/x.sh` still match."""
+    cleaned = token.strip("\"'();")
+    return cleaned.rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
 
 
 def _usable(name: str) -> bool:
-    return bool(name) and name != "-" and not name.startswith(("/dev/", "-"))
+    return bool(name) and name != "-" and not name.startswith("-")
 
 
 def _url_name(token: str) -> str:
     return urlsplit(token.strip("\"'")).path.rsplit("/", 1)[-1]
+
+
+def _is_url(token: str) -> bool:
+    return token.strip("\"'").lower().startswith(("http://", "https://"))
 
 
 def downloaded_names(segment: str) -> list[str]:
@@ -306,16 +341,24 @@ def downloaded_names(segment: str) -> list[str]:
     explicit = False
     for index, token in enumerate(tokens):
         following = tokens[index + 1] if index + 1 < len(tokens) else ""
-        if (
-            token in {">", ">>"}
-            or (program == "curl" and token in {"-o", "--output"})
-            or (program == "wget" and token in {"-O", "--output-document"})
-            or (lowered[index] == "-outfile")
-        ):
-            names.append(_name(following))
-            explicit = True
+        value = None
+        if token in {">", ">>"}:
+            value = following
         elif token.startswith(">") and len(token) > 1:
-            names.append(_name(token.lstrip(">")))
+            value = token.lstrip(">")
+        elif lowered[index] == "-outfile":
+            value = following
+        elif token.startswith(("--output=", "--output-document=")):
+            value = token.split("=", 1)[1]
+        elif token in {"--output", "--output-document"}:
+            value = following
+        else:
+            option = {"curl": CURL_OUTPUT, "wget": WGET_OUTPUT}.get(program)
+            match = option.match(token) if option else None
+            if match:
+                value = match.group(1) or following
+        if value is not None:
+            names.append(_name(value))
             explicit = True
     if not explicit:
         remote_name = program == "wget" or (
@@ -326,22 +369,18 @@ def downloaded_names(segment: str) -> list[str]:
             )
         )
         if remote_name:
-            names += [
-                _url_name(t)
-                for t in tokens
-                if t.lower().startswith(("http://", "https://"))
-            ]
+            names += [_url_name(token) for token in tokens if _is_url(token)]
     return [name for name in names if _usable(name)]
 
 
 def run_targets(segment: str) -> list[str]:
-    """File names an interpreter or ./path in this segment executes."""
+    """File names an interpreter or a path in this segment executes."""
     tokens = segment.split()
     index = 0
     while index < len(tokens) and (
         tokens[index].lower() in WRAPPERS
         or (index and tokens[index].startswith("-"))
-        or ("=" in tokens[index] and not tokens[index].startswith("."))
+        or ("=" in tokens[index] and not tokens[index].startswith((".", "/", "~", "$")))
     ):
         index += 1
     if index >= len(tokens):
@@ -352,13 +391,15 @@ def run_targets(segment: str) -> list[str]:
         base = "python"
     if base in INTERPRETERS:
         rest = tokens[index + 1 :]
-        for position, token in enumerate(rest):
-            if token.lower() in {"-file", "-f"} and position + 1 < len(rest):
-                return [_name(rest[position + 1])]
+        if base in {"powershell", "pwsh"}:
+            for position, token in enumerate(rest):
+                if token.lower() in {"-file", "-f"} and position + 1 < len(rest):
+                    return [_name(rest[position + 1])]
+        for token in rest:
             if not token.startswith("-"):
                 return [_name(token)]
         return []
-    if program.startswith(("./", ".\\")):
+    if "/" in program or "\\" in program:
         return [_name(program)]
     return []
 
@@ -374,12 +415,12 @@ def _pattern_findings(label: str, lines: list[str]) -> list[Finding]:
     chmods: list[tuple[int, int]] = []
     saved: dict[str, int] = {}
     for number, line in logical:
-        for detail, pattern in DOWNLOAD_EXECUTE:
-            match = pattern.search(line)
+        for detail, matcher in DOWNLOAD_EXECUTE:
+            match = matcher(line)
             if match:
                 add(number, match.start() + 1, "download_execute", detail)
-        for detail, pattern in ENCODED_PAYLOAD:
-            match = pattern.search(line)
+        for detail, matcher in ENCODED_PAYLOAD:
+            match = matcher(line)
             if match:
                 add(number, match.start() + 1, "encoded_payload", detail)
         match = BASE64_CANDIDATE.search(line)
