@@ -43,6 +43,21 @@ uv run --locked eatlas collect --resume artifacts/survey-run
 
 The default scope follows relevant links within the registrable domains in the seeds. Use `--scope seeds-only` to collect only seed pages and their guarded redirects. Collection enforces HTTPS by default, checks robots policy, and records link decisions in `links.json`. When a run is interrupted, use its original `--out` path with `--resume`.
 
+## Install the skills from a local wheel
+
+Build the wheel from this checkout or use a wheel supplied by the project owner. With `uv` available, run these commands from the directory containing `dist/`.
+
+```text
+uv tool install ./dist/evidence_atlas-0.1.0-py3-none-any.whl
+eatlas setup --dry-run
+eatlas setup --yes
+eatlas doctor --json
+```
+
+Open a new terminal if `uv` asks you to update `PATH`. Setup installs both skills for detected local agents and verifies an offline capture and citation. A generated `capture` run goes into the managed runs directory. Supply `--out` when you want another location. Doctor repairs owned profile data and managed runs. Use `eatlas pack RUN` to rebuild derived files for a pack you created outside that directory.
+
+On macOS or Linux, the installed shell fallback can run as `sh ~/.agents/skills/evidence-atlas/scripts/run.sh --help`. Use `eatlas setup --uninstall` to remove files created by setup that still match their tracked bytes.
+
 ## Run from a checkout
 
 With Python 3.11–3.13 and `uv` installed, run these commands from the repository directory in macOS Terminal, Windows PowerShell, or Linux.
@@ -55,7 +70,7 @@ uv run --locked ruff check .
 uv run --locked ruff format --check .
 ```
 
-The hosted workflow is configured for Windows, Linux, and Apple Silicon and Intel macOS. Hosted runs and agent integrations are untested.
+Local verification used Apple Silicon macOS. Claude Code and Codex both discovered the plugin skills in disposable profiles. Windows, Linux, Intel macOS, PowerShell, and authenticated research sessions remain untested locally. The hosted workflow covers Windows, Linux, and both macOS architectures.
 
 ## Project guide
 

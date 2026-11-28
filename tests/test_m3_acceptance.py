@@ -22,14 +22,15 @@ STAMP = "2026-11-01T13:00:00Z"
 VERSION = version("evidence-atlas")
 
 
-def cli(*args, expected=0):
-    result = CliRunner().invoke(main, [*map(str, args), "--json"])
+def cli(*args, expected=0, stdin=None):
+    result = CliRunner().invoke(main, [*map(str, args), "--json"], input=stdin)
     assert result.exit_code == expected, (result.output, result.exception)
     return json.loads(result.stdout or result.stderr)
 
 
-def typed_error(payload):
-    assert payload["code"] and payload["message"] and payload["next_action"]
+def typed_error(payload, code):
+    assert payload["code"] == code
+    assert payload["message"] and payload["next_action"]
     assert isinstance(payload["retryable"], bool)
 
 
@@ -50,14 +51,17 @@ def profile(monkeypatch, tmp_path):
         "TEMP",
         "TMP",
     ):
-        path = tmp_path / name.lower()
+        path = home / name.lower()
         path.mkdir()
         monkeypatch.setenv(name, str(path))
     for name in ("CODEX_HOME", "CLAUDE_CONFIG_DIR"):
         monkeypatch.delenv(name, raising=False)
+    if os.name == "nt":
+        monkeypatch.setenv("WIN_PD_OVERRIDE_APPDATA", str(home / "appdata"))
+        monkeypatch.setenv("WIN_PD_OVERRIDE_LOCAL_APPDATA", str(home / "localappdata"))
     for name in (".claude", ".codex"):
         (home / name).mkdir()
-    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "tmpdir"))
+    monkeypatch.setattr(tempfile, "tempdir", str(home / "tmpdir"))
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     uv = bin_dir / ("uv.exe" if os.name == "nt" else "uv")
@@ -88,25 +92,37 @@ def test_setup_preview_install_demo_and_idempotence(profile, tmp_path):
 
     assert preview["status"] == "dry_run"
     assert preview["demo"] is None
+    assert {agent["id"] for agent in preview["agents"] if agent["detected"]} == {
+        "claude",
+        "codex",
+    }
     assert set(paths) <= {Path(change["path"]) for change in preview["changes"]}
     assert set(tmp_path.rglob("*")) == before
 
     installed = cli("setup", "--yes")
     assert installed["status"] == "ok"
     assert installed["demo"] == {"capture": "ok", "check": "verified"}
-    before_install = {
-        path: (path.read_bytes(), path.stat().st_mtime_ns) for path in paths
+    canonical = PLUGIN / "skills"
+    expected = {
+        path.relative_to(canonical): path.read_bytes()
+        for path in canonical.rglob("*")
+        if path.is_file()
     }
-    for path in paths:
-        assert (
-            path.read_bytes()
-            == (PLUGIN / "skills" / path.parent.name / path.name).read_bytes()
+    before_install = {}
+    for agent in (".claude", ".agents"):
+        root = home / agent / "skills"
+        copied = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
+        assert {
+            path.relative_to(root): data for path, data in copied.items()
+        } == expected
+        before_install.update(
+            {path: (data, path.stat().st_mtime_ns) for path, data in copied.items()}
         )
 
     repeated = cli("setup", "--yes")
     assert repeated["status"] == "ok"
     assert {
-        path: (path.read_bytes(), path.stat().st_mtime_ns) for path in paths
+        path: (path.read_bytes(), path.stat().st_mtime_ns) for path in before_install
     } == before_install
     assert cli("doctor")["status"] == "ok"
 
@@ -115,19 +131,39 @@ def test_doctor_repairs_owned_state_and_uninstall_preserves_user_files(
     profile, tmp_path
 ):
     home, _ = profile
-    cli("setup", "--yes")
     paths = installed_paths(home)
+    preexisting = paths[-1]
+    canonical = (PLUGIN / "skills" / preexisting.parent.name / "SKILL.md").read_bytes()
+    preexisting.parent.mkdir(parents=True)
+    preexisting.write_bytes(canonical)
+    cli("setup", "--yes")
     managed = cli("doctor")["paths"]
     assert all(
         Path(managed[key]).resolve().is_relative_to(tmp_path.resolve())
-        for key in ("cache", "quarantine", "runs")
+        for key in ("cache", "quarantine", "runs", "manifest")
     )
     cache = Path(managed["cache"])
     quarantine = Path(managed["quarantine"])
-    corrupt_run = Path(managed["runs"]) / "broken run"
+    runs = Path(managed["runs"])
+    corrupt_run = runs / "broken run"
     corrupt_run.mkdir(parents=True)
     corrupt = b"deliberately invalid run JSON"
     (corrupt_run / "run.json").write_bytes(corrupt)
+    reading = "Dryland station measurements were documented.\n"
+    truncated_run = Path(cli("capture", "-", stdin=reading)["run"])
+    healthy_run = Path(cli("capture", "-", stdin=reading)["run"])
+    assert truncated_run != healthy_run
+    assert truncated_run.parent == healthy_run.parent == runs
+    explicit = tmp_path / "explicit run"
+    assert (
+        Path(cli("capture", "-", "--out", explicit, stdin=reading)["run"]) == explicit
+    )
+    cut_source = b"[S1#B1] Deliberately truncated"
+    (truncated_run / "sources" / "S1.md").write_bytes(cut_source)
+    manifest = Path(managed["manifest"])
+    ownership = json.loads(manifest.read_bytes())
+    ownership["tool_version"] = "0.0.0"
+    manifest.write_bytes(json.dumps(ownership).encode("utf-8"))
     shutil.rmtree(cache)
     edited = paths[0]
     original = edited.read_bytes()
@@ -136,11 +172,23 @@ def test_doctor_repairs_owned_state_and_uninstall_preserves_user_files(
     unrelated = edited.parent / "user notes.md"
     unrelated.write_bytes(b"untracked user file\n")
 
-    typed_error(cli("setup", expected=5))
+    typed_error(cli("setup", expected=5), "SKILL_CONFLICT")
     assert edited.read_bytes() == user_edit
     diagnostic = cli("doctor", expected=5)
     assert diagnostic["status"] == "needs_attention"
-    assert corrupt_run.is_dir() and not cache.exists()
+    identified = [
+        check for check in diagnostic["checks"] if check["status"] == "problem"
+    ]
+    assert {
+        "ENV_STATE_CORRUPT",
+        "MANAGED_DIRECTORY_MISSING",
+        "SKILL_DRIFT",
+        "SKILL_VERSION_SKEW",
+    } <= {check["code"] for check in identified}
+    for check in identified:
+        typed_error(check, check["code"])
+    assert corrupt_run.is_dir() and truncated_run.is_dir() and not cache.exists()
+    assert json.loads(manifest.read_bytes())["tool_version"] == "0.0.0"
     repaired = cli("doctor", "--fix")
     assert repaired["status"] == "ok"
     assert edited.read_bytes() == original
@@ -149,18 +197,21 @@ def test_doctor_repairs_owned_state_and_uninstall_preserves_user_files(
         for path in tmp_path.rglob("*")
     )
     assert cache.is_dir()
-    assert not corrupt_run.exists()
-    assert any(
-        path.is_file() and path.read_bytes() == corrupt
-        for path in quarantine.rglob("*")
-    )
+    assert not corrupt_run.exists() and not truncated_run.exists()
+    assert (healthy_run / "sources" / "S1.md").is_file()
+    assert (explicit / "sources" / "S1.md").is_file()
+    assert {corrupt, cut_source} <= {
+        path.read_bytes() for path in quarantine.rglob("*") if path.is_file()
+    }
+    assert json.loads(manifest.read_bytes())["tool_version"] == VERSION
 
     edited.write_bytes(user_edit)
     result = cli("setup", "--uninstall")
     assert result["status"] == "uninstalled"
     assert edited.read_bytes() == user_edit
     assert unrelated.read_bytes() == b"untracked user file\n"
-    assert all(not path.exists() for path in paths[1:])
+    assert preexisting.read_bytes() == canonical
+    assert all(not path.exists() for path in paths[1:-1])
 
 
 def test_setup_missing_uv_reports_typed_failure_without_installing(profile):
@@ -169,9 +220,69 @@ def test_setup_missing_uv_reports_typed_failure_without_installing(profile):
 
     failure = cli("setup", "--yes", expected=5)
 
-    typed_error(failure)
+    typed_error(failure, "UV_MISSING")
     assert "uv" in failure["next_action"].casefold()
     assert all(not path.exists() for path in installed_paths(home))
+
+
+def test_doctor_preserves_an_edit_that_changes_after_backup(profile, monkeypatch):
+    from evidence_atlas import doctor
+
+    home, _ = profile
+    cli("setup", "--yes")
+    edited = installed_paths(home)[0]
+    before = b"The original local edit.\n"
+    newer = b"A later edit during doctor repair.\n"
+    edited.write_bytes(before)
+    backup = doctor.backup
+    saved = []
+
+    def backup_with_user_edit(current_profile, path, data, *, write):
+        destination = backup(current_profile, path, data, write=write)
+        if path == edited and write:
+            saved.append(destination)
+            path.write_bytes(newer)
+        return destination
+
+    monkeypatch.setattr(doctor, "backup", backup_with_user_edit)
+
+    failure = cli("doctor", "--fix", expected=5)
+
+    typed_error(failure, "SKILL_CONFLICT")
+    assert edited.read_bytes() == newer
+    [old_copy] = saved
+    assert old_copy.read_bytes() == before
+
+
+def test_setup_recovers_tracking_without_claiming_files_for_uninstall(profile):
+    home, _ = profile
+    cli("setup", "--yes")
+    target = installed_paths(home)[0]
+    canonical = target.read_bytes()
+    managed = cli("doctor")["paths"]
+    manifest = Path(managed["manifest"])
+    assert manifest.resolve().is_relative_to(home.resolve())
+    damaged = b"synthetic corrupt install manifest"
+    manifest.write_bytes(damaged)
+
+    assert cli("doctor", "--fix")["status"] == "ok"
+    assert not manifest.exists()
+    assert any(
+        path.is_file() and path.read_bytes() == damaged
+        for path in Path(managed["quarantine"]).rglob("*")
+    )
+
+    cli("setup", "--yes")
+    assert target.read_bytes() == canonical
+    ownership = json.loads(manifest.read_bytes())["files"]
+    assert ownership[target.relative_to(home).as_posix()]["created"] is False
+
+    target.unlink()
+    assert cli("doctor", "--fix")["status"] == "ok"
+    assert target.read_bytes() == canonical
+
+    cli("setup", "--uninstall")
+    assert target.read_bytes() == canonical
 
 
 def test_local_plugin_manifests_register_both_skills():
