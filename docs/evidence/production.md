@@ -147,6 +147,10 @@ One read-only review of `git diff main...HEAD` returned four blocking findings. 
 
 A non-blocking finding was also fixed: on Windows the cache folder is inside the data folder, so cache files were reported both as kept and as removed. A test with that layout failed first and now passes. The other non-blocking notes were left as they are: planning happens before the install lock is taken, `setup --uninstall` prints less detail than `eatlas uninstall`, and `bench/render_gif.py` pins Pillow without hashes.
 
+## Hosted CI
+
+The first run on pull request #9 ([run 46186009358](https://github.com/sumitjadhav1703/Evidence-Atlas/actions/runs/46186009358), commit `82bde2d`) passed 44 checks and failed `install-smoke (windows-latest)`. Uninstall itself was right: the only extra file was `AppData/Local/Microsoft/PowerShell/StartupProfileData-NonInteractive`, which PowerShell writes into the profile when the smoke runs `run.ps1`. `tools/install_smoke.py` now leaves files under `AppData/Local/Microsoft/PowerShell/` out of the leftover count and reports them separately. Its new test failed first. [Run 46191849585](https://github.com/sumitjadhav1703/Evidence-Atlas/actions/runs/46191849585) on commit `c0d8288` passed all 21 jobs. The Windows test lanes report 592 passed and 13 skipped without naming the skips, so it is not confirmed that the Windows-only junction test in `tests/test_uninstall.py` ran.
+
 ## Not tested
 
 - Cursor, Gemini CLI, Copilot CLI and OpenCode were not installed, so no agent loaded the skills. The README marks them "Documented, untested".
