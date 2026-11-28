@@ -11,6 +11,7 @@ from click.testing import CliRunner
 from test_m3_acceptance import cli, installed_paths, profile, typed_error  # noqa: F401
 
 from evidence_atlas import cli as cli_module
+from evidence_atlas import uninstall as uninstall_module
 from evidence_atlas.cli import main
 
 LAST_STEP = "uv tool uninstall evidence-atlas"
@@ -260,3 +261,117 @@ def test_json_output_uses_native_path_separators(profile):  # noqa: F811
         assert entry["path"] == str(Path(entry["path"]))
         assert "kind" in entry
     json.dumps(result)
+
+
+LINKED = "symbolic or hard link; not followed"
+
+
+def kept_as_linked(result, name: str) -> bool:
+    return any(
+        Path(entry["path"]).name == name and entry["reason"] == LINKED
+        for entry in result["keep"]
+    )
+
+
+def pretend_linked(monkeypatch, folder: Path) -> None:
+    """Make one real folder look like a Windows junction: linked, yet not a symlink."""
+    real = uninstall_module._linked
+    monkeypatch.setattr(
+        uninstall_module, "_linked", lambda path: Path(path) == folder or real(path)
+    )
+
+
+def test_a_linked_folder_in_the_cache_is_not_entered(profile, monkeypatch):  # noqa: F811
+    home, _ = profile
+    cli("setup", "--yes")
+    junction = managed(home)["cache"] / "demo-abcd1234"
+    junction.mkdir()
+    outside = junction / "outside.txt"
+    outside.write_bytes(b"not in the profile\n")
+    pretend_linked(monkeypatch, junction)
+    result = cli("uninstall", "--yes")
+    assert outside.read_bytes() == b"not in the profile\n"
+    assert kept_as_linked(result, "demo-abcd1234")
+    assert outside.resolve() not in paths_of(result["remove"])
+
+
+def test_a_linked_quarantine_entry_is_not_entered_by_purge(profile, monkeypatch):  # noqa: F811
+    home, _ = profile
+    cli("setup", "--yes")
+    junction = managed(home)["quarantine"] / f"run-{'a' * 32}"
+    junction.mkdir()
+    outside = junction / "outside.txt"
+    outside.write_bytes(b"not in the profile\n")
+    pretend_linked(monkeypatch, junction)
+    result = cli("uninstall", "--purge", "--yes")
+    assert outside.read_bytes() == b"not in the profile\n"
+    assert kept_as_linked(result, junction.name)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="junctions exist only on Windows")
+def test_a_real_junction_in_the_cache_is_not_followed(profile, tmp_path):  # noqa: F811
+    import _winapi
+
+    home, _ = profile
+    cli("setup", "--yes")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep.txt").write_bytes(b"outside data\n")
+    _winapi.CreateJunction(str(outside), str(managed(home)["cache"] / "demo-abcd1234"))
+    result = cli("uninstall", "--purge", "--yes")
+    assert (outside / "keep.txt").read_bytes() == b"outside data\n"
+    assert kept_as_linked(result, "demo-abcd1234")
+
+
+def test_only_setup_named_demo_folders_are_removed_from_the_cache(profile):  # noqa: F811
+    home, _ = profile
+    cli("setup", "--yes")
+    cache = managed(home)["cache"]
+    mine = cache / "demo-mine" / "notes.txt"
+    ours = cache / "demo-ab_12xyz" / "run" / "leftover.json"
+    for path in (mine, ours):
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"{}\n")
+    result = cli("uninstall", "--yes")
+    assert mine.read_bytes() == b"{}\n"
+    assert reasons(result)[mine.resolve()] == "not created by Evidence Atlas"
+    assert not ours.exists()
+
+
+def test_a_cache_inside_the_data_folder_is_reported_once(profile, monkeypatch):  # noqa: F811
+    # Windows puts the cache at %LOCALAPPDATA%\evidence-atlas\Cache, inside the data folder.
+    import dataclasses
+
+    from evidence_atlas.setup import Profile
+
+    original = Profile.current
+
+    def nested(cls):
+        current = original()
+        return dataclasses.replace(current, cache=current.data / "Cache")
+
+    monkeypatch.setattr(Profile, "current", classmethod(nested))
+    home, _ = profile
+    cli("setup", "--yes")
+    entry = managed(home)["cache"] / f"{'b' * 64}.json"
+    entry.write_bytes(b"{}\n")
+    result = cli("uninstall", "--yes")
+    assert not entry.exists()
+    assert entry.resolve() in paths_of(result["remove"])
+    assert entry.resolve() not in reasons(result)
+    assert result["keep"] == []
+
+
+def test_apply_refuses_a_folder_that_became_a_link_after_planning(profile, tmp_path):  # noqa: F811
+    if os.name == "nt":
+        pytest.skip("symlinks need privileges on Windows")
+    cli("setup", "--yes")
+    run = capture_run()
+    current, plan = uninstall_module.plan_uninstall(purge=True)
+    assert (run / "evidence.json") in {path for path, _ in plan.files}
+    moved = tmp_path / "moved"
+    run.rename(moved)
+    run.symlink_to(moved, target_is_directory=True)
+    with pytest.raises(ValueError):
+        uninstall_module.apply_uninstall(current, plan)
+    assert (moved / "evidence.json").is_file()

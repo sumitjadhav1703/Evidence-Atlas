@@ -105,7 +105,7 @@ Then remove it:
 eatlas uninstall --yes
 ```
 
-This removes the skill files setup wrote, as long as you have not edited them, plus Evidence Atlas's own settings and cache. Every file it keeps is listed with the reason, for example "modified since setup" or "saved evidence; use --purge". `eatlas uninstall --purge --yes` also deletes saved evidence packs, backups of files you edited and quarantined data, and lists each one before deleting. Without `--yes`, `--purge` lists what it would delete and stops with exit code 2.
+This removes the skill files setup wrote, as long as you have not edited them, plus Evidence Atlas's own settings and cache. Every file it keeps is listed with the reason, for example "modified since setup" or "saved evidence; use --purge". Empty agent folders such as `~/.claude/skills` stay. If a skill or settings file it would remove has been replaced by a link, it stops with `UNSAFE_PATH` before deleting anything. `eatlas uninstall --purge --yes` also deletes saved evidence packs, backups of files you edited and quarantined data, and lists each one before deleting. Without `--yes`, `--purge` lists what it would delete and stops with exit code 2.
 
 Plugins are removed by the agent. In Claude Code, run `/plugin uninstall evidence-atlas@evidence-atlas`. In Codex, run `codex plugin remove evidence-atlas@evidence-atlas`. Finally remove the CLI:
 

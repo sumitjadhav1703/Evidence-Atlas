@@ -113,28 +113,39 @@ Each check used a new temporary profile: `CLAUDE_CONFIG_DIR=$(mktemp -d)` for Cl
 | Claude Code | 2.1.332 | The same with `claude plugin marketplace add sumitjadhav1703/Evidence-Atlas` (cloned from GitHub `main`), then `claude plugin marketplace remove evidence-atlas` | PASS. After removal `installed_plugins.json` listed no plugins and `known_marketplaces.json` was empty. Claude Code kept an inactive copy under `plugins/cache/evidence-atlas/`, which `docs/agents.md` mentions. |
 | Codex | 0.172.0 | `codex plugin marketplace add ./`, `codex plugin add evidence-atlas@evidence-atlas`, `codex plugin list`, `codex plugin remove evidence-atlas@evidence-atlas` | PASS. Both `SKILL.md` files were in the plugin cache, the list showed "installed, enabled" at 0.1.0, and no `SKILL.md` remained after removal. |
 | Codex | 0.172.0 | The same with `codex plugin marketplace add sumitjadhav1703/Evidence-Atlas`, then `codex plugin marketplace remove evidence-atlas` | PASS. `plugin remove` left the cloned marketplace with 2 `SKILL.md` files. `marketplace remove` deleted it, leaving 0. |
-| Setup, all six folders | eatlas 0.1.0 | `eatlas setup --yes` in a temporary home with `.cursor`, `.gemini`, `.copilot` and `.config/opencode` folders, then `eatlas uninstall --yes` | PASS. Setup wrote both skills (9 files) into each of the six folders and its offline self-check passed. Uninstall removed every file and folder it created, and no files were left. |
+| Setup, all six folders | eatlas 0.1.0 | `eatlas setup --yes` in a temporary home with `.cursor`, `.gemini`, `.copilot` and `.config/opencode` folders, then `eatlas uninstall --yes` | PASS. Setup wrote both skills (9 files) into each of the six folders and its offline self-check passed. Uninstall removed every file and every skill folder it created, and no files were left. Empty parent folders were left in place: the six `skills` folders, `~/.agents` and `~/.claude` (which setup had created in this home), and `~/Library/Application Support` and `~/Library/Caches`. |
 
 The quick start in the README was also run with the installed CLI: capture of a one-line `notes.txt` gave `ok`, the wrong quote gave `1:10 quote_mismatch [S1#B1]` with exit 4, the corrected quote gave `1:10 verified [S1#B1]` with exit 0, `cite` returned `[S1#B1]`, and the DOCX export succeeded.
 
 ## Release checks
 
-Run on commit `2b63a10` on 2026-11-29:
+First run on commit `2b63a10`, then run again on 2026-11-29 after the review fixes below. The table shows the second run. The commands in the tool shell cleared inherited `XDG_*` variables for the temporary-home checks; with them set to another home, setup and uninstall correctly refused with `UNSAFE_PATH`.
 
 | Check | Result |
 | --- | --- |
 | `uv lock --check` | Resolved 95 packages, no drift |
 | `uv run --locked ruff check .` and `ruff format --check .` | All checks passed; 106 files already formatted |
-| `uv run --locked pytest -q -W error` (offline, loopback only) | 594 passed, 3 skipped. The skips are 2 PowerShell tests (no `pwsh`) and the Pillow render test, which runs only when Pillow is importable. |
+| `uv run --locked pytest -q -W error` (offline, loopback only) | 600 passed, 4 skipped. The skips are 2 PowerShell tests (no `pwsh`), the Windows junction test, and the Pillow render test, which runs only when Pillow is importable. |
 | `python3 tools/check_release_lock.py` | OK, 36 pins |
 | `pip-audit` on `requirements-release.txt` with `--require-hashes` and a fresh cache, then `tools/audit_report.py` | 36 packages audited, 0 skipped, 0 vulnerabilities, 0 exceptions, PASS |
 | `python3 tools/skill_scan.py --format text` | 14 files scanned, 0 findings, PASS |
 | `claude plugin validate .` and `./plugins/evidence-atlas` | Validation passed; the plugin check warned `ICON_MISSING` |
 | `git diff --check main...HEAD` | No whitespace errors |
-| `uv build`, `tools/check_artifacts.py`, `twine check --strict` | PASS. Wheel SHA-256 `c515d0fe…1753a0`, sdist `46da8f3c…d488` |
+| `uv build`, `tools/check_artifacts.py`, `twine check --strict` | PASS. Wheel SHA-256 `d7b8d1d2…06fb56`, sdist `a6673830…18eda0` |
 | Clean venv: hash-locked dependencies, then the wheel with `--no-index --no-deps` | `eatlas, version 0.1.0`. The fixture capture gave `ok`, the `99 mm` quote gave `quote_mismatch` with exit 4, the `32 mm` quote gave `verified` with exit 0, and `cite` returned `[S1#B4]`. |
 | The same venv in a temporary home | `uninstall` preview created no files. `setup --yes` wrote 21 files. `uninstall --purge` without `--yes` listed every path and exited 2. `uninstall --yes` left no files. |
 | `tools/install_smoke.py` with the wheel and `--constraints` | 14 of 14 steps PASS. After `uninstall --yes` the only file left was the backup of the edited skill, reported as kept. `uninstall --purge --yes` left no files. |
+
+## Review
+
+One read-only review of `git diff main...HEAD` returned four blocking findings. Each fix started with a test that failed on the unfixed code.
+
+- **Windows junctions.** `os.walk` enters junctions even with `followlinks=False`, so a junction in the cache, quarantine or backups could lead uninstall to delete files outside the profile. `_tree` now prunes linked folders, every folder check uses `_linked`, which detects reparse points, and `_delete` rechecks the parent folders right before each deletion. Tests: a simulated junction in the cache and in quarantine (both failed first), a real junction test that runs only on Windows CI, and a run folder swapped for a symlink after planning. Without the parent recheck, uninstall did not refuse in that last test and went on to delete through the link.
+- **Demo folders.** Uninstall removed any cache folder whose name started with `demo-`, including a user's `demo-mine`. It now matches only the names setup creates, `demo-` plus 8 characters. The new test failed first.
+- **Evidence wording.** This file said uninstall removed every folder it created. Empty parent folders remain, and the host-check row now lists them.
+- **Release commit.** `RELEASE.md` now records `RELEASE_SHA` from `origin/main` after the merge, watches CI for that commit, builds TestPyPI from a detached checkout of it, checks it is still on `origin/main`, and tags it by hash. The alert count command now counts lines after pagination instead of printing one count per page. With 44 open alerts both forms printed 44; with more than one page the old form would print several numbers. The new tests failed first.
+
+A non-blocking finding was also fixed: on Windows the cache folder is inside the data folder, so cache files were reported both as kept and as removed. A test with that layout failed first and now passes. The other non-blocking notes were left as they are: planning happens before the install lock is taken, `setup --uninstall` prints less detail than `eatlas uninstall`, and `bench/render_gif.py` pins Pillow without hashes.
 
 ## Not tested
 

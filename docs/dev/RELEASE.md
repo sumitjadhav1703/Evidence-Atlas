@@ -38,30 +38,35 @@ Also protect `main` (require the CI checks and a pull request) and the `v*` tag 
 
 ## 1. Merge the pull request
 
-Merge the pull request into `main` on GitHub. Then update your checkout and wait for CI on `main` to finish green:
+Merge the pull request into `main` on GitHub. Then record the merged commit, check out exactly that commit, and wait for its CI run to finish green:
 
 ```sh
-git switch main
-git pull --ff-only origin main
-gh run watch "$(gh run list --branch main --workflow ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
+git fetch origin main
+RELEASE_SHA="$(git rev-parse origin/main)"
+echo "$RELEASE_SHA"
+git switch --detach "$RELEASE_SHA"
+git status --short
+gh run watch "$(gh run list --commit "$RELEASE_SHA" --workflow ci.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status
 ```
+
+Check that the printed commit is your merge on the pull request page, and write it down. Every later step builds, tags and checks this one commit, even if something else is merged into `main` in the meantime. `git status --short` must print nothing. If `gh run list` prints nothing, the CI run has not started yet; wait a minute and run the last line again. Keep this terminal open. In a new terminal, set `RELEASE_SHA` to the commit you wrote down.
 
 ## 2. Confirm there are no open Dependabot alerts
 
 GitHub rechecks alerts on `main` after the merge. This must print `0`:
 
 ```sh
-gh api repos/sumitjadhav1703/Evidence-Atlas/dependabot/alerts --paginate --jq '[.[] | select(.state=="open")] | length'
+gh api "repos/sumitjadhav1703/Evidence-Atlas/dependabot/alerts?state=open&per_page=100" --paginate --jq '.[].number' | wc -l | tr -d ' '
 ```
 
-If it is not `0`, stop. List the open alerts with `gh api repos/sumitjadhav1703/Evidence-Atlas/dependabot/alerts --paginate --jq '.[] | select(.state=="open") | [.number, .dependency.package.name, .security_vulnerability.severity, .security_advisory.summary] | @tsv'`, fix them on a branch, and merge again. Do not dismiss alerts by hand.
+If it is not `0`, stop. List the open alerts with `gh api "repos/sumitjadhav1703/Evidence-Atlas/dependabot/alerts?state=open&per_page=100" --paginate --jq '.[] | [.number, .dependency.package.name, .security_vulnerability.severity, .security_advisory.summary] | @tsv'`, fix them on a branch, merge again, and restart from step 1. Do not dismiss alerts by hand.
 
-## 3. Upload to TestPyPI from the merged `main`
+## 3. Upload to TestPyPI from the merged commit
 
-Create an API token on test.pypi.org (Account settings → API tokens). Its scope is the whole account until the project exists, so scope a new one to the project after the first upload. Then, still on the updated `main`:
+Create an API token on test.pypi.org (Account settings → API tokens). Its scope is the whole account until the project exists, so scope a new one to the project after the first upload. Then, still on the recorded commit:
 
 ```sh
-git switch main && git pull --ff-only origin main
+test "$(git rev-parse HEAD)" = "$RELEASE_SHA" && echo "building $RELEASE_SHA"
 read -rs TEST_PYPI_TOKEN
 rm -rf dist
 SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" uv build --out-dir dist
@@ -88,10 +93,12 @@ On Windows the executable is `check-env\Scripts\eatlas.exe`. Also look at https:
 
 ## 4. Tag the same commit
 
-Confirm `git rev-parse HEAD` is still the merged `main` commit you built from, then:
+Tag the commit you built from, not whatever `main` points at now. The first two lines must succeed: the checkout is still the recorded commit, and that commit is on `origin/main`.
 
 ```sh
-git tag -a v0.1.0 -m "Evidence Atlas 0.1.0"
+test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+git fetch origin main && git merge-base --is-ancestor "$RELEASE_SHA" origin/main
+git tag -a v0.1.0 "$RELEASE_SHA" -m "Evidence Atlas 0.1.0"
 git push origin v0.1.0
 ```
 
@@ -112,7 +119,7 @@ gh release view v0.1.0
 If it says "release not found", attach the files the workflow built and attested, so the GitHub Release and PyPI hold the same bytes:
 
 ```sh
-RUN=$(gh run list --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId')
+RUN=$(gh run list --commit "$RELEASE_SHA" --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId')
 rm -rf dist checksums
 gh run download "$RUN" -n dist -D dist
 gh run download "$RUN" -n checksums -D checksums
@@ -144,6 +151,6 @@ Then in Claude Code:
 ## If something goes wrong
 
 - **A tag you have not pushed yet:** `git tag -d v0.1.0`.
-- **A pushed tag whose workflow failed before publishing:** fix the problem on a branch, merge it, then `git push origin :refs/tags/v0.1.0` (needs the ruleset bypass if tag deletions are restricted), `git tag -d v0.1.0`, and tag again.
+- **A pushed tag whose workflow failed before publishing:** fix the problem on a branch, merge it, then `git push origin :refs/tags/v0.1.0` (needs the ruleset bypass if tag deletions are restricted), `git tag -d v0.1.0`, and restart from step 1 so `RELEASE_SHA` records the fixed commit.
 - **A bad release on PyPI:** yank it (project → Manage → Releases → Options → Yank) and release `0.1.1`. PyPI never lets you upload `0.1.0` again.
 - **A bad TestPyPI upload:** TestPyPI is only a rehearsal and is separate from PyPI, so you can still publish `0.1.0` to PyPI. Fix the problem first. TestPyPI will reject a second `0.1.0` upload, so check the fix with the local build steps in step 3 instead.

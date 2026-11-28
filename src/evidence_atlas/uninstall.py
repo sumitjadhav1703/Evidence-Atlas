@@ -39,6 +39,8 @@ PLUGIN_STEP = (
 NEXT_STEPS = [LAST_STEP, PLUGIN_STEP]
 
 _CACHE_ENTRY = re.compile(r"[a-f0-9]{64}\.json")
+# setup's self-check scratch folder: TemporaryDirectory(prefix="demo-") adds 8 characters.
+_DEMO_ENTRY = re.compile(r"demo-[a-z0-9_]{8}")
 _QUARANTINE_ENTRY = re.compile(r"(?:run|cache|install-manifest)-[a-f0-9]{32}")
 _BACKUP = re.compile(r".+\.[a-f0-9]{16}\.bak")
 _CONFIG_BACKUP = re.compile(r"config\.json(?:\.[a-f0-9]{64})?\.bak")
@@ -81,15 +83,25 @@ def _linked(path: Path) -> bool:
     return stat.S_ISREG(info.st_mode) and info.st_nlink != 1
 
 
+def _real_dir(path: Path) -> bool:
+    """A folder that is not a symlink, junction or other reparse point."""
+    return os.path.lexists(path) and not _linked(path) and path.is_dir()
+
+
 def _tree(root: Path) -> tuple[list[Path], list[Path]]:
     """Regular files under root, and any links found (never followed)."""
     files: list[Path] = []
     links: list[Path] = []
     for directory, subdirectories, names in os.walk(root, followlinks=False):
         base = Path(directory)
+        # os.walk enters Windows junctions even with followlinks=False, so prune them.
+        entered = []
         for name in subdirectories:
             if _linked(base / name):
                 links.append(base / name)
+            else:
+                entered.append(name)
+        subdirectories[:] = entered
         for name in names:
             path = base / name
             (links if _linked(path) else files).append(path)
@@ -98,11 +110,11 @@ def _tree(root: Path) -> tuple[list[Path], list[Path]]:
 
 def _collect_directories(root: Path, removed: set[Path], plan: Plan) -> bool:
     """Add root and its subfolders when every file below them will be removed."""
-    if root.is_symlink() or not root.is_dir():
+    if not _real_dir(root):
         return False
     empty = True
     for entry in sorted(root.iterdir()):
-        if entry.is_dir() and not entry.is_symlink():
+        if _real_dir(entry):
             if not _collect_directories(entry, removed, plan):
                 empty = False
         elif entry not in removed:
@@ -152,7 +164,9 @@ def _plan_skills(profile: Profile, plan: Plan, removed: set[Path]) -> None:
     for _, _, _, target in _AGENT_ROOTS:
         for skill in _SKILLS:
             folder = profile.home / target / skill
-            if folder.is_symlink():
+            if not os.path.lexists(folder):
+                continue
+            if _linked(folder):
                 plan.keep.append((folder, LINKED))
                 continue
             if not folder.is_dir():
@@ -168,10 +182,12 @@ def _plan_folder(
     plan: Plan, removed: set[Path], entry: Path, kind: str, kept_reason: str
 ) -> None:
     """A run or quarantine entry: all of it goes with --purge, or it is kept whole."""
-    if entry.is_dir() and not entry.is_symlink():
+    if _linked(entry):
+        files, links = [], [entry]
+    elif entry.is_dir():
         files, links = _tree(entry)
     else:
-        files, links = ([], [entry]) if _linked(entry) else ([entry], [])
+        files, links = [entry], []
     if links:
         plan.keep.append((entry, LINKED))
     elif not plan.purge:
@@ -200,23 +216,23 @@ def _plan_state(profile: Profile, plan: Plan, removed: set[Path]) -> None:
             _remove(plan, removed, path, kind)
     claimed: set[Path] = set(removed)
 
-    if runs.is_dir() and not runs.is_symlink():
+    if _real_dir(runs):
         for entry in sorted(runs.iterdir()):
             claimed.add(entry)
-            if not entry.is_dir() or entry.is_symlink():
+            if not _real_dir(entry):
                 plan.keep.append((entry, LINKED if _linked(entry) else FOREIGN))
             elif not _valid_run(entry):
                 plan.keep.append((entry, INVALID_RUN))
             else:
                 _plan_folder(plan, removed, entry, "run", RUN_KEPT)
-    if quarantine.is_dir() and not quarantine.is_symlink():
+    if _real_dir(quarantine):
         for entry in sorted(quarantine.iterdir()):
             claimed.add(entry)
             if _QUARANTINE_ENTRY.fullmatch(entry.name):
                 _plan_folder(plan, removed, entry, "quarantine", QUARANTINE_KEPT)
             else:
                 plan.keep.append((entry, FOREIGN))
-    if backups.is_dir() and not backups.is_symlink():
+    if _real_dir(backups):
         files, links = _tree(backups)
         plan.keep += [(path, LINKED) for path in links]
         claimed.update(files + links)
@@ -229,17 +245,21 @@ def _plan_state(profile: Profile, plan: Plan, removed: set[Path]) -> None:
                 plan.keep.append((path, BACKUP_KEPT))
 
     for root in roots:
+        # On Windows the cache folder sits inside the data folder; plan it only once.
+        skip = claimed | {other for other in roots if root in other.parents}
         files, links = _tree(root)
         for path in links:
-            if not any(parent in claimed for parent in (path, *path.parents)):
+            if not any(parent in skip for parent in (path, *path.parents)):
                 plan.keep.append((path, LINKED))
         for path in files:
-            if any(parent in claimed for parent in (path, *path.parents)):
+            if any(parent in skip for parent in (path, *path.parents)):
                 continue
             relative = path.relative_to(root)
             if root == profile.cache and (
                 (len(relative.parts) == 1 and _CACHE_ENTRY.fullmatch(path.name))
-                or (len(relative.parts) > 1 and relative.parts[0].startswith("demo-"))
+                or (
+                    len(relative.parts) > 1 and _DEMO_ENTRY.fullmatch(relative.parts[0])
+                )
             ):
                 _remove(plan, removed, path, "cache")
             elif path.parent == profile.config and _CONFIG_BACKUP.fullmatch(path.name):
@@ -265,6 +285,8 @@ def plan_uninstall(*, purge: bool) -> tuple[Profile, Plan]:
 
 
 def _delete(path: Path, kind: str, profile: Profile, plan: Plan, manifest) -> None:
+    # Refuse (UNSAFE_PATH) if any folder above the file became a link after planning.
+    directory_path(path.parent)
     if kind == "skill":
         key, digest = plan.skill_owners[path]
         current = read_file(path)
