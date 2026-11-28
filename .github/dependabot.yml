@@ -1,0 +1,25 @@
+# Dependabot reads this file only from the default branch, so it takes effect after merge.
+# Updates wait 14 days after a release, matching `exclude-newer = "14 days"` in pyproject.toml.
+# Dependabot updates uv.lock but not requirements-release.txt. On each uv update PR, run
+# `uv export --locked --no-dev --no-emit-project --no-header --output-file requirements-release.txt`
+# and push the result, or the release-lock check fails.
+version: 2
+updates:
+  - package-ecosystem: "uv"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 14
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 14
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"

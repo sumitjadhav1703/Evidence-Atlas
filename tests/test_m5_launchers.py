@@ -100,8 +100,10 @@ def test_a_non_executable_candidate_is_skipped(tmp_path):
     assert result.returncode == 5
     error = json.loads(result.stderr)
     assert error["code"] == "CLI_MISSING"
-    assert "uv tool install" in error["next_action"]
-    assert "evidence-atlas==0.1.0" in error["next_action"]
+    assert (
+        error["next_action"]
+        == "Install the CLI with uv tool install evidence-atlas==0.1.0, then retry."
+    )
 
 
 @POSIX

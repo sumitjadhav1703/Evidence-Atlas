@@ -1,6 +1,6 @@
 {
-  "name": "evidence-atlas-local",
-  "description": "Local Evidence Atlas skills for source capture and citation verification.",
+  "name": "evidence-atlas",
+  "description": "Evidence Atlas skills that capture sources and check every cited quote in a report against them.",
   "owner": {
     "name": "Evidence Atlas contributors"
   },

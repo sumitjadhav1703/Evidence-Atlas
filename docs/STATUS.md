@@ -11,4 +11,4 @@
 
 `main` is the default and sole long-lived branch in [Frontier-Atlas-Skill](https://github.com/sumitjadhav1703/Frontier-Atlas-Skill). Start new work from `main` on a short-lived task branch. Open a pull request into `main` and remove the task branch after merge.
 
-Use the [handoff and Kiro prompt](../HANDOFF.md#prompt-for-kiro) to resume M4. The [verification gates](verification.md) define sign-off, and the [roadmap](roadmap.md) covers post-v0.1. Authenticated research sessions and live public collection remain untested. PDF input and keyless discovery are deferred.
+Use the [handoff and Kiro prompt](dev/HANDOFF.md#prompt-for-kiro) to resume work. The [verification gates](verification.md) define sign-off, and the [roadmap](roadmap.md) covers post-v0.1. Authenticated research sessions and live public collection remain untested. PDF input and keyless discovery are deferred.

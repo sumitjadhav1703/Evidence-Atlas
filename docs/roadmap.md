@@ -11,7 +11,7 @@ Finish the offline-first v0.1 CLI and two skills before adding an opt-in MCP ser
 
 ## M4 and M5
 
-Finish the security, benchmark, and release gates in [HANDOFF.md](../HANDOFF.md). A version-pinned installation must produce a usable persistent CLI and discoverable skills in a fresh profile. Check recovery from reinstall failures, changed files, and version skew. Keep release and registry publication with the owner.
+Finish the security, benchmark, and release gates in [HANDOFF.md](dev/HANDOFF.md). A version-pinned installation must produce a usable persistent CLI and discoverable skills in a fresh profile. Check recovery from reinstall failures, changed files, and version skew. Keep release and registry publication with the owner.
 
 The portable `plugin.json` currently lacks Kiro's documented `author.name` and `keywords` fields. Add these to the existing plugin manifest, test the schema, and import the plugin in a disposable Kiro profile. Use a local wheel and an explicit install command that finds the stable `eatlas` executable when its tools directory is absent from `PATH`. Record whether each host check covered install, discovery, or a complete workflow. [Kiro manifest requirements](https://kiro.dev/docs/powers/create/#creating-pluginjson)
 

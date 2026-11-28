@@ -1,10 +1,10 @@
 # Evidence Atlas handoff
 
-Evidence Atlas is an offline-first Python CLI and two agent skills in one repository. It captures evidence, collects approved public pages, and checks citations against stable source blocks. Open this repository root in Kiro. Kiro reads [AGENTS.md](AGENTS.md) from the workspace root. [Kiro steering documentation](https://kiro.dev/docs/steering/)
+Evidence Atlas is an offline-first Python CLI and two agent skills in one repository. It captures evidence, collects approved public pages, and checks citations against stable source blocks. Open this repository root in Kiro. Kiro reads [AGENTS.md](../../AGENTS.md) from the workspace root. [Kiro steering documentation](https://kiro.dev/docs/steering/)
 
 ## Start here
 
-1. Read [AGENTS.md](AGENTS.md), [the v0.1 contract](CODEX_PLAN.md), and [the milestone status](docs/STATUS.md). Use [verification gates](docs/verification.md) for change acceptance and [the roadmap](docs/roadmap.md) for work after v0.1. The earlier Frontier Atlas Local project is separate.
+1. Read [AGENTS.md](../../AGENTS.md), [the v0.1 contract](CODEX_PLAN.md), and [the milestone status](../STATUS.md). Use [verification gates](../verification.md) for change acceptance and [the roadmap](../roadmap.md) for work after v0.1. The earlier Frontier Atlas Local project is separate.
 2. Check the active branch and working tree. If this checkout is already on `work/v01-release-readiness` with handoff documentation changes, stay on that branch and preserve the documentation. For a fresh checkout, start a task branch from current `main`. The only long-lived branch is `main` in [Frontier-Atlas-Skill](https://github.com/sumitjadhav1703/Frontier-Atlas-Skill).
 
    ```sh
@@ -31,8 +31,8 @@ Evidence Atlas is an offline-first Python CLI and two agent skills in one reposi
 
 - M0–M3 are complete at the locally reviewed and hosted CI level. PR #1 merged at `2bb4952` after all 12 jobs passed across the four supported OS targets and Python 3.11–3.13.
 - On the verified `db86657` source baseline, 147 offline tests and five loopback tests passed on Apple Silicon macOS. The freshly built wheel passed the 147 offline tests. Ruff, formatting, lock validation, and all 12 jobs in the handoff PR passed. Claude Code, Codex, and the Skills CLI discovered both skills locally. Full authenticated host research remains untested. [Hosted handoff run](https://github.com/sumitjadhav1703/Frontier-Atlas-Skill/actions/runs/46140915678)
-- M4 is merged (PR #3, `34d6039`). Its evidence is in [docs/evidence/M4.md](docs/evidence/M4.md).
-- M5 is implemented: version parity, Kiro manifest fields, reproducible artifacts, a PATH-free install smoke on four operating systems, and a tag-only trusted-publishing workflow that has never run. The owner's remaining steps are under "Release blockers" in [docs/evidence/M5.md](docs/evidence/M5.md).
+- M4 is merged (PR #3, `34d6039`). Its evidence is in [docs/evidence/M4.md](../evidence/M4.md).
+- M5 is implemented: version parity, Kiro manifest fields, reproducible artifacts, a PATH-free install smoke on four operating systems, and a tag-only trusted-publishing workflow that has never run. The owner's remaining steps are under "Release blockers" in [docs/evidence/M5.md](../evidence/M5.md).
 
 ## Code map
 
@@ -48,8 +48,8 @@ Evidence Atlas is an offline-first Python CLI and two agent skills in one reposi
 
 ## M4 · Security and benchmarks
 
-1. **Audit the runtime lock.** Regenerate `requirements-release.txt` with the exact command in [the M4 checkpoint](docs/evidence/M4.md). Add a CI drift check and a pinned dependency audit. Record the advisory source, tool version, date, and exact results. Address applicable findings, update and validate the lock, and rerun the affected tests.
-2. **Add a skill security gate.** Scan the canonical skill files for hidden Unicode and high-risk behavior, including unreviewed download-and-execute paths. Use a reproducible scanner with no model calls. Test clean and intentionally invalid synthetic inputs. Keep wheel bundle parity in CI. [Security reporting policy](SECURITY.md)
+1. **Audit the runtime lock.** Regenerate `requirements-release.txt` with the exact command in [the M4 checkpoint](../evidence/M4.md). Add a CI drift check and a pinned dependency audit. Record the advisory source, tool version, date, and exact results. Address applicable findings, update and validate the lock, and rerun the affected tests.
+2. **Add a skill security gate.** Scan the canonical skill files for hidden Unicode and high-risk behavior, including unreviewed download-and-execute paths. Use a reproducible scanner with no model calls. Test clean and intentionally invalid synthetic inputs. Keep wheel bundle parity in CI. [Security reporting policy](../../SECURITY.md)
 3. **Check cross-OS bytes.** Run the same fixed-clock fixture in each hosted matrix lane. Compare hashes for the manifest, canonical JSON, index, and source Markdown across jobs. Existing tests check repeatability within one job. Preserve UTC, UTF-8, deterministic order, and LF bytes. Rerun guarded network, inert export, injection-flag, and path containment tests.
 4. **Measure performance.** Add `bench/` with at least 40 labeled synthetic or licensed article, docs, table, and card fixtures. Report block recall, boilerplate precision, golden table behavior, and indicative cl100k token counts for raw HTML, the evidence output, and a simple Trafilatura baseline. Rerun the seeded citation test. Measure CLI startup, a 500 KB offline capture, and a 20-URL workload with actual observed global and per-origin concurrency, timing, and peak memory. Use controlled transport for repeatability.
 5. **Measure the research workflow.** For ten fixed topics, exercise all three depth presets. Record source relevance, verified claims, index and pack tokens, elapsed time, and request counts. Label synthetic measurements. Record clean-profile install timing for the tested paths. Add a short demo GIF from verified CLI output and a README support matrix with exact host, OS, and validation method.
@@ -76,7 +76,8 @@ Use the security checklist and thresholds in [plan sections 10–11](CODEX_PLAN.
 
 ```text
 Continue Evidence Atlas from this checkout. Read AGENTS.md, CONTRIBUTING.md,
-HANDOFF.md, docs/verification.md, CODEX_PLAN.md, and docs/roadmap.md. Check Git
+docs/dev/HANDOFF.md, docs/verification.md, docs/dev/CODEX_PLAN.md, and
+docs/roadmap.md. Check Git
 status first and preserve the documentation-only handoff. If already on
 work/v01-release-readiness, use that branch. Otherwise branch from current main.
 Use only sumitjadhav1703/Frontier-Atlas-Skill and the Evidence Atlas checkout.

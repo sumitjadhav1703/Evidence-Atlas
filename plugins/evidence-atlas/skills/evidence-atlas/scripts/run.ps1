@@ -43,5 +43,5 @@ if ($Target) {
     & $Target @args
     exit $LASTEXITCODE
 }
-[Console]::Error.WriteLine('{"code":"CLI_MISSING","message":"The eatlas executable was not found.","retryable":false,"next_action":"Install the supplied wheel with uv tool install ./evidence_atlas-0.1.0-py3-none-any.whl, or approve uvx --from evidence-atlas==0.1.0 eatlas."}')
+[Console]::Error.WriteLine('{"code":"CLI_MISSING","message":"The eatlas executable was not found.","retryable":false,"next_action":"Install the CLI with uv tool install evidence-atlas==0.1.0, then retry."}')
 exit 5
