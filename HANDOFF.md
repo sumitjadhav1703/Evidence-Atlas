@@ -31,8 +31,8 @@ Evidence Atlas is an offline-first Python CLI and two agent skills in one reposi
 
 - M0–M3 are complete at the locally reviewed and hosted CI level. PR #1 merged at `2bb4952` after all 12 jobs passed across the four supported OS targets and Python 3.11–3.13.
 - On the verified `db86657` source baseline, 147 offline tests and five loopback tests passed on Apple Silicon macOS. The freshly built wheel passed the 147 offline tests. Ruff, formatting, lock validation, and all 12 jobs in the handoff PR passed. Claude Code, Codex, and the Skills CLI discovered both skills locally. Full authenticated host research remains untested. [Hosted handoff run](https://github.com/sumitjadhav1703/Frontier-Atlas-Skill/actions/runs/46140915678)
-- M4 is implemented on `work/v01-release-readiness` and awaits independent review and owner merge ([PR #3](https://github.com/sumitjadhav1703/Frontier-Atlas-Skill/pull/3)). The security gates, benchmarks and their results are in [docs/evidence/M4.md](docs/evidence/M4.md) and [bench/README.md](bench/README.md). The stash named `Unreviewed M4 drafts before Kiro planning handoff` was read as a reference only (it suggested the `pip-audit` pin) and is untouched.
-- M5 is pending. Version `0.1.0` already agrees in the package, skill metadata, and launchers. There is no release tag.
+- M4 is merged (PR #3, `34d6039`). Its evidence is in [docs/evidence/M4.md](docs/evidence/M4.md).
+- M5 is implemented: version parity, Kiro manifest fields, reproducible artifacts, a PATH-free install smoke on four operating systems, and a tag-only trusted-publishing workflow that has never run. The owner's remaining steps are under "Release blockers" in [docs/evidence/M5.md](docs/evidence/M5.md).
 
 ## Code map
 

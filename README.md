@@ -124,10 +124,11 @@ uv run --locked ruff format --check .
 | Surface | Platform and version | Verification |
 | --- | --- | --- |
 | Installed CLI wheel | Windows and Linux x64, Apple Silicon and Intel macOS. Python 3.11–3.13. | The 12-job hosted matrix passed the installed-package tests, a scan of the skill bundle in the installed wheel, and a byte comparison of fixed-clock packs across all 12 lanes. Commit `1dd8dca`, [CI run 46153352122](https://github.com/sumitjadhav1703/Frontier-Atlas-Skill/actions/runs/46153352122). |
+| `uv tool install` of the wheel, off PATH | Ubuntu, Windows Server 2025, macOS arm64 and Intel, uv 0.12.5, Python 3.12 | `tools/install_smoke.py` in CI: install, setup preview and install, doctor, skill launcher (`run.sh` or `run.ps1`), repair of an edited skill, reinstall and uninstall. [CI run 46169209058](https://github.com/sumitjadhav1703/Frontier-Atlas-Skill/actions/runs/46169209058). |
 | Claude Code plugin | Apple Silicon macOS, Claude Code 2.1.317 | Disposable-profile marketplace install and discovery of both skills. |
 | Codex plugin | Apple Silicon macOS, Codex CLI 0.166.0 | Disposable-profile marketplace install and a model-free App Server `plugin/read` enumeration of both skills. Standalone `skills/list` did not list the plugin skills. |
 | Skills CLI | Apple Silicon macOS, Skills CLI 1.8.1 | Offline listing in a disposable profile. |
-| Kiro Power and authenticated host sessions | Pending | Native Kiro installation, PowerShell launcher execution, and authenticated research are unverified. |
+| Kiro Power and authenticated host sessions | Pending | A Kiro Power import and authenticated research sessions are unverified. `plugin.json` validates against the Agent Plugins 1.0.0 schema. |
 
 See [M3 evidence](docs/evidence/M3.md) for exact commands and coverage.
 
