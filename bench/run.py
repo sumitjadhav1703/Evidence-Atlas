@@ -3,6 +3,9 @@
 Usage:
     python bench/run.py quality [--per-kind N] [--no-tokens] [--out FILE]
     python bench/run.py citations [--out FILE]
+    python bench/run.py perf [--smoke] [--out FILE]
+    python bench/run.py research [--smoke] [--no-tokens] [--out FILE]
+    python bench/run.py install --wheel FILE [--out FILE]
 
 Every number comes from a run of this script on the committed synthetic corpus.
 Reports are sorted JSON with LF newlines. Regenerating on another machine
@@ -354,6 +357,52 @@ def run_citations() -> dict:
     }
 
 
+# --- performance ------------------------------------------------------------
+
+
+def print_perf(report: dict) -> None:
+    startup = report["cli_startup"]
+    print(
+        f"startup ({startup['command']}): median {startup['median_ms']} ms, "
+        f"p95 {startup['p95_ms']} ms, first {startup['first_run_ms']} ms, "
+        f"target {startup['target_ms']} ms, met {startup['met']}"
+    )
+    capture = report["capture_500kb"]
+    print(
+        f"capture of {capture['input_bytes']} bytes: {capture['in_process_seconds']} s in process "
+        f"(target {capture['target_seconds']} s, met {capture['met']}), "
+        f"{capture['cli_wall_seconds']} s through the CLI, peak {capture['peak_rss_mib']} MiB"
+    )
+    collect = report["collect_20"]
+    if collect["status"] != "measured":
+        print(f"collection: {collect['status']}")
+        return
+    print(
+        f"collection of {collect['urls_requested']} URLs on {collect['origins']} origins: "
+        f"{collect['elapsed_seconds']} s, {collect['requests_total']} requests, "
+        f"peak concurrency {collect['peak_global_concurrency']} overall and "
+        f"{collect['peak_origin_concurrency']} per origin, peak {collect['peak_rss_mib']} MiB"
+    )
+
+
+def print_research(report: dict) -> None:
+    print(report["label"])
+    header = (
+        f"{'depth':<10}{'topics':>7}{'sources':>9}{'relevance':>11}"
+        f"{'coverage':>10}{'verified':>10}{'seconds':>9}{'requests':>10}"
+    )
+    print(header)
+    for depth, part in report["summary"].items():
+        verified = part["claims_verified_share"]
+        print(
+            f"{depth:<10}{part['topics']:>7}{part['sources_collected_mean']:>9}"
+            f"{part['relevance_mean']:>11}{part['fact_coverage_mean']:>10}"
+            f"{verified if verified is not None else 'n/a':>10}"
+            f"{part['elapsed_seconds_mean']:>9}{part['requests_mean']:>10}"
+        )
+    print(f"tokens: {report['tokens']['status']}")
+
+
 # --- command line -----------------------------------------------------------
 
 
@@ -372,8 +421,68 @@ def main(argv: Sequence[str] | None = None) -> int:
         "citations", help="rerun the seeded 100-error citation test"
     )
     citations.add_argument("--out", type=Path, default=RESULTS / "citations.json")
+    perf_parser = commands.add_parser(
+        "perf", help="startup, 500 KB capture, 20-URL collection"
+    )
+    perf_parser.add_argument(
+        "--smoke", action="store_true", help="use the smallest sizes"
+    )
+    perf_parser.add_argument("--out", type=Path, default=RESULTS / "perf.json")
+    research_parser = commands.add_parser(
+        "research", help="ten synthetic topics at quick, standard and deep"
+    )
+    research_parser.add_argument("--smoke", action="store_true", help="one topic only")
+    research_parser.add_argument(
+        "--no-tokens", action="store_true", help="skip token counting"
+    )
+    research_parser.add_argument("--out", type=Path, default=RESULTS / "research.json")
+    install_parser = commands.add_parser(
+        "install", help="time a clean-profile uv tool install"
+    )
+    install_parser.add_argument("--wheel", type=Path, required=True)
+    install_parser.add_argument("--out", type=Path, default=RESULTS / "install.json")
     args = parser.parse_args(argv)
 
+    if args.command == "install":
+        import install
+
+        report = install.run_install(args.wheel, environment())
+        write_report(args.out, report)
+        for run in report["runs"]:
+            print(f"-- {run['cache']}")
+            for item in run["steps"]:
+                print(f"{item['step']:<20}{item['status']:<9}{item['seconds']}")
+            print(f"total {run['total_seconds']} s")
+        print(report["path_tested"])
+        return 0 if report["all_ok"] else 1
+    if args.command == "research":
+        import research
+
+        encoder, token_status = token_encoder(not args.no_tokens)
+        rows = research.run_research(args.smoke, encoder)
+        report = {
+            "schema": "bench-research/1",
+            "label": research.LABEL,
+            "smoke": args.smoke,
+            "environment": environment(),
+            "tokens": {
+                "status": token_status,
+                "tokenizer": "cl100k_base",
+                "label": TOKEN_LABEL,
+            },
+            "rows": rows,
+            "summary": research.summarize(rows),
+        }
+        write_report(args.out, report)
+        print_research(report)
+        return 0
+    if args.command == "perf":
+        import perf
+
+        report = perf.run_perf(args.smoke, environment())
+        write_report(args.out, report)
+        print_perf(report)
+        return 0
     if args.command == "quality":
         with tempfile.TemporaryDirectory(prefix="eatlas-bench-") as workdir:
             report = run_quality(args.per_kind, not args.no_tokens, Path(workdir))
