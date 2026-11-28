@@ -65,9 +65,23 @@ I recorded each live setting before changing it and read it back afterwards:
 
 I made no Projects board and no wiki changes. Dependabot security update pull requests (`dependabot_security_updates`) stay disabled, because they were not requested.
 
+## Independent review
+
+One read-only pass returned `VERDICT: APPROVE` with no blocking findings. I fixed these non-blocking items before the PR, with 3 tests failing first:
+- The README's 10 relative links would 404 on the permanent PyPI page, so they are now absolute GitHub URLs, and a test checks they point at real paths.
+- `RELEASE.md` step 5 put the tag commands in the same block as the CI check. Now `gh run watch --workflow ci.yml --exit-status` comes first, in its own block.
+- The TestPyPI token is no longer exported. The TestPyPI install adds `--no-build`, and the check venv uses Python 3.13.
+- Both the wheel and sdist attestations are verified.
+- The tag-ruleset deletion bypass is noted next to the rollback step.
+- Publishers are described as remove-and-re-add, not editable.
+- Both `SKILL.md` files now name `uv tool install evidence-atlas==0.1.0` instead of a "supplied wheel".
+- The README says "double-quoted phrase".
+
+Dependabot uv pull requests will need `requirements-release.txt` re-exported by hand. That note is in `.github/dependabot.yml` and `docs/dev/TODO.md`.
+
 ## Final local checks
 
-At `277f5ee` plus this log:
+At `277f5ee` plus this log (re-run after the review fixes at `6616efe`: 567 passed, 2 skipped; plugin validate passed; clean-venv demo exits 0, 4, 0):
 
 - `uv lock --check` passed (96 packages).
 - `pytest -q -W error` gave 562 passed and 2 skipped. The skips are the PowerShell launcher tests, because this Mac has no PowerShell.
