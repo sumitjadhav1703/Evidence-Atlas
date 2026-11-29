@@ -310,3 +310,12 @@ The fifth review confirmed the review-4 fixes and found the pipe form of the sam
 `eval` is now in `PIPE_WRAPPERS`. Three new cases in `test_eval_of_a_download_is_a_finding` failed on `4deec08`: prose `| eval sh`, prose `| eval sudo bash`, and a misparsed fence with `| grep x | eval sh`. They now pass, along with every other scanner test (323) and the shipped-skill scan, which still reports 0 findings.
 
 A note on the timing figures: the earlier "0.10 s on a 1.4 MB line" figure times `_eval_shell` alone. The reviewer's full `scan_file` timings were about 0.3–0.7 s per MB and grew linearly.
+
+## CI follow-up after merging main
+
+After `main` gained the wave 1.3 code, the three `macos-latest` test lanes failed while collecting tests. The error was `ImportError: cannot import name '_plaintext_result'`, and the other 9 lanes passed. With the new uv cache, `uv pip install --find-links dist evidence-atlas` had installed a same-version `0.1.0` wheel cached by an earlier run, not the wheel just built.
+
+- Both install-from-`dist` steps, in `ci.yml` and `release.yml`, now pass `--reinstall --no-cache`.
+- The CI test job now checks that every installed module is byte-identical to `src/evidence_atlas/*.py`.
+- `test_package_installs_from_dist_never_reuse_a_cached_wheel` and `test_ci_checks_the_installed_modules_match_the_source` both failed before the change.
+- A local run of the exact CI steps installed the fresh wheel, and the module check passed.

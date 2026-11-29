@@ -112,3 +112,16 @@ def test_dependabot_groups_minor_and_patch_updates():
         kinds = [set(group.get("update-types", [])) for group in groups.values()]
         assert {"minor", "patch"} in kinds, update["package-ecosystem"]
         assert update["cooldown"]["default-days"] == 14
+
+
+def test_package_installs_from_dist_never_reuse_a_cached_wheel():
+    # CI found that with the uv cache enabled, a same-version wheel cached by
+    # an earlier run was installed instead of the one just built in dist/.
+    for path in (CI, RELEASE):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if "uv pip install" in line and "--find-links dist" in line:
+                assert "--reinstall" in line and "--no-cache" in line, (path, line)
+
+
+def test_ci_checks_the_installed_modules_match_the_source(ci):
+    assert "Installed package modules differ from src" in runs(ci["jobs"]["test"])
