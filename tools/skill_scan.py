@@ -190,7 +190,10 @@ EVAL_SHELL = re.compile(
 # Backticks are left out because prose cites commands in inline code, and an
 # apostrophe inside a word ("doesn't") is prose, not a quote.
 EVAL_WORD = re.compile(r"(?<![^\s;&|({`'\"])eval[ \t]+\S", FLAGS)
-SHELL_LATER = re.compile(r"[$\"\\|]|(?<![A-Za-z])'|'(?![A-Za-z])")
+SHELL_LATER = re.compile(
+    rf"[$\"\\|]|(?<![A-Za-z])'|'(?![A-Za-z])|`\s*{PATH_PREFIX}(?:curl|wget)\b",
+    FLAGS,
+)
 
 
 def _eval_shell(line: str):
@@ -329,7 +332,7 @@ INTERPRETERS = frozenset(
     | {"php", "source", ".", "powershell", "pwsh"}
 )
 WRAPPERS = frozenset(
-    {"sudo", "env", "nohup", "time", "exec", "command", "call", "start"}
+    {"sudo", "env", "nohup", "time", "exec", "eval", "command", "call", "start"}
 )
 POWERSHELL_VALUE_OPTIONS = frozenset(
     {"-executionpolicy", "-ep", "-windowstyle", "-w", "-version", "-configurationname"}

