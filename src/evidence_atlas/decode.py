@@ -126,14 +126,16 @@ _WHATWG_ENCODINGS: tuple[tuple[str, str], ...] = (
     ("cp1257", "cp1257 windows-1257 x-cp1257"),
     ("cp1258", "cp1258 windows-1258 x-cp1258"),
     ("mac-cyrillic", "x-mac-cyrillic x-mac-ukrainian"),
+    # WHATWG decodes GBK with the gb18030 decoder (a lone 0x80 byte is U+20AC,
+    # handled by ``_gb_euro``), so four-byte sequences such as emoji in a
+    # page labeled gb2312 decode instead of failing.
     (
-        "gbk",
+        "gb18030",
         (
             "chinese csgb2312 csiso58gb231280 gb2312 gb_2312 gb_2312-80 gbk iso-ir-58 "
-            "x-gbk"
+            "x-gbk gb18030"
         ),
     ),
-    ("gb18030", "gb18030"),
     # WHATWG Big5 includes the HKSCS extensions.
     ("big5hkscs", "big5 big5-hkscs cn-big5 csbig5 x-x-big5"),
     ("euc_jp", "cseucpkdfmtjapanese euc-jp x-euc-jp"),
@@ -207,8 +209,10 @@ def decode(
     diagnostics: list[Diagnostic] = []
     declared, fallbacks = _candidates(data, format_name, http_charset)
 
-    resolved: list[str] = []
-    seen: set[str] = set()
+    # The first declaration (BOM, then HTTP, then <meta>) that names an allowed
+    # encoding is authoritative, as in the WHATWG encoding sniffing algorithm.
+    # Invalid bytes under it are replaced and reported; they never demote the
+    # page to the cp1252 fallback, which decodes nearly any byte silently.
     for label, origin in declared:
         name = (
             codecs.lookup(label).name if origin == "bom" else _canonical(label, origin)
@@ -218,43 +222,78 @@ def decode(
                 Diagnostic(code="unknown_charset", message=f"Skipped charset {label}")
             )
             continue
-        if name not in seen:
-            seen.add(name)
-            resolved.append(name)
-    for label in fallbacks:
-        name = codecs.lookup(label).name
-        if name not in seen:
-            seen.add(name)
-            resolved.append(name)
-
-    # Pass 1: accept the first candidate that decodes without loss.
-    for name in resolved:
-        try:
-            decoded = data.decode(name, errors="strict")
-        except UnicodeError:
-            continue
-        if _SURROGATE.search(decoded):
-            continue
+        decoded = _decode_strict(data, name)
+        if decoded is None:
+            decoded = _decode_lossy(data, name)
+            diagnostics.append(_replacement())
         return _normalize(decoded), name, diagnostics
 
-    # Pass 2: every strict decode failed, so pick the candidate that loses the
-    # fewest bytes, preferring utf-8 and then declaration order on ties.
-    utf8 = codecs.lookup("utf-8").name
-    best: tuple[tuple[int, int, int], str, str] | None = None
-    for order, name in enumerate(resolved):
-        decoded = data.decode(name, errors="replace")
-        key = (decoded.count("\ufffd"), 0 if name == utf8 else 1, order)
+    # Nothing valid was declared (H6): accept the first fallback that decodes
+    # without loss, so UTF-8 is tried strictly before cp1252.
+    resolved = [codecs.lookup(label).name for label in fallbacks]
+    for name in resolved:
+        decoded = _decode_strict(data, name)
+        if decoded is not None:
+            return _normalize(decoded), name, diagnostics
+
+    # Every strict fallback failed, so pick the one that loses the fewest bytes,
+    # preferring utf-8 on ties.
+    best: tuple[int, str, str] | None = None
+    for name in resolved:
+        decoded = _decode_lossy(data, name)
+        key = decoded.count("\ufffd")
         if best is None or key < best[0]:
             best = (key, decoded, name)
     assert best is not None, "Built-in fallback codec was unavailable"
     _, decoded, name = best
     if "\ufffd" in decoded:
-        diagnostics.append(
-            Diagnostic(
-                code="decode_replacement", message="Decoder replaced invalid bytes"
-            )
-        )
+        diagnostics.append(_replacement())
     return _normalize(decoded), name, diagnostics
+
+
+def _replacement() -> Diagnostic:
+    return Diagnostic(
+        code="decode_replacement", message="Decoder replaced invalid bytes"
+    )
+
+
+_GB18030 = codecs.lookup("gb18030").name
+
+
+def _gb_euro(error: UnicodeError, *, strict: bool) -> tuple[str, int]:
+    """WHATWG gb18030 decoder: a lone 0x80 byte decodes to U+20AC."""
+    if isinstance(error, UnicodeDecodeError) and error.object[error.start] == 0x80:
+        return "\u20ac", error.start + 1
+    if strict:
+        raise error
+    return "\ufffd", error.end
+
+
+codecs.register_error(
+    "evidence-atlas-gb18030-strict", lambda error: _gb_euro(error, strict=True)
+)
+codecs.register_error(
+    "evidence-atlas-gb18030-replace", lambda error: _gb_euro(error, strict=False)
+)
+
+
+def _errors(name: str, mode: str) -> str:
+    return f"evidence-atlas-gb18030-{mode}" if name == _GB18030 else mode
+
+
+def _decode_strict(data: bytes, name: str) -> str | None:
+    """Decode with ``name``, or ``None`` if any byte is invalid."""
+    try:
+        decoded = data.decode(name, errors=_errors(name, "strict"))
+    except UnicodeError:
+        return None
+    return None if _SURROGATE.search(decoded) else decoded
+
+
+def _decode_lossy(data: bytes, name: str) -> str:
+    """Decode with ``name``, replacing invalid bytes (and surrogates) by U+FFFD."""
+    decoded = data.decode(name, errors=_errors(name, "replace"))
+    return _SURROGATE.sub("\ufffd", decoded)
 
 
 def _normalize(decoded: str) -> str:

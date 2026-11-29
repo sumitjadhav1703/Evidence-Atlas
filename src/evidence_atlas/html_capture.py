@@ -145,20 +145,30 @@ def _is_zero_clip(value: str | None) -> bool:
 
 
 def _declarations(style: str) -> dict[str, str]:
-    """Parse an inline style into exact ``(property, value)`` pairs.
+    """Resolve one declaration block into its winning ``property: value`` pairs.
 
-    A trailing ``!important`` is dropped so it cannot mask a hiding value.
+    A trailing ``!important`` is dropped from the value so it cannot mask a
+    hiding value. As in the CSS cascade, an important declaration beats any
+    normal one for the same property regardless of order; otherwise the later
+    declaration wins.
     """
     pairs: dict[str, str] = {}
+    important: set[str] = set()
     for declaration in _CSS_COMMENT.sub("", style).split(";"):
         name, separator, value = declaration.partition(":")
         if separator:
+            name = name.strip().lower()
             value = value.strip().lower()
+            is_important = False
             if value.endswith("important"):
                 head = value[: -len("important")].rstrip()
                 if head.endswith("!"):
-                    value = head[:-1].rstrip()
-            pairs[name.strip().lower()] = value
+                    value, is_important = head[:-1].rstrip(), True
+            if name in important and not is_important:
+                continue
+            pairs[name] = value
+            if is_important:
+                important.add(name)
     return pairs
 
 
@@ -376,6 +386,7 @@ class DomBlocks:
         self.table_cells_without_layout = 0
         self.hidden = False
         self._hidden_cache: dict[HtmlElement, bool] = {}
+        self._subtree_cache: dict[HtmlElement, bool] = {}
 
     def _hidden(self, node: HtmlElement) -> bool:
         cached = self._hidden_cache.get(node)
@@ -393,7 +404,21 @@ class DomBlocks:
         return bool(self.hidden_ids) and node.get("id") in self.hidden_ids
 
     def in_hidden_subtree(self, node: HtmlElement) -> bool:
-        return any(self._hidden(item) for item in (node, *node.iterancestors()))
+        return _any_up(node, self._subtree_cache, self._hidden)
+
+    def visible_text(self, node: HtmlElement) -> str:
+        """Whitespace-normalized text of ``node`` without hidden descendants."""
+        parts: list[str] = []
+
+        def walk(element: HtmlElement) -> None:
+            parts.append(element.text or "")
+            for child in element:
+                if isinstance(child.tag, str) and not self._hidden(child):
+                    walk(child)
+                parts.append(child.tail or "")
+
+        walk(node)
+        return " ".join("".join(parts).split())
 
     def hide(self, node: HtmlElement) -> bool:
         """Return whether ``node`` is hidden, recording any text it removes.
@@ -658,16 +683,64 @@ def _html_span(value: str | None, maximum: int) -> int:
     return min(int(digits or "0"), maximum) if len(digits) <= 5 else maximum
 
 
-def _in_page_header(
-    ancestors: tuple[HtmlElement, ...], semantic: set[HtmlElement]
-) -> bool:
-    """Mirror ``DomBlocks.skip``: a <header> outside main/article is boilerplate."""
-    for index, node in enumerate(ancestors):
-        if node.tag == "header" and not any(
-            item in semantic or item.tag == "article" for item in ancestors[index:]
-        ):
-            return True
-    return False
+def _any_up(node: HtmlElement | None, cache: dict[HtmlElement, bool], test) -> bool:
+    """Return whether ``test`` holds for ``node`` or any ancestor, memoized.
+
+    Each element is tested once per ``cache``, so checking every link in a
+    deep tree costs O(elements) rather than O(links x depth).
+    """
+    path: list[HtmlElement] = []
+    result = False
+    while node is not None:
+        cached = cache.get(node)
+        if cached is not None:
+            result = cached
+            break
+        path.append(node)
+        node = node.getparent()
+    for item in reversed(path):
+        result = result or bool(test(item))
+        cache[item] = result
+    return result
+
+
+class _LinkContext:
+    """Per-element cached ancestry checks for link extraction."""
+
+    def __init__(self, main: set[HtmlElement], semantic: set[HtmlElement]) -> None:
+        self.main = main
+        self.semantic = semantic
+        self._discard: dict[HtmlElement, bool] = {}
+        self._boilerplate: dict[HtmlElement, bool] = {}
+        self._in_main: dict[HtmlElement, bool] = {}
+        self._in_semantic: dict[HtmlElement, bool] = {}
+        self._page_header: dict[HtmlElement, bool] = {}
+
+    def under_discard(self, link: HtmlElement) -> bool:
+        return _any_up(
+            link.getparent(), self._discard, lambda node: node.tag in _DISCARD
+        )
+
+    def boilerplate(self, link: HtmlElement) -> bool:
+        return _any_up(link, self._boilerplate, _is_boilerplate)
+
+    def in_main(self, link: HtmlElement) -> bool:
+        return _any_up(link, self._in_main, lambda node: node in self.main)
+
+    def _semantic(self, node: HtmlElement) -> bool:
+        return _any_up(
+            node,
+            self._in_semantic,
+            lambda item: item in self.semantic or item.tag == "article",
+        )
+
+    def in_page_header(self, link: HtmlElement) -> bool:
+        """Mirror ``DomBlocks.skip``: a <header> outside main/article is boilerplate."""
+        return _any_up(
+            link.getparent(),
+            self._page_header,
+            lambda node: node.tag == "header" and not self._semantic(node),
+        )
 
 
 def _document_base(
@@ -974,24 +1047,27 @@ def extract_html(
         if dom.excluded[code]
     ]
     links = []
+    context = _LinkContext(main, semantic)
     for link in body.iter("a"):
         target = _target(link, base_url)
         if target is not None:
-            ancestors = tuple(link.iterancestors())
-            if any(node.tag in _DISCARD for node in ancestors):
+            if context.under_discard(link):
                 continue
             # Links in hidden subtrees would otherwise feed crawl anchor text
             # into the pack, so they are dropped like hidden blocks.
             if dom.in_hidden_subtree(link):
                 continue
             in_main = (
-                (fallback or (bool(main) and _in_roots(link, main)))
-                and not any(_is_boilerplate(node) for node in (link, *ancestors))
-                and not _in_page_header(ancestors, semantic)
+                (fallback or (bool(main) and context.in_main(link)))
+                and not context.boilerplate(link)
+                and not context.in_page_header(link)
             )
+            # Hidden descendants are left out of the anchor text, as for blocks.
             links.append(
                 CapturedLink(
-                    target=target, text=_plain_text(link), in_main_content=in_main
+                    target=target,
+                    text=dom.visible_text(link),
+                    in_main_content=in_main,
                 )
             )
     injection = (

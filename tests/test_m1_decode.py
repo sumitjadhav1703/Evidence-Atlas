@@ -150,3 +150,84 @@ def test_review5_meta_utf16_label_is_treated_as_utf8():
     assert "caf\u00e9" in decoded
     assert name == "utf-8"
     assert not diagnostics
+
+
+# --- Wave 1 · Task 1.3 second review: B1 a valid declaration beats the
+# cp1252 fallback; GBK labels decode as WHATWG GBK (gb18030 + 0x80 -> €) ---
+
+
+@pytest.mark.parametrize(
+    ("payload", "http_charset", "text", "codec"),
+    [
+        (
+            "<meta charset=utf-8><p>caf\u00e9 \u2013 r\u00e9sum\u00e9".encode()
+            + b"\xff</p>",
+            None,
+            "caf\u00e9 \u2013 r\u00e9sum\u00e9\ufffd",
+            "utf-8",
+        ),
+        (
+            "<p>\ud55c\uad6d\uc5b4 \ubcf4\uace0\uc11c".encode("cp949") + b"\xff</p>",
+            "euc-kr",
+            "\ud55c\uad6d\uc5b4 \ubcf4\uace0\uc11c\ufffd",
+            "cp949",
+        ),
+    ],
+    ids=["meta-utf8-stray-ff", "http-euc-kr-stray-ff"],
+)
+def test_b1_declared_charset_wins_over_cp1252_with_replacement(
+    payload, http_charset, text, codec
+):
+    decoded, name, diagnostics = decode(payload, "html", http_charset=http_charset)
+    assert text in decoded
+    assert name == codec
+    assert "decode_replacement" in _codes(diagnostics)
+
+
+def test_b1_gb2312_label_decodes_four_byte_emoji():
+    text = "\u4e2d\u6587\u62a5\u544a \U0001f600"  # 中文报告 😀 (4-byte GB18030)
+    payload = f"<p>{text}</p>".encode("gb18030")
+    decoded, name, diagnostics = decode(payload, "html", http_charset="gb2312")
+    assert text in decoded
+    assert name == "gb18030"
+    assert not diagnostics
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "gbk",
+        "gb2312",
+        "x-gbk",
+        "chinese",
+        "csgb2312",
+        "iso-ir-58",
+        "gb_2312",
+        "gb_2312-80",
+        "csiso58gb231280",
+        "gb18030",
+    ],
+)
+def test_b1_gbk_labels_map_to_gb18030_with_euro_at_0x80(label):
+    # WHATWG gb18030/GBK decoder: a lone 0x80 byte is U+20AC; 0x80 as a
+    # trail byte stays part of its two-byte sequence.
+    payload = b"<p>\x80 " + "\u4e2d".encode("gb18030") + b" \x81\x80</p>"
+    decoded, name, diagnostics = decode(payload, "html", http_charset=label)
+    assert "<p>\u20ac \u4e2d " + b"\x81\x80".decode("gb18030") + "</p>" == decoded
+    assert name == "gb18030"
+    assert not diagnostics
+
+
+def test_b1_undeclared_utf8_still_decodes_as_utf8():
+    html = "<p>R\u00e9sum\u00e9 de l\u2019\u00e9tude</p>"
+    decoded, name, diagnostics = decode(html.encode(), "html")
+    assert decoded == html
+    assert name == "utf-8"
+    assert not diagnostics
+
+
+def test_b1_undeclared_cp1252_still_decodes_as_cp1252():
+    decoded, name, diagnostics = decode(b"<p>\x93caf\xe9\x94 \x80</p>", "html")
+    assert decoded == "<p>\u201ccaf\u00e9\u201d \u20ac</p>"
+    assert name == "cp1252"
+    assert not diagnostics
