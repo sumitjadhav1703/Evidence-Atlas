@@ -80,4 +80,4 @@ These came up during independent review. They are outside the audit's 67 IDs and
 
 | ID | Raised in | Finding | Status |
 | --- | --- | --- | --- |
-| R1 | PR 2 review | A relative redirect `Location` with an encoded colon, such as `a%3Ab`, gives a guarded URL that re-parses to a different canonical key (`a:b`). `redirect_lookup` then misses an already completed page and fetches it again, which can produce a second source for the same page. No blank source results. | DEFERRED to task 2.3 (crawl wave isolation and resume), which owns `crawl.py` key handling |
+| R1 | PR 2 review | A relative redirect `Location` with an encoded colon, such as `a%3Ab`, gives a guarded URL that re-parses to a different canonical key (`a:b`). `redirect_lookup` then misses an already completed page and fetches it again, which can produce a second source for the same page. No blank source results. | FIXED in wave 2.3: `Crawl.key()` canonicalizes keys the same way everywhere (`test_m2_resume.py::test_r1_*`). Still open: an in-flight race keyed in `fetch.py` can still send two requests, although the results merge into one source |
