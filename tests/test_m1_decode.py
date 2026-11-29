@@ -79,3 +79,74 @@ def test_m8_punycode_declaration_is_rejected():
     assert "plain reading" in decoded
     assert name in {"utf-8", "cp1252"}
     assert "unknown_charset" in {item.code for item in diagnostics}
+
+
+# --- Wave 1 · Task 1.3 review: WHATWG label -> encoding mapping (finding 5) ---
+
+
+def _codes(diagnostics):
+    return {item.code for item in diagnostics}
+
+
+@pytest.mark.parametrize("via", ["http", "meta"])
+def test_review5_gb2312_label_round_trips_chinese(via):
+    text = "\u4e2d\u6587\u6d4b\u8bd5\u62a5\u544a"  # 中文测试报告
+    body = f"<main><p>{text}</p></main>".encode("gb2312")
+    if via == "http":
+        decoded, _, diagnostics = decode(body, "html", http_charset="gb2312")
+    else:
+        decoded, _, diagnostics = decode(b'<meta charset="gb2312">' + body, "html")
+    assert text in decoded
+    assert "unknown_charset" not in _codes(diagnostics)
+
+
+@pytest.mark.parametrize(
+    ("label", "text", "codec"),
+    [
+        ("windows-31j", "\u65e5\u672c\u8a9e\u306e\u5831\u544a", "cp932"),
+        ("iso-8859-9", "\u011fe\u015fit \u0130stanbul", "cp1254"),
+        ("tis-620", "\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22", "cp874"),
+        ("big5-hkscs", "\u9999\u6e2f\u5831\u544a", "big5hkscs"),
+        (" GB2312 ", "\u4e2d\u6587", "gb2312"),
+        ("Shift_JIS", "\u65e5\u672c", "cp932"),
+        ("euc-kr", "\ud55c\uad6d\uc5b4", "cp949"),
+        ("x-mac-cyrillic", "\u0420\u0443\u0441", "mac_cyrillic"),
+    ],
+)
+def test_review5_whatwg_labels_decode(label, text, codec):
+    payload = f"<main><p>{text}</p></main>".encode(codec)
+    decoded, _, diagnostics = decode(payload, "html", http_charset=label)
+    assert text in decoded
+    assert "unknown_charset" not in _codes(diagnostics)
+
+
+@pytest.mark.parametrize("label", ["latin1", "iso-8859-1", "us-ascii", "ASCII"])
+def test_review5_latin1_family_maps_to_windows_1252_without_diagnostic(label):
+    payload = f'<meta charset="{label}"><p>caf\xe9 \x93q\x94</p>'.encode("latin-1")
+    decoded, name, diagnostics = decode(payload, "html")
+    assert "caf\u00e9 \u201cq\u201d" in decoded
+    assert name == "cp1252"
+    assert not diagnostics
+
+
+@pytest.mark.parametrize(
+    "label", ["utf-7", "iso-2022-kr", "hz-gb-2312", "replacement", "x-user-defined"]
+)
+def test_review5_refused_labels_fall_back(label):
+    payload = f'<meta charset="{label}"><p>+IKw- plain</p>'.encode("ascii")
+    decoded, name, diagnostics = decode(payload, "html")
+    assert "+IKw- plain" in decoded
+    assert name == "utf-8"
+    assert "unknown_charset" in _codes(diagnostics)
+
+
+def test_review5_meta_utf16_label_is_treated_as_utf8():
+    # WHATWG prescan: a <meta> naming UTF-16 is necessarily wrong for an
+    # ASCII-compatible byte stream, so it is read as UTF-8.
+    payload = '<meta charset="utf-16le"><p>caf\u00e9</p>'.encode()
+    payload += b" " * (len(payload) % 2)  # even length: utf-16le decodes strictly
+    assert len(payload) % 2 == 0
+    decoded, name, diagnostics = decode(payload, "html")
+    assert "caf\u00e9" in decoded
+    assert name == "utf-8"
+    assert not diagnostics
