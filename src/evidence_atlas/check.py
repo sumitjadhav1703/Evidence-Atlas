@@ -15,22 +15,88 @@ from .anchors import CITATION, anchor, normalize_text
 from .models import Evidence
 
 _STATUSES = ("verified", "not_found", "anchor_missing", "quote_mismatch")
-_ESCAPE = rf"\\([{re.escape(punctuation)}“”])"
+_ESCAPE = rf"\\([{re.escape(punctuation)}“”„])"
 _ESCAPED_PUNCTUATION = re.compile(_ESCAPE)
 _MARKDOWN = MarkdownIt("commonmark").disable("inline")
 _LINE_END = re.compile(r"\r\n?|\n")
+_QUOTE_OPENERS = '["“„]'
 _BLANK_LINE = re.compile(r"(?m)^[ \t]*\r?\n")
 _TICKS = re.compile(r"`+")
 _INLINE = re.compile(rf"{_ESCAPE}|(?P<code>`+)|(?P<comment><!--)")
 _PROSE_BREAK = re.compile(r"(?m)^[^\S\n]*\n|\x01+")
 _ITEM = re.compile(
-    rf'{_ESCAPE}|(?P<quote>"(?:\\[\s\S]|[^"\\])*"|“(?:\\[\s\S]|[^“”\\])*”)'
-    rf"|(?P<citation>{CITATION.pattern})"
+    rf"{_ESCAPE}|(?P<quote>{_QUOTE_OPENERS})|(?P<citation>{CITATION.pattern})"
 )
+# Trivial punctuation that may sit between a closing quote and its anchor.
+_LINK_GAP = re.compile(r"[\s.,;:()\u2014\u2013-]*")
 _MAX_FUZZY_QUOTE = 160
 _MAX_FUZZY_PREFIX = 640
 _MAX_FUZZY_BLOCKS = 64
 _MAX_FUZZY_COMPARISONS = 1024
+
+
+class _Quotes:
+    """Where the quote opened at each offset of one prose section would end.
+
+    Every opener's span depends only on the text after it, so the earliest
+    opener in reading order wins and nothing inside its span can open,
+    close or steal a quote outside it:
+
+    * a straight quote closes at the next unescaped straight quote;
+    * a curly quote “ closes at the matching ”, with inner “…” pairs nested
+      and „ read as an ordinary character;
+    * a low quote „ closes at the next “ or ” (German and Polish styles).
+
+    Spans are computed right to left in one pass per section, so adversarial
+    runs of unclosed quotes stay linear and no quote crosses a section.
+    """
+
+    def __init__(self, text: str, start: int, end: int) -> None:
+        self.text = text
+        self.start = start
+        size = end - start
+        live = [True] * size  # False for a backslash and the character it escapes
+        index = 0
+        while index < size:
+            if text[start + index] == "\\":
+                live[index] = False
+                if index + 1 < size:
+                    live[index + 1] = False
+                index += 2
+            else:
+                index += 1
+        # next_straight[i] / next_high[i]: first live " / “” at or after i.
+        # curly[i]: the ” that closes a “ whose content starts at i.
+        self.next_straight = [-1] * (size + 1)
+        self.next_high = [-1] * (size + 1)
+        self.curly = [-1] * (size + 1)
+        for index in range(size - 1, -1, -1):
+            char = text[start + index] if live[index] else ""
+            self.next_straight[index] = (
+                index if char == '"' else self.next_straight[index + 1]
+            )
+            self.next_high[index] = (
+                index if char in ("“", "”") else self.next_high[index + 1]
+            )
+            if char == "”":
+                self.curly[index] = index
+            elif char == "“":
+                inner = self.curly[index + 1]
+                self.curly[index] = -1 if inner < 0 else self.curly[inner + 1]
+            else:
+                self.curly[index] = self.curly[index + 1]
+
+    def end(self, position: int) -> int | None:
+        """Return the end of the quote opened at ``position``, or None."""
+        opener = self.text[position]
+        if opener == '"':
+            table = self.next_straight
+        elif opener == "„":
+            table = self.next_high
+        else:
+            table = self.curly
+        close = table[position - self.start + 1]
+        return None if close < 0 else self.start + close + 1
 
 
 @dataclass(frozen=True)
@@ -50,7 +116,13 @@ def _markdown_spans(report: str):
 
 
 def _literal_ranges(report: str):
-    """Yield literal spans in order, giving precedence to their opening marker."""
+    """Yield literal spans in order, giving precedence to their opening marker.
+
+    Code spans pair backticks exactly as CommonMark does, regardless of
+    quotes, so the checker masks what a reader sees as code and nothing else.
+    A quote whose backtick pairs outside it therefore fails closed; authors
+    escape such backticks (\\`) to quote them.
+    """
     blocks = []
     boundaries = {match.start() for match in _BLANK_LINE.finditer(report)}
     for start, end, kind in _markdown_spans(report):
@@ -67,13 +139,20 @@ def _literal_ranges(report: str):
         if token.lastgroup is not None
     )
     covered_until = 0
+    comment_closers = True
     for start, end, kind, value in merge(blocks, inline, key=lambda event: event[0]):
         if start < covered_until:
             continue
         if kind == "comment":
-            close = report.find("-->", end)
-            covered_until = close + 3 if close >= 0 else len(report)
-            yield start, covered_until, "\0"
+            # An unclosed opener is literal text, never a mask for the rest
+            # of the report. Once no closer remains, later openers skip the
+            # search so many unclosed openers stay linear.
+            close = report.find("-->", end) if comment_closers else -1
+            if close >= 0:
+                covered_until = close + 3
+                yield start, covered_until, "\0"
+            else:
+                comment_closers = False
         elif kind == "block":
             covered_until = end
             yield start, end, "\x01"
@@ -110,27 +189,44 @@ def _references(report: str):
         pending = None
         linked = False
         previous_end = 0
-        for item in _ITEM.finditer(prose, section_start, section_end):
-            if item.lastgroup is None:
+        position = section_start
+        quotes = _Quotes(prose, section_start, section_end)
+        while item := _ITEM.search(prose, position, section_end):
+            start = item.start()
+            position = item.end()
+            kind = item.lastgroup
+            if kind is None:
                 continue
+            closed = True
+            if kind == "quote":
+                close = quotes.end(start)
+                if close is None and prose[start] == '"':
+                    # A lone straight quote is usually an inch or ditto mark.
+                    continue
+                if close is None:
+                    # An unclosed curly or low quote fails closed: its text
+                    # runs to the section end and is reported, so an inner
+                    # quote cannot verify in its place.
+                    close, closed = section_end, False
+                position = close
             if pending and (
-                item.lastgroup == "quote" or prose[previous_end : item.start()].strip()
+                kind == "quote" or not _LINK_GAP.fullmatch(prose, previous_end, start)
             ):
                 if not linked:
                     yield pending
                 pending = None
-            if item.lastgroup == "quote":
+            if kind == "quote":
                 quote = _ESCAPED_PUNCTUATION.sub(
-                    r"\1", report[item.start() + 1 : item.end() - 1]
+                    r"\1", report[start + 1 : position - 1 if closed else position]
                 )
-                pending = _Reference(item.start(), quote=quote)
+                pending = _Reference(start, quote=quote)
                 linked = False
             elif pending:
                 yield _Reference(pending.offset, item["citation"][1:-1], pending.quote)
                 linked = True
             else:
-                yield _Reference(item.start(), item["citation"][1:-1])
-            previous_end = item.end()
+                yield _Reference(start, item["citation"][1:-1])
+            previous_end = position
         if pending and not linked:
             yield pending
         section_start = next_section
@@ -193,6 +289,9 @@ def verify_report(evidence: Evidence, report: str, fuzzy: float | None = None) -
         raise ValueError(
             "The approximate similarity threshold must be greater than 0 and at most 1."
         )
+    # Line and column positions are unchanged by folding CR and CRLF to LF,
+    # and every downstream scanner then sees one line-ending style.
+    report = _LINE_END.sub("\n", report)
     blocks = _blocks(evidence)
     fuzzy_search = _Approximate(fuzzy) if fuzzy is not None else None
     lines = [0, *(match.end() for match in re.finditer(r"\n", report))]

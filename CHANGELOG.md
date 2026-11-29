@@ -2,6 +2,21 @@
 
 All notable changes to Evidence Atlas are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). The owner may change the release date before tagging.
 
+## [Unreleased]
+
+### Fixed
+
+- `eatlas check` no longer treats an unclosed `<!--` as a comment that hides the rest of the report. Before, a fabricated quote anywhere after it was skipped and the report could pass.
+- A quote stays linked to its anchor across trivial punctuation: `"quote". [S1#B1]`, `"quote", [S1#B1]` and `"quote" ([S1#B1])` now verify.
+- `„…“` and `„…”` quotes are checked, and nested curly quotes no longer end at the inner quote. The quote that opens first in reading order wins, so quote marks inside it cannot open or close other quotes. `\„` is a literal low quote, like `\“`.
+- An unclosed curly (`“`) or low (`„`) quote now fails as an unanchored quote, instead of being read as prose with its text unchecked. A quote never crosses a blank line or a code block, so a quotation that spans paragraphs, opening `“` on each and closing `”` only on the last, now fails. Quote each paragraph separately. To write a literal mark in prose, escape it as `\“` or `\„`. A lone straight quote, such as an inch mark, is still prose.
+- `verify_report` counts line numbers correctly for CR-only and CRLF line endings. It now reads every line ending as LF, so a multi-line `quote` in its result contains `\n` where the input had `\r\n`. `eatlas check` output is unchanged.
+
+### Security
+
+- Text normalization drops invisible characters that do not change the sequence of characters a reader sees: soft hyphens, zero-width spaces and joiners, word joiners, byte-order marks and Unicode tag characters. They can no longer break a verbatim quote. Bidirectional controls are kept, because they reorder visible text, so a quote that differs from its source only by them still fails.
+- Injection detection ignores all format characters, including bidirectional controls. It also decodes text hidden in Unicode tag characters and flags chat-template role markers (`<|im_start|>` and similar), tool-call tags, and requests to reveal the system prompt. The flag is a warning (`injection_suspected`) and can fire on documentation that discusses these markers.
+
 ## [0.1.0] - 2026-11-29
 
 ### Added
