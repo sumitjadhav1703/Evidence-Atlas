@@ -24,6 +24,7 @@ import sys
 import tempfile
 from collections import defaultdict
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from importlib import metadata
 from pathlib import Path
 
@@ -42,15 +43,32 @@ SYSTEMS = ("evidence_atlas", "trafilatura_baseline")
 CITATION_TEST = "tests/test_m2_citations.py::test_seeded_fake_citation_detection_precision_and_recall"
 SUMMARY = re.compile(
     r"(\d+) seeded reports: (\d+) injected errors correctly detected, "
+    r"(?:(\d+) injected errors misclassified, )?"
     r"(\d+) invalid claims marked verified, (\d+) valid controls verified, "
     r"(\d+) false alarms, precision=([\d.]+)%, recall=([\d.]+)%"
 )
 
 
-def write_report(path: Path, report: dict) -> None:
+def write_atomic(path: Path, data: bytes) -> None:
+    """Write data to a sibling temporary file, then rename it over path."""
     path.parent.mkdir(parents=True, exist_ok=True)
+    handle, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        # mkstemp creates 0600; keep the readable mode of a normal file.
+        os.chmod(temporary, path.stat().st_mode & 0o777 if path.exists() else 0o644)
+        os.replace(temporary, path)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
+
+
+def write_report(path: Path, report: dict) -> None:
     data = (json.dumps(report, indent=2, sort_keys=True) + "\n").encode("utf-8")
-    path.write_bytes(data)
+    write_atomic(path, data)
 
 
 def version_of(name: str) -> str | None:
@@ -218,6 +236,10 @@ def combine(rows: Sequence[dict]) -> dict:
     }
 
 
+def capture_workers() -> int:
+    return max(1, min(8, os.cpu_count() or 1))
+
+
 def run_quality(per_kind: int | None, tokens: bool, workdir: Path) -> dict:
     labels = load_labels(per_kind)
     encoder, token_status = token_encoder(tokens)
@@ -225,13 +247,24 @@ def run_quality(per_kind: int | None, tokens: bool, workdir: Path) -> dict:
     table_scores = {
         "tables_expected": 0,
         "tables_exact": 0,
+        "tables_extra": 0,
         "cells_expected": 0,
         "cells_matched": 0,
     }
-    for position, item in enumerate(labels):
+    # The CLI captures run as parallel subprocesses. map() keeps label order,
+    # and the baseline and scoring stay sequential in this thread.
+    with ThreadPoolExecutor(max_workers=capture_workers()) as pool:
+        captures = list(
+            pool.map(
+                lambda pair: capture(
+                    CORPUS / pair[1]["file"], workdir / f"run-{pair[0]:03d}"
+                ),
+                enumerate(labels),
+            )
+        )
+    for item, (evidence, markdown) in zip(labels, captures, strict=True):
         fixture = CORPUS / item["file"]
         html = fixture.read_text(encoding="utf-8")
-        evidence, markdown = capture(fixture, workdir / f"run-{position:03d}")
         baseline = trafilatura_markdown(html)
         row = {
             "file": item["file"],
@@ -354,12 +387,20 @@ def parse_citation_summary(output: str) -> dict:
     match = SUMMARY.search(output)
     if match is None:
         raise ValueError("no seeded-citation summary line in the test output")
-    reports, detected, false_verified, controls, alarms, precision, recall = (
-        match.groups()
-    )
+    (
+        reports,
+        detected,
+        misclassified,
+        false_verified,
+        controls,
+        alarms,
+        precision,
+        recall,
+    ) = match.groups()
     return {
         "reports": int(reports),
         "errors_detected": int(detected),
+        "misclassified": None if misclassified is None else int(misclassified),
         "false_verifications": int(false_verified),
         "controls_verified": int(controls),
         "false_alarms": int(alarms),
@@ -422,6 +463,10 @@ def print_perf(report: dict) -> None:
     )
 
 
+def shown(value) -> str:
+    return "n/a" if value is None else str(value)
+
+
 def print_research(report: dict) -> None:
     print(report["label"])
     header = (
@@ -430,12 +475,14 @@ def print_research(report: dict) -> None:
     )
     print(header)
     for depth, part in report["summary"].items():
-        verified = part["claims_verified_share"]
         print(
-            f"{depth:<10}{part['topics']:>7}{part['sources_collected_mean']:>9}"
-            f"{part['relevance_mean']:>11}{part['fact_coverage_mean']:>10}"
-            f"{verified if verified is not None else 'n/a':>10}"
-            f"{part['elapsed_seconds_mean']:>9}{part['requests_mean']:>10}"
+            f"{depth:<10}{shown(part['topics']):>7}"
+            f"{shown(part['sources_collected_mean']):>9}"
+            f"{shown(part['relevance_mean']):>11}"
+            f"{shown(part['fact_coverage_mean']):>10}"
+            f"{shown(part['claims_verified_share']):>10}"
+            f"{shown(part['elapsed_seconds_mean']):>9}"
+            f"{shown(part['requests_mean']):>10}"
         )
     print(f"tokens: {report['tokens']['status']}")
 
@@ -505,7 +552,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "tokens": {
                 "status": token_status,
                 "tokenizer": "cl100k_base",
-                "label": TOKEN_LABEL,
+                "label": research.TOKEN_LABEL,
             },
             "rows": rows,
             "summary": research.summarize(rows),

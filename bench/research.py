@@ -66,6 +66,12 @@ TOPICS = [
     {"host": "moths.test", "phrase": "night moth trapping", "unit": "moth species"},
     {"host": "wells.test", "phrase": "valley well levels", "unit": "monitoring wells"},
 ]
+TOKEN_LABEL = (
+    "indicative: cl100k_base counts of INDEX.md and of every .md and .json file in "
+    "each evidence pack on synthetic sites; the report written for eatlas check is "
+    "kept outside the pack and not counted; other tokenizers will differ"
+)
+CHECK_EXIT_CODES = frozenset({0, 4})  # all verified, or some claims failed
 OFF_TOPIC = ("Garden furniture sale", "Privacy policy and cookies")
 
 
@@ -192,49 +198,64 @@ def pack_tokens(run: Path, encoder) -> tuple[int | None, int | None]:
     return index, total
 
 
-def measure(index: int, depth: str, workdir: Path, encoder) -> dict:
-    topic = TOPICS[index]
-    pages, facts = site(index)
-    origin = Origin([topic["host"]], 0.0, lambda host, path: pages.get(path))
-    origin.start()
-    try:
-        port = origin.port
-        seeds = [
-            {"url": f"http://{topic['host']}:{port}/s{n}", "why": "synthetic seed"}
-            for n in range(1, SEEDS + 1)
-        ]
-        seeds_file = workdir / f"seeds-{index}.json"
-        seeds_file.write_text(json.dumps(seeds), encoding="utf-8")
-        run = workdir / f"run-{index}-{depth}"
-        command = [
-            sys.executable,
-            str(BENCH / "collect_cli.py"),
-            str(port),
-            topic["host"],
-            "collect",
-            "--seeds",
-            str(seeds_file),
-            "--topic",
-            topic["phrase"],
-            "--depth",
-            depth,
-            "--allow-http",
-            "--out",
-            str(run),
-            "--json",
-        ]
-        started = time.perf_counter()
-        done = subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=300,
-            env={**os.environ, "EATLAS_FIXED_CLOCK": CLOCK},
+def check_claims(report: Path, run: Path) -> int:
+    """Run eatlas check and return the verified count, after checking its exit code."""
+    command, _ = cli_command()
+    check = subprocess.run(
+        [*command, "check", str(report), "--run", str(run), "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    if check.returncode not in CHECK_EXIT_CODES:
+        raise RuntimeError(
+            f"check exited {check.returncode}: {check.stderr.strip()[-300:]}"
         )
-        elapsed = time.perf_counter() - started
-    finally:
-        origin.stop()
+    return json.loads(check.stdout)["counts"]["verified"]
+
+
+def measure(index: int, depth: str, workdir: Path, encoder, origin) -> dict:
+    """Collect one topic at one depth from an origin that is already serving it."""
+    topic = TOPICS[index]
+    _, facts = site(index)
+    port = origin.port
+    seeds = [
+        {"url": f"http://{topic['host']}:{port}/s{n}", "why": "synthetic seed"}
+        for n in range(1, SEEDS + 1)
+    ]
+    seeds_file = workdir / f"seeds-{index}.json"
+    seeds_file.write_text(json.dumps(seeds), encoding="utf-8")
+    run = workdir / f"run-{index}-{depth}"
+    command = [
+        sys.executable,
+        str(BENCH / "collect_cli.py"),
+        str(port),
+        topic["host"],
+        "collect",
+        "--seeds",
+        str(seeds_file),
+        "--topic",
+        topic["phrase"],
+        "--depth",
+        depth,
+        "--allow-http",
+        "--out",
+        str(run),
+        "--json",
+    ]
+    requests_before = origin.stats()["requests_total"]
+    started = time.perf_counter()
+    done = subprocess.run(
+        command,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=300,
+        env={**os.environ, "EATLAS_FIXED_CLOCK": CLOCK},
+    )
+    elapsed = time.perf_counter() - started
+    requests = origin.stats()["requests_total"] - requests_before
     if done.returncode not in {0, 3}:
         raise RuntimeError(
             f"collect exited {done.returncode}: {done.stderr.strip()[-300:]}"
@@ -244,20 +265,14 @@ def measure(index: int, depth: str, workdir: Path, encoder) -> dict:
     ok = [source for source in manifest["sources"] if source["outcome"] == "ok"]
     relevant = [s for s in ok if is_relevant(urlsplit(s["final_url"] or s["url"]).path)]
     found = facts_in_evidence(facts, evidence)
+    # Measure the pack before anything else is written near it. The report
+    # lives outside the run directory so it is never counted as pack tokens.
+    index_tokens, total_tokens = pack_tokens(run, encoder)
     claims_verified = 0
     if found:
-        report = run / "report.md"
+        report = workdir / f"report-{index}-{depth}.md"
         report.write_text(build_report(found, facts), encoding="utf-8", newline="\n")
-        command, _ = cli_command()
-        check = subprocess.run(
-            [*command, "check", str(report), "--run", str(run), "--json"],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=120,
-        )
-        claims_verified = json.loads(check.stdout)["counts"]["verified"]
-    index_tokens, total_tokens = pack_tokens(run, encoder)
+        claims_verified = check_claims(report, run)
     return {
         "topic": topic["phrase"],
         "depth": depth,
@@ -267,7 +282,7 @@ def measure(index: int, depth: str, workdir: Path, encoder) -> dict:
         "claims_total": len(found),
         "claims_verified": claims_verified,
         "elapsed_seconds": round(elapsed, 3),
-        "requests_total": origin.stats()["requests_total"],
+        "requests_total": requests,
         "index_tokens": index_tokens,
         "pack_tokens": total_tokens,
     }
@@ -280,6 +295,15 @@ def run_research(smoke: bool, encoder) -> list[dict]:
     rows = []
     with tempfile.TemporaryDirectory(prefix="eatlas-research-") as directory:
         for index in indexes:
-            for depth in DEPTHS:
-                rows.append(measure(index, depth, Path(directory), encoder))
+            pages, _ = site(index)
+            # One origin per topic serves all three depths.
+            origin = Origin(
+                [TOPICS[index]["host"]], 0.0, lambda host, path, p=pages: p.get(path)
+            )
+            origin.start()
+            try:
+                for depth in DEPTHS:
+                    rows.append(measure(index, depth, Path(directory), encoder, origin))
+            finally:
+                origin.stop()
     return rows

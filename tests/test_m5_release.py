@@ -52,13 +52,29 @@ def test_both_skills_declare_the_project_version():
         assert match and match.group(1) == VERSION, skill
 
 
+def changelog_current_sections(text: str) -> str:
+    """The Unreleased and current-version sections; older releases keep old pins."""
+    keep = []
+    current = True
+    for section in re.split(r"(?m)^(?=## \[)", text):
+        heading = section.split("\n", 1)[0]
+        if heading.startswith("## ["):
+            current = heading.startswith(("## [Unreleased]", f"## [{VERSION}]"))
+        if current:
+            keep.append(section)
+    return "".join(keep)
+
+
 def test_every_package_pin_in_skills_launchers_and_docs_matches():
     pins = {}
     for path in text_files(PLUGIN, ROOT / "docs"):
         for found in PIN.findall(path.read_text(encoding="utf-8")):
             pins.setdefault(found, []).append(path.relative_to(ROOT).as_posix())
     for name in ("README.md", "CHANGELOG.md", "docs/dev/RELEASE.md"):
-        for found in PIN.findall((ROOT / name).read_text(encoding="utf-8")):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        if name == "CHANGELOG.md":
+            text = changelog_current_sections(text)
+        for found in PIN.findall(text):
             pins.setdefault(found, []).append(name)
     assert pins, "expected at least one pinned launcher command"
     assert set(pins) == {VERSION}, pins
@@ -115,3 +131,15 @@ def test_plugin_manifests_agree_on_name_and_description():
         data = json.loads((PLUGIN / other / "plugin.json").read_text(encoding="utf-8"))
         assert data["name"] == portable["name"]
         assert data["description"] == portable["description"]
+
+
+def test_changelog_pins_are_checked_only_in_the_current_sections():
+    # M28: scanning the whole CHANGELOG would fail on the first version bump,
+    # because older release sections legitimately name older pins.
+    text = changelog_current_sections(
+        "# Changelog\n\n## [Unreleased]\n\nevidence-atlas==9.9.9\n\n"
+        f"## [{VERSION}] - 2026-01-01\n\nuse evidence-atlas=={VERSION}\n\n"
+        "## [0.0.1] - 2025-01-01\n\nuse evidence-atlas==0.0.1\n"
+    )
+    assert "0.0.1" not in text
+    assert f"evidence-atlas=={VERSION}" in text and "9.9.9" in text

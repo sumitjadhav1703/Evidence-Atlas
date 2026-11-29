@@ -105,7 +105,7 @@ def test_unavailable_tokenizer_is_reported_not_substituted(run, monkeypatch):
 
 def test_a_working_tokenizer_reports_measured(run, monkeypatch):
     class Encoder:
-        def encode(self, text):
+        def encode(self, text, **_options):
             return text.split()
 
     monkeypatch.setattr(run, "load_encoder", Encoder)
@@ -114,7 +114,8 @@ def test_a_working_tokenizer_reports_measured(run, monkeypatch):
 
 
 LINE = (
-    "100 seeded reports: 100 injected errors correctly detected, 0 invalid claims "
+    "100 seeded reports: 100 injected errors correctly detected, 0 injected errors "
+    "misclassified, 0 invalid claims "
     "marked verified, 100 valid controls verified, 0 false alarms, precision=100.0%, "
     "recall=100.0%"
 )
@@ -124,12 +125,18 @@ def test_seeded_citation_summary_line_is_parsed(run):
     assert run.parse_citation_summary(f"noise\n{LINE}\n.") == {
         "reports": 100,
         "errors_detected": 100,
+        "misclassified": 0,
         "false_verifications": 0,
         "controls_verified": 100,
         "false_alarms": 0,
         "precision_percent": 100.0,
         "recall_percent": 100.0,
     }
+
+
+def test_a_summary_line_without_misclassifications_still_parses(run):
+    old = LINE.replace("0 injected errors misclassified, ", "")
+    assert run.parse_citation_summary(old)["misclassified"] is None
 
 
 def test_missing_citation_summary_is_an_error(run):
