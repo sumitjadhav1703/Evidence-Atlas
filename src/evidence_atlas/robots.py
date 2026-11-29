@@ -98,10 +98,15 @@ def parse_robots(data: bytes) -> RobotsRules:
         if not separator:
             continue
         directive, value = directive.strip(" \t").lower(), value.strip(" \t")
-        if directive == "user-agent" and _USER_AGENT.fullmatch(value):
+        if directive == "user-agent":
+            # Any user-agent line after a rule starts a new group, even when
+            # its token (such as "GPTBot/1.0") is not one this crawler
+            # matches, so that group's rules never bleed into ours.
             if saw_rule:
                 group = set()
                 saw_rule = False
+            if not _USER_AGENT.fullmatch(value):
+                continue
             value = value.lower()
             has_exact_group |= value == token
             if value in rules:

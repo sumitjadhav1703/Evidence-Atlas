@@ -10,11 +10,15 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 - A quote stays linked to its anchor across trivial punctuation: `"quote". [S1#B1]`, `"quote", [S1#B1]` and `"quote" ([S1#B1])` now verify.
 - `„…“` and `„…”` quotes are checked, and nested curly quotes no longer end at the inner quote. The quote that opens first in reading order wins, so quote marks inside it cannot open or close other quotes. `\„` is a literal low quote, like `\“`.
 - An unclosed curly (`“`) or low (`„`) quote now fails as an unanchored quote, instead of being read as prose with its text unchecked. A quote never crosses a blank line or a code block, so a quotation that spans paragraphs, opening `“` on each and closing `”` only on the last, now fails. Quote each paragraph separately. To write a literal mark in prose, escape it as `\“` or `\„`. A lone straight quote, such as an inch mark, is still prose.
+- A robots.txt `User-agent` line for another crawler whose token contains digits, slashes or a version (`GPTBot/1.0`, `MJ12bot`) now starts a new group. Before, that crawler's rules were applied to Evidence Atlas.
+- `--scope seeds-only` no longer follows a seed's redirect to another host on the same registrable domain. Only the seed origins, and the HTTPS upgrade of an HTTP seed, are admitted.
+- A robots.txt larger than 500 KiB is applied from its first 500 KiB, without the line cut at the limit, as RFC 9309 asks. Before, the whole origin was deferred. A robots.txt client error other than 401, 403 or 429 (for example 400 or 418) now places no restriction, as for 404.
 - `verify_report` counts line numbers correctly for CR-only and CRLF line endings. It now reads every line ending as LF, so a multi-line `quote` in its result contains `\n` where the input had `\r\n`. `eatlas check` output is unchanged.
 
 ### Security
 
 - Text normalization drops invisible characters that do not change the sequence of characters a reader sees: soft hyphens, zero-width spaces and joiners, word joiners, byte-order marks and Unicode tag characters. They can no longer break a verbatim quote. Bidirectional controls are kept, because they reorder visible text, so a quote that differs from its source only by them still fails.
+- Collection also refuses the deprecated 6to4 relay anycast range `192.88.99.0/24`. A guarded connector built without a resolver now closes the resolver it created.
 - Injection detection ignores all format characters, including bidirectional controls. It also decodes text hidden in Unicode tag characters and flags chat-template role markers (`<|im_start|>` and similar), tool-call tags, and requests to reveal the system prompt. The flag is a warning (`injection_suspected`) and can fire on documentation that discusses these markers.
 
 ## [0.1.0] - 2026-11-29

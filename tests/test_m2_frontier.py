@@ -24,3 +24,27 @@ def test_missing_local_public_suffix_data_never_triggers_a_download(monkeypatch)
 
     assert scope.admits(seed)
     assert not scope.admits(sibling)
+
+
+def test_h2_seeds_only_scope_admits_only_seed_origins() -> None:
+    seed = URL("https://www.atlas-fixture.co.uk/research")
+    scope = SeedScope([seed], "seeds-only")
+
+    assert scope.admits(seed)
+    assert scope.admits(URL("https://www.atlas-fixture.co.uk/other"))
+    assert not scope.admits(URL("https://cdn.atlas-fixture.co.uk/research"))
+    assert not scope.admits(URL("https://atlas-fixture.co.uk/research"))
+    assert not scope.admits(URL("https://www.atlas-fixture.co.uk:8443/research"))
+
+
+def test_h2_seeds_only_admits_the_https_upgrade_of_an_http_seed() -> None:
+    scope = SeedScope([URL("http://www.atlas-fixture.co.uk/research")], "seeds-only")
+
+    assert scope.admits(URL("https://www.atlas-fixture.co.uk/research"))
+    assert not scope.admits(URL("https://cdn.atlas-fixture.co.uk/research"))
+
+
+def test_same_domain_scope_still_admits_sibling_subdomains() -> None:
+    scope = SeedScope([URL("https://www.atlas-fixture.co.uk/research")], "same-domain")
+
+    assert scope.admits(URL("https://cdn.atlas-fixture.co.uk/research"))

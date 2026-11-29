@@ -7,8 +7,8 @@ The owner stated that all 67 findings were verified against `main` at `8e81b30`.
 | ID | Task | Regression test | Observed before the fix | Status | PR |
 | --- | --- | --- | --- | --- | --- |
 | C1 | 1.1 | `test_m2_citations.py::test_c1_unclosed_comment_does_not_mask_the_rest_of_the_report` | Prose variant returned zero checks; quote variant returned `verified` (exit 0) with a fabricated quote below the unclosed `<!--` | FIXED | 1 |
-| H1 | 1.2 | | | OPEN | |
-| H2 | 1.2 | | | OPEN | |
+| H1 | 1.2 | `test_m2_fetch.py::test_h1_robots_groups_do_not_bleed_across_unusual_agent_tokens` | `Disallow: /research` for `MJ12bot`, `360Spider`, `Baiduspider/2.0`, `GPTBot/1.0` and `AhrefsBot/7.0` leaked into the `*` and `EvidenceAtlas` groups and blocked the page (10 cases) | FIXED | 2 |
+| H2 | 1.2 | `test_m2_fetch.py::test_h2_seeds_only_rejects_a_redirect_to_a_sibling_subdomain`, `test_m2_frontier.py::test_h2_*` | A `seeds-only` seed on `www.` redirected to `cdn.` on the same registrable domain, and the crawler fetched the sibling's robots.txt; `SeedScope.admits` accepted sibling hosts | FIXED | 2 |
 | H3 | 1.3 | | | OPEN | |
 | H4 | 1.3 | | | OPEN | |
 | H5 | 1.3 | | | OPEN | |
@@ -28,9 +28,9 @@ The owner stated that all 67 findings were verified against `main` at `8e81b30`.
 | H19 | 5.2 | | | OPEN | |
 | H20 | 5.2 | | | OPEN | |
 | H21 | 5.2 | | Coverage only, per the owner | OPEN (COVERAGE_ADDED expected) | |
-| M1 | 1.2 | | | OPEN | |
+| M1 | 1.2 | `test_m2_fetch.py::test_m1_*` | robots.txt over 500 KiB deferred the origin (`deferred` instead of `blocked_robots`); HTTP 400, 405, 418 and 451 on robots.txt deferred the origin | FIXED | 2 |
 | M2 | 3.2a | | | OPEN | |
-| M3 | 1.2 | | | OPEN | |
+| M3 | 1.2 | `test_m2_fetch.py::test_m3_guarded_urls_round_trip_to_the_same_canonical_key` | Did not reproduce. Every final URL comes from `guard_url()`, and a 200,000-case fuzz found no string whose canonical key changes when re-parsed without `encoded=True`. A collect probe with `%7E` and `%2F` aliases produced one source, as expected. A guard test pins the round-trip property | NOT_REPRODUCED | 2 |
 | M4 | 1.3 | | | OPEN | |
 | M5 | 1.3 | | | OPEN | |
 | M6 | 1.3 | | | OPEN | |
@@ -56,7 +56,7 @@ The owner stated that all 67 findings were verified against `main` at `8e81b30`.
 | M26 | 5.1 | | | OPEN | |
 | M27 | 5.1 | | | OPEN | |
 | M28 | 5.1 / 5.2 | | | OPEN | |
-| L1 | 1.2 | | | OPEN | |
+| L1 | 1.2 | `test_m2_fetch.py::test_l1_*` | `https://192.88.99.1/` was requested; `create_guarded_connector()` with no resolver never closed the resolver it created | FIXED | 2 |
 | L2 | 1.3 | | | OPEN | |
 | L3 | 2.2 | | | OPEN | |
 | L4 | 1.3 | | | OPEN | |

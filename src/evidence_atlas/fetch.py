@@ -377,15 +377,23 @@ class Fetcher:
                 response = await self._follow(
                     url.origin().with_path(ROBOTS_PATH), robots=True
                 )
-                if response.status in {404, 410}:
-                    origin.rules = RobotsRules()
-                elif response.status in {401, 403}:
+                status = response.status
+                if status in {401, 403}:
                     origin.robots_failure = (
                         "blocked_robots",
-                        f"robots.txt returned HTTP {response.status}",
+                        f"robots.txt returned HTTP {status}",
                     )
+                elif status is not None and 400 <= status < 500 and status != 429:
+                    # RFC 9309 section 2.3.1.3: an unavailable robots.txt
+                    # (client error) places no restriction. Access errors
+                    # (401, 403) stay blocked and 429 stays deferred.
+                    origin.rules = RobotsRules()
                 elif response.outcome in {"ok", "empty"}:
                     origin.rules = parse_robots(response.data)
+                elif response.outcome == "size_capped":
+                    # RFC 9309 section 2.5: parse at least the first 500 KiB.
+                    # Drop the final line, which may be cut mid-rule.
+                    origin.rules = parse_robots(response.data.rpartition(b"\n")[0])
                 else:
                     outcome = (
                         "blocked_policy"

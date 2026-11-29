@@ -983,3 +983,183 @@ def test_fetcher_ignores_inherited_proxy_and_maps_resolver_policy(monkeypatch) -
 
     assert asyncio.run(run()).outcome == "blocked_policy"
     assert hosts == ["evidence.test"]
+
+
+# --- Audit Wave 1, task 1.2 regressions (H1, H2, M1, M3, L1) ---
+
+
+@pytest.mark.parametrize(
+    "agent",
+    ["MJ12bot", "360Spider", "Baiduspider/2.0", "GPTBot/1.0", "AhrefsBot/7.0"],
+)
+@pytest.mark.parametrize("own_group", ["*", "EvidenceAtlas"])
+def test_h1_robots_groups_do_not_bleed_across_unusual_agent_tokens(
+    agent, own_group
+) -> None:
+    from yarl import URL
+
+    from evidence_atlas.robots import parse_robots
+
+    rules = parse_robots(
+        f"User-agent: {own_group}\nDisallow: /private\n\n"
+        f"User-agent: {agent}\nDisallow: /research\n".encode()
+    )
+
+    assert rules.allows(URL(PAGE))
+    assert not rules.allows(URL(f"{ORIGIN}/private"))
+
+
+def test_h1_consecutive_agent_lines_still_share_one_group() -> None:
+    from yarl import URL
+
+    from evidence_atlas.robots import parse_robots
+
+    rules = parse_robots(
+        b"User-agent: GPTBot/1.0\nUser-agent: *\nDisallow: /research\n"
+    )
+
+    assert not rules.allows(URL(PAGE))
+
+
+@pytest.mark.parametrize("status", [400, 405, 418, 451])
+def test_m1_robots_client_errors_allow_crawling(status) -> None:
+    request = ScriptedRequests({ROBOTS: [Response(status)], PAGE: [Response()]})
+
+    result = fetch_once(PAGE, request)
+
+    assert result.outcome == "ok"
+    assert request.calls == [ROBOTS, PAGE]
+
+
+def test_m1_oversized_robots_applies_rules_in_the_retained_prefix() -> None:
+    from evidence_atlas.robots import ROBOTS_LIMIT
+
+    head = b"User-agent: *\nDisallow: /research\n"
+    body = head + b"#" * (ROBOTS_LIMIT - len(head)) + b"\nAllow: /\n"
+    request = ScriptedRequests({ROBOTS: [Response(data=body)]})
+
+    result = fetch_once(PAGE, request)
+
+    assert result.outcome == "blocked_robots"
+    assert request.calls == [ROBOTS]
+
+
+def test_m1_oversized_robots_ignores_a_line_cut_at_the_limit() -> None:
+    from evidence_atlas.robots import ROBOTS_LIMIT
+
+    head = b"User-agent: *\n#"
+    cut = b"\nDisallow: /r"
+    filler = b"#" * (ROBOTS_LIMIT - len(head) - len(cut))
+    body = head + filler + cut + b"abbit-hole\n"
+    assert len(head + filler + cut) == ROBOTS_LIMIT
+    request = ScriptedRequests({ROBOTS: [Response(data=body)], PAGE: [Response()]})
+
+    result = fetch_once(PAGE, request)
+
+    assert result.outcome == "ok"
+
+
+def test_m3_guarded_urls_round_trip_to_the_same_canonical_key() -> None:
+    # M3 did not reproduce: every final URL is a guard_url() result, and those
+    # re-parse to the same canonical key with or without encoded=True. This
+    # pins the property the alias lookups in crawl.py rely on.
+    from yarl import URL
+
+    from evidence_atlas.frontier import canonical
+    from evidence_atlas.netguard import guard_url
+
+    for raw in (
+        f"{ORIGIN}/%7Euser",
+        f"{ORIGIN}/a?x=%2F",
+        f"{ORIGIN}/a;b=%3B",
+        f"{ORIGIN}/%41/caf%C3%A9?q=a+b&r=%26",
+    ):
+        guarded = guard_url(raw, allow_http=False)
+        key = str(canonical(guarded))
+        assert str(canonical(URL(str(guarded)))) == key
+        assert str(canonical(URL(str(guarded), encoded=True))) == key
+
+
+def test_l1_six_to_four_relay_anycast_is_blocked() -> None:
+    request = ScriptedRequests({})
+
+    result = fetch_once("https://192.88.99.1/research", request)
+
+    assert result.outcome == "blocked_policy"
+    assert request.calls == []
+
+
+def test_l1_default_connector_closes_the_resolver_it_creates(monkeypatch) -> None:
+    from evidence_atlas import netguard
+
+    closed = []
+
+    class Recording(netguard.GuardedResolver):
+        async def close(self):
+            closed.append(True)
+            await super().close()
+
+    monkeypatch.setattr(netguard, "GuardedResolver", Recording)
+
+    async def lifecycle():
+        connector = netguard.create_guarded_connector()
+        await connector.close()
+
+    asyncio.run(lifecycle())
+
+    assert closed == [True]
+
+
+def test_l1_explicit_resolver_stays_owned_by_the_caller() -> None:
+    from evidence_atlas import netguard
+
+    closed = []
+
+    class Recording(netguard.GuardedResolver):
+        async def close(self):
+            closed.append(True)
+            await super().close()
+
+    async def lifecycle():
+        resolver = Recording()
+        connector = netguard.create_guarded_connector(resolver)
+        await connector.close()
+        assert closed == []
+        await resolver.close()
+
+    asyncio.run(lifecycle())
+
+    assert closed == [True]
+
+
+@pytest.mark.parametrize("depth", [0, 1])
+def test_h2_seeds_only_rejects_a_redirect_to_a_sibling_subdomain(
+    tmp_path, depth
+) -> None:
+    from evidence_atlas.crawl import Seed, Settings, collect
+
+    seed_origin = "https://www.atlas-fixture.co.uk"
+    seed = f"{seed_origin}/research"
+    sibling = "https://cdn.atlas-fixture.co.uk/research"
+    request = ScriptedRequests(
+        {
+            f"{seed_origin}/robots.txt": [Response(404)],
+            seed: [Response(302, headers={"Location": sibling})],
+        }
+    )
+    settings = Settings(
+        mode="collect",
+        seeds=[Seed(url=seed, why="Fixture seed")],
+        topic="wetlands",
+        scope="seeds-only",
+        depth=depth,
+        max_urls=2,
+        max_bytes=5_000_000,
+    )
+
+    _, evidence = asyncio.run(
+        collect(tmp_path / "run", settings, mode="collect", request=request)
+    )
+
+    assert sibling not in request.calls
+    assert [source.outcome for source in evidence.sources] == ["blocked_policy"]
