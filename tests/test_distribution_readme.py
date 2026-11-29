@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import json
 import re
+import tomllib
 from pathlib import Path
 
 from evidence_atlas.setup import _AGENT_ROOTS
 
 ROOT = Path(__file__).resolve().parents[1]
+VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
+    "project"
+]["version"]
 README = (ROOT / "README.md").read_text(encoding="utf-8")
 LINES = README.splitlines()
 TRANSCRIPT = (ROOT / "docs" / "assets" / "demo-transcript.txt").read_text(
@@ -134,7 +138,7 @@ def test_local_wheel_instructions_live_only_in_development():
     assert ".whl" not in before
     assert "--require-hashes -r requirements-release.txt" not in before
     development = section("Development")
-    assert "evidence_atlas-0.1.0-py3-none-any.whl" in development
+    assert f"evidence_atlas-{VERSION}-py3-none-any.whl" in development
     assert "--require-hashes -r requirements-release.txt" in development
     assert "uv run --locked pytest -q" in development
 
