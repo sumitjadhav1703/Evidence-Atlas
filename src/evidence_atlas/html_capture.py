@@ -197,7 +197,14 @@ _FONT_SIZE_WORDS = {
     "larger",
     "math",
 }
-_CSS_LENGTH = re.compile(r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[a-z]+|%)?")
+_CSS_UNITS = (
+    "px|em|rem|ex|rex|ch|rch|cap|rcap|ic|ric|lh|rlh|vw|vh|vi|vb|vmin|vmax|"
+    "svw|svh|svi|svb|svmin|svmax|lvw|lvh|lvi|lvb|lvmin|lvmax|dvw|dvh|dvi|dvb|"
+    "dvmin|dvmax|cqw|cqh|cqi|cqb|cqmin|cqmax|cm|mm|q|in|pt|pc"
+)
+_CSS_NUMBER_ONLY = r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)"
+_CSS_LENGTH = re.compile(rf"{_CSS_NUMBER_ONLY}(?:{_CSS_UNITS}|%)?")
+_CSS_ALPHA = re.compile(rf"{_CSS_NUMBER_ONLY}%?")
 _OFFSET_PROPERTIES = frozenset(
     ["left", "right", "top", "bottom", "text-indent"]
     + [f"margin-{side}" for side in ("left", "right", "top", "bottom")]
@@ -205,35 +212,44 @@ _OFFSET_PROPERTIES = frozenset(
 
 
 def _valid_value(name: str, value: str) -> bool:
-    """Whether a browser would accept ``value`` for a property we inspect.
+    """Whether a browser would surely accept ``value`` for a property we inspect.
 
     A browser drops an invalid declaration, so an earlier hiding value keeps
-    applying; an invalid later value must not un-hide text here either.
+    applying; an invalid later value must not un-hide text here either. Values
+    that cannot be proven valid without evaluating them (``calc()``, ``var()``
+    and other functions) are treated as invalid, which keeps any earlier
+    hiding value: fail closed.
     """
     if not value:
         return False
     if value in _CSS_WIDE:
         return True
+    strict = name in _OFFSET_PROPERTIES or name in {
+        "display",
+        "visibility",
+        "content-visibility",
+        "opacity",
+        "font-size",
+    }
+    if strict and "(" in value:
+        return False
     if name == "display":
-        return all(word in _DISPLAY_WORDS for word in value.split())
+        words = value.split()
+        return (
+            0 < len(words) <= 3
+            and len(set(words)) == len(words)
+            and all(word in _DISPLAY_WORDS for word in words)
+        )
     if name == "visibility":
         return value in {"visible", "hidden", "collapse"}
     if name == "content-visibility":
         return value in {"visible", "auto", "hidden"}
     if name == "opacity":
-        return _CSS_LENGTH.fullmatch(value) is not None or value.startswith("calc(")
+        return _CSS_ALPHA.fullmatch(value) is not None
     if name == "font-size":
-        return (
-            value in _FONT_SIZE_WORDS
-            or _CSS_LENGTH.fullmatch(value) is not None
-            or value.startswith(("calc(", "clamp(", "min(", "max(", "var("))
-        )
+        return value in _FONT_SIZE_WORDS or _CSS_LENGTH.fullmatch(value) is not None
     if name in _OFFSET_PROPERTIES:
-        return (
-            value == "auto"
-            or _CSS_LENGTH.fullmatch(value) is not None
-            or value.startswith(("calc(", "clamp(", "min(", "max(", "var("))
-        )
+        return value == "auto" or _CSS_LENGTH.fullmatch(value) is not None
     return True
 
 

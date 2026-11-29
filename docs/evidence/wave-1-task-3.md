@@ -335,3 +335,19 @@ The offline suite gave 874 passed and 11 skipped. Determinism output is unchange
 Accepted deviations, recorded here and not changed:
 - **Moderate negative margins:** margins between -100 and -999 (for example `margin-left:-500px`) were flagged on main and are now neither excluded nor flagged. Main flagged them because its `left:-NNN` substring also matched `margin-left`. The audit's H4 requires `margin-left:-100px` not to be a false positive, and -1000 is the off-screen threshold.
 - **Small box offsets:** a `left`, `top`, `right` or `bottom` of -100 or lower now excludes text instead of only flagging it. This fails closed and can drop visible content that is nudged with `position:relative`.
+
+### Fifth review
+
+The fifth review confirmed that keyword properties fail closed. It found the same class of problem in numeric values. Any letters were accepted as a unit, and any `calc()`, `clamp()`, `min()`, `max()` or `var()` value was accepted without checking. The repeated keyword `display:block block` was also accepted.
+
+- `_valid_value` now accepts only real CSS length units, so `12zz` and `5zz` are rejected.
+- `opacity` accepts only a number or a percentage.
+- Any function value on the strictly checked properties is treated as unprovable, so the earlier hiding value is kept. These properties are `display`, `visibility`, `content-visibility`, `opacity`, `font-size` and the offsets.
+- `display` takes at most three distinct known keywords.
+- Function values on `color`, `clip`, `clip-path` and `transform` are still parsed, because they are themselves hiding signals.
+
+The 6 new cases in `test_review4_invalid_later_declaration_does_not_unhide` all failed on `a8a7cd4`. The offline suite gave 880 passed and 11 skipped. Determinism output is unchanged.
+
+Known and accepted trade-offs:
+- A valid `calc()` override after a hiding value stays hidden. This matches `main`, which hides it too.
+- `text-indent:-9999px hanging` is not treated as hidden. This is not a regression, because `main` never checked `text-indent`.

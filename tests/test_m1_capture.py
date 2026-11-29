@@ -1427,6 +1427,13 @@ def test_review3_small_layout_offsets_are_not_hidden(style) -> None:
         "font-size:0;font-size:big",
         "left:-9999px;left:bogus",
         "content-visibility:hidden;content-visibility:nope",
+        # Fifth review: invalid units, unchecked functions, repeated keywords.
+        "font-size:0;font-size:12zz",
+        "opacity:0;opacity:1foo",
+        "left:-9999px;left:5zz",
+        "left:-9999px;left:calc(garbage)",
+        "--x:-9999px;left:-9999px;left:var(--x)",
+        "display:none;display:block block",
     ],
 )
 def test_review4_invalid_later_declaration_does_not_unhide(style) -> None:
