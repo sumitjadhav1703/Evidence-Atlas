@@ -36,7 +36,7 @@ Guards that passed before the fix:
 | `uv lock --check` | pass |
 | `uv run --locked ruff check .` | pass |
 | `uv run --locked ruff format --check .` | pass (116 files) |
-| `uv run --locked pytest -q -W error --ignore=tests/test_m2_collect.py` | 722 passed, 12 skipped (baseline 11 skips plus the new Windows-only junction case) |
+| `uv run --locked pytest -q -W error --ignore=tests/test_m2_collect.py` | 723 passed, 12 skipped. The 24 new passes are the 23 transaction cases and 1 docs-link case for this note. The 12 skips are the baseline 11 plus the Windows-only junction case. |
 | `uv run --locked pytest -q -W error tests/test_m2_collect.py` | 5 passed, 0 skipped |
 | `python3 tools/check_release_lock.py` | OK, 36 pins |
 | `python3 tools/skill_scan.py --format text` | PASS, 0 findings |
