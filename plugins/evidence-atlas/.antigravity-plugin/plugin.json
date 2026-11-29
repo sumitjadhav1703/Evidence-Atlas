@@ -1,0 +1,22 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "evidence-atlas",
+  "displayName": "Evidence Atlas",
+  "version": "0.1.0",
+  "description": "Capture evidence packs and check report citations against source text.",
+  "author": {
+    "name": "Evidence Atlas contributors"
+  },
+  "homepage": "https://github.com/sumitjadhav1703/Evidence-Atlas",
+  "repository": "https://github.com/sumitjadhav1703/Evidence-Atlas",
+  "license": "MIT",
+  "keywords": [
+    "evidence",
+    "citations",
+    "citation check",
+    "source capture",
+    "fact checking",
+    "research report",
+    "verify quotes"
+  ]
+}
