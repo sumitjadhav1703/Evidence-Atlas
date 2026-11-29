@@ -12,14 +12,31 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 - An unclosed curly (`“`) or low (`„`) quote now fails as an unanchored quote, instead of being read as prose with its text unchecked. A quote never crosses a blank line or a code block, so a quotation that spans paragraphs, opening `“` on each and closing `”` only on the last, now fails. Quote each paragraph separately. To write a literal mark in prose, escape it as `\“` or `\„`. A lone straight quote, such as an inch mark, is still prose.
 - A robots.txt `User-agent` line for another crawler whose token has a version or other suffix (`GPTBot/1.0`, `MJ12bot`, `360Spider`) now starts a new group. Before, that crawler's rules were applied to Evidence Atlas. A token is matched by its leading run of letters, `_` and `-`, so `User-agent: EvidenceAtlas/1.0` now names this crawler. A `*` counts as the wildcard only on its own, so `*bot` names no crawler.
 - `--scope seeds-only` no longer follows a seed's redirect to another host on the same registrable domain. Only the seed origins, and the HTTPS upgrade of an HTTP seed, are admitted.
+- Release tooling: the install smoke check and CI read the version and skill file count from the wheel, so a version bump no longer breaks them. `check_artifacts` handles a `.` sdist entry, reports duplicate wheel entries, and writes `SHA256SUMS` atomically only on PASS. `install_smoke`, `audit_report` (PEP 508 markers, non-UTF-8 files), `check_release_lock`, `determinism_manifest`, `determinism_compare` and `probe_uv_tool` fail cleanly instead of crashing. The skill scanner no longer flags the word "eval" in plain prose.
 - A robots.txt larger than 500 KiB is applied from its first 500 KiB, without the line cut at the limit, as RFC 9309 asks. Before, the whole origin was deferred. CR, LF and CRLF line endings are all handled. A robots.txt client error other than 401, 403 or 429 (for example 400, 402 or 418) now places no restriction, as for 404.
 - `verify_report` counts line numbers correctly for CR-only and CRLF line endings. It now reads every line ending as LF, so a multi-line `quote` in its result contains `\n` where the input had `\r\n`. `eatlas check` output is unchanged.
 
 ### Security
 
 - Text normalization drops invisible characters that do not change the sequence of characters a reader sees: soft hyphens, zero-width spaces and joiners, word joiners, byte-order marks and Unicode tag characters. They can no longer break a verbatim quote. Bidirectional controls are kept, because they reorder visible text, so a quote that differs from its source only by them still fails.
+- The skill scanner catches more ways to download and run code:
+  - commands split with `\` or a PowerShell backtick;
+  - `| sudo -u root sh`, quoted or parenthesized shells, and `| eval sh`;
+  - `$(…)`, backtick and `<(…)` substitutions;
+  - shortened `-EncodedCommand` and `base64 -di`;
+  - downloaders called by path or as `.exe`;
+  - interpreter flags, `sudo -u`, `tee` and `eval` as a wrapper;
+  - `eval` with shell syntax anywhere in Markdown.
+
+  It also requires every package in `pip`/`uv`/`uvx`/`npx`/`npm` commands to have an exact version, applies the launcher check to directly scanned scripts, and rejects `&#60;` and `&#62;` in skill descriptions.
+- The release workflow builds from hash-locked build dependencies without build isolation, checks lint, format and the installed skill bundle, and verifies `SHA256SUMS` before attestation and publishing.
 - Collection also refuses the deprecated 6to4 relay anycast range `192.88.99.0/24`. A guarded connector built without a resolver now closes the resolver it created.
 - Injection detection ignores all format characters, including bidirectional controls. It also decodes text hidden in Unicode tag characters and flags chat-template role markers (`<|im_start|>` and similar), tool-call tags, and requests to reveal the system prompt. The flag is a warning (`injection_suspected`) and can fire on documentation that discusses these markers.
+
+### Changed
+
+- Runtime dependencies are declared as ranges from the locked version up to the next major version (next minor for 0.x). Exact versions and hashes stay in `uv.lock` and `requirements-release.txt`.
+- CI cancels superseded pull request runs, caches uv keyed on `uv.lock`, runs ruff once in a separate `lint` job, and retries the dependency audit only when it was unavailable. Dependabot groups minor and patch updates.
 
 ## [0.1.0] - 2026-11-29
 
