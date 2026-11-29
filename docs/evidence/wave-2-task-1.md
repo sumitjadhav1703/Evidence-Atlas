@@ -50,3 +50,7 @@ Guards that passed before the fix:
 - The CLI still rejects `setup --dry-run --yes` with `INVALID_OPTIONS`, because `cli.py` is outside this task's file ownership. The `yes` preview is reachable and tested only through `setup_profile(dry_run=True, yes=True, ...)`.
 - If `ensure_private` tightens the mode of a folder that already existed, a rollback does not restore the old mode. Folder mtimes are not restored either. The byte-identity tests compare entry types, file bytes and link targets.
 - A crash during uninstall, before the commit, leaves files in `.eatlas-uninstall-*`. They are recoverable there. A later uninstall keeps a staging folder in a state root as unrelated, and does not scan one in an agent skills root. Automatic cleanup of such folders belongs to audit item 8.B.11.
+
+## Coordinator follow-up
+
+The executor could not change `cli.py`, which rejected `--dry-run --yes` with `INVALID_OPTIONS`. The coordinator added `test_m20_cli_dry_run_with_yes_previews_the_backup_path`, which failed before the change with exit 2 and `INVALID_OPTIONS`. The coordinator then let `setup --dry-run --yes` preview the backup-and-replace path. `--uninstall` still cannot be combined with either option (`test_setup_uninstall_still_cannot_combine_with_other_options`). The README now mentions `--yes` for previewing replaced edits. M20 is fully fixed. After this change the offline suite gave 725 passed and 12 skipped.

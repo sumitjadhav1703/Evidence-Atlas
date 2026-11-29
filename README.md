@@ -25,7 +25,7 @@ uv tool install evidence-atlas
 eatlas setup --yes
 ```
 
-If your shell cannot find `eatlas`, run `uv tool update-shell` and open a new terminal. Run `eatlas setup --dry-run` first to see every file setup would write, and `eatlas doctor --json` afterwards to check the installation.
+If your shell cannot find `eatlas`, run `uv tool update-shell` and open a new terminal. Run `eatlas setup --dry-run` first to see every file setup would write (add `--yes` to preview replacing skill files you edited), and `eatlas doctor --json` afterwards to check the installation.
 
 Agents with their own plugin system can install Evidence Atlas as a plugin instead. In Claude Code:
 

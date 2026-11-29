@@ -204,6 +204,22 @@ def test_m20_dry_run_with_yes_previews_the_backup_path(profile, tmp_path):  # no
     assert tree(tmp_path) == before
 
 
+def test_m20_cli_dry_run_with_yes_previews_the_backup_path(profile, tmp_path):  # noqa: F811
+    home, _ = profile
+    cli("setup", "--yes")
+    installed_paths(home)[0].write_bytes(b"my local edits\n")
+    before = tree(tmp_path)
+    result = cli("setup", "--dry-run", "--yes")
+    assert result["status"] == "dry_run"
+    assert "backup" in {change["action"] for change in result["changes"]}
+    assert tree(tmp_path) == before
+
+
+def test_setup_uninstall_still_cannot_combine_with_other_options(profile):  # noqa: F811
+    cli("setup", "--uninstall", "--dry-run", expected=2)
+    cli("setup", "--uninstall", "--yes", expected=2)
+
+
 def test_m20_setup_uninstall_reports_removed_state_files_and_folders(profile):  # noqa: F811
     _home, _ = profile
     cli("setup", "--yes")
