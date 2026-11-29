@@ -153,3 +153,79 @@ skips are unchanged (offline-marked network tests).
   guessing a root; this is safe but may retain more boilerplate on unusual pages.
 - Windows and Linux lanes run only in CI.
 - The loopback/collection behavior is unchanged by this task.
+
+## Review
+
+An independent review of `f6fae43` returned REQUEST_CHANGES. Each finding got a
+regression test first, run against `f6fae43` to record the failure, then a fix.
+On `f6fae43`, 36 of the new functional tests failed in 0.6 s; the timing tests
+were measured with scaling probes instead of the full 200k inputs, because those
+inputs take minutes on the unfixed code. The remaining new tests are guards that
+already passed and are kept as regressions.
+
+| # | Finding | Reproducing input | Observed on `f6fae43` | Fix | Test(s) |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Quadratic `<style>` scan (DoS) | `"<style>" + "a"*n + "</style><p>visible</p>"`; also `"{" + "a"*n`, `"/* a"*n`, `".x{transform:" + "scale("*n`, `rgba(`*n, and `/* a`*n in an inline `style` | `a*n`: 0.47 s at 10k, 1.85 s at 20k, 7.54 s at 40k; `{a*n` the same; `<style>/* a*n`: 1.87 s / 7.64 s / 29.99 s at 5k/10k/20k; inline `/* a*n`: 0.34 / 1.07 / 4.19 s; `scale(`*n: 0.08 / 0.20 / 0.79 s at 2k/4k/8k; `rgba(`*n: 0.26 / 1.03 s at 5k/10k. Each doubling roughly ×4 (quadratic). | `_style_rules` scans brace positions once (innermost `selector{body}` only, unclosed blocks yield nothing); CSS comments match `/\*.*?(?:\*/\|\Z)` so an unclosed comment ends the text; `rgba(`/`scale(`/`rect(` arguments exclude `(`; at most 256 KiB (262,144 characters) of `<style>` text is inspected per document, and a new `style_scan_capped` diagnostic reports when the cap cut rules off. | `test_m1_capture.py::test_review1_style_scan_is_linear[no-brace, unclosed-open, unclosed-rule, comments, scale, rgba]` (n≈200k, < 2 s), `::test_review1_inline_style_comment_scan_is_linear`, `::test_review1_style_rules_beyond_the_scan_cap_are_reported`, guard `::test_review1_rules_inside_the_cap_still_apply` |
+| 2 | `!important` fails open | `<p style="display:none !important">SECRET</p>`, `visibility:hidden !important`, `color:transparent !important`, `display: none!IMPORTANT ;`, `<style>.x{display:none !important}</style><p class="x">` | All five emitted `SECRET` as a block with no `hidden_text` (e.g. `['visible', 'SECRET']`, no diagnostics). `opacity:0 ! important` was already hidden (leading-number parse) and is kept as a guard. | `_declarations` drops a trailing `!important` (ASCII case-insensitive, optional whitespace around `!`) before evaluation, for both inline styles and `<style>` rule bodies. | `test_m1_capture.py::test_review2_important_is_stripped_before_evaluation[display, visibility, color, upper-nospace, rule]`, guard `[spaced-bang]` |
+| 3 | Hidden table parts emitted | `<table><tr><td>a</td></tr><tr style="display:none"><td>X</td></tr></table>`, `<td hidden>X</td>`, `<tbody hidden>…X…</tbody>`, `<thead class="sr-only">` | `X` emitted (`['visible', 'a', 'X']`), no `hidden_text`/`excluded_hidden`; with `<tr><td rowspan=2>a</td><td>b</td></tr><tr hidden><td>X</td></tr><tr><td>c</td></tr>` the cells were `a(1,1) b(1,2) X(2,2) c(3,1)`. | `DomBlocks.hide()` (shared with `skip()`) is applied to `thead`/`tbody`/`tfoot`, `tr`, and `th`/`td` before layout. Hidden parts are removed as a browser removes `display:none` parts: they emit nothing, are counted in `excluded_hidden`, set `hidden_text` (and so `injection_suspected`), and do not occupy rows or columns. A hidden `<tr>` between visible `<tr>` siblings does not split the row group. | `test_m1_capture.py::test_review3_hidden_table_parts_are_excluded[hidden-row, hidden-cell, hidden-tbody, hidden-thead]`, `::test_review3_hidden_cell_injection_still_flags`, `::test_review3_hidden_row_keeps_visible_geometry` (now `a(1,1,rowspan 2) b(1,2) c(2,2) d(3,1) e(3,2)`), `::test_review3_hidden_cell_does_not_occupy_a_column` |
+| 4 | Hidden links reach the pack | `<p>visible</p><div hidden><a href="https://evil.example/x">X</a></div>`; also `<a hidden>`, `display:none !important`, a `<style>` class rule, and a hidden `<tr>` | `[('https://evil.example/x', True)]`, i.e. `CapturedLink(in_main_content=True)`. In the L4 fallback, `<header><a href=…/home>` was marked `in_main_content=True`. | Links whose element or any ancestor is hidden (same rules as blocks, including `<style>` rules; results cached per element) are dropped. `in_main_content` also excludes links under a `<header>` that is outside `<main>`/`role=main`/`<article>`, matching `skip()`, so the fallback no longer marks page-header links as main. | `test_m1_capture.py::test_review4_hidden_links_are_dropped[hidden-div, hidden-anchor, important, style-rule, hidden-row]`, `::test_review4_fallback_does_not_mark_boilerplate_links_in_main`, guard `::test_review4_visible_link_is_kept` |
+| 5 | WHATWG allowlist rejected valid labels | `http_charset="gb2312"` / `<meta charset="gb2312">` with GB2312 Chinese; `windows-31j`, `iso-8859-9`, `tis-620`, `big5-hkscs`, ` GB2312 `, `x-mac-cyrillic`; `<meta charset="latin1">` / `iso-8859-1` | gb2312 → `cp1252` mojibake plus `unknown_charset`; tis-620 → `cp1252` plus `unknown_charset`; latin1 → correct text by luck of the cp1252 fallback but a spurious `unknown_charset`. `Shift_JIS`, `euc-kr`, `us-ascii`, refused labels, and the meta-UTF-16 case already behaved and are kept as guards. | `decode.py` now holds the WHATWG Encoding Standard label table (all labels of every encoding except `replacement` and `x-user-defined`), mapped to the Python codec that decodes each encoding: `windows-1252` for `ascii`/`us-ascii`/`latin1`/`iso-8859-1` and other aliases, `windows-1254` for `iso-8859-9`, `windows-874` for `tis-620`/`iso-8859-11`, `gbk` for `gb2312` and other GBK labels, `big5hkscs` for Big5 labels, `cp932` for Shift_JIS labels, `cp949` for EUC-KR labels. Labels are ASCII-case-insensitive with ASCII whitespace trimmed; non-ASCII labels are refused. Replacement labels (`iso-2022-kr`, `hz-gb-2312`, …), `x-user-defined`, `utf-7`, `punycode`, and every other non-WHATWG codec produce `unknown_charset` and fall back. A `<meta>` naming UTF-16 is read as UTF-8 (WHATWG prescan rule); an HTTP UTF-16LE/BE label is honored. BOMs still win and still map UTF-32 BOMs. | `test_m1_decode.py::test_review5_gb2312_label_round_trips_chinese[http, meta]`, `::test_review5_whatwg_labels_decode[...]` (8 labels), `::test_review5_latin1_family_maps_to_windows_1252_without_diagnostic[latin1, iso-8859-1, us-ascii, ASCII]`, `::test_review5_refused_labels_fall_back[utf-7, iso-2022-kr, hz-gb-2312, replacement, x-user-defined]`, `::test_review5_meta_utf16_label_is_treated_as_utf8` |
+
+### Non-blocking notes
+
+| Note | Reproducing input | Observed on `f6fae43` | Fix | Test(s) |
+| --- | --- | --- | --- | --- |
+| Plaintext fallback comments | `_plaintext_result("<p>before</p><!-- a > b -->after")` | `['before b -->after']` | Comments are removed first with `<!--.*?(?:-->\|\Z)` (an unclosed comment drops the rest). | `test_m1_capture.py::test_review_plaintext_strips_comments_containing_gt`, `::test_review_plaintext_unclosed_comment_drops_the_rest` |
+| Plaintext tag strip on runs of `<` | `"<p>head</p>" + "<"*n + "tail"` | 0.03 s / 0.13 s / 0.51 s at 10k/20k/40k (quadratic) | Tag pattern is `<[^<>]*>`, so a tag cannot span another `<`. | `::test_review_plaintext_tag_strip_is_linear_on_runs_of_lt` (n=200k), `::test_review_plaintext_unclosed_comment_runs_are_linear` |
+| Raw-deflate retry replays from byte 0 | raw RFC 1951 body delivered in 1-byte chunks | `zlib.error: The compressed stream ended before its checksum` (the retry restarted mid-stream with only the failing chunk) | `read_payload` keeps the wire bytes consumed by the zlib decoder until it yields output (at most 64 KiB) and replays them into the raw decoder. | `test_m2_fetch.py::test_review_raw_deflate_split_across_one_byte_chunks_decodes`; guards `::test_review_zlib_deflate_in_one_byte_chunks_still_decodes`, `::test_review_gzip_in_one_byte_chunks_still_decodes`, `::test_review_invalid_deflate_still_raises` |
+| `<base href>` safety | `<base href="javascript:alert(1)//">`, `data:…`, `ftp://files.example/`; `<div hidden><base href="https://evil.example/"></div>` | javascript base made links `page.html` (unresolved); ftp base gave `ftp://files.example/page.html`; the hidden base gave `https://evil.example/page.html` | `_document_base` takes the first `<base>` with `href` in tree order (HTML rule, kept), and ignores it when it is in a hidden subtree, inside an inert element (`template`, `svg`, `noscript`, …), or does not resolve to `http`/`https`. URL trimming now uses `str.strip` instead of an anchored regex, which was quadratic on long whitespace runs. | `test_m1_capture.py::test_review_non_http_base_is_ignored[3 cases]`, `::test_review_hidden_base_is_ignored`, guard `::test_review_first_base_with_href_wins` |
+
+### Review determinism
+
+`tools/determinism_manifest.py` was run with `PYTHONPATH` pointed at a
+`git archive` of `fc47009` (main), of `f6fae43`, and on the working tree. All 24
+cases still produce one pack each. Against `f6fae43` nothing changed. Against
+main the same 16 cases change as described in "Determinism" above; the review
+fixes add no new changes, because no fixture declares a remapped label or uses
+`!important`, hidden table parts, hidden links, or `<base>`.
+
+### Review gates
+
+| Command | Result |
+| --- | --- |
+| `uv lock --check` | pass (95 packages) |
+| `uv run --locked ruff check .` | pass |
+| `uv run --locked ruff format --check .` | pass (116 files) |
+| `uv run --locked pytest -q -W error --ignore=tests/test_m2_collect.py` | 813 passed, 11 skipped |
+| `uv run --locked pytest -q -W error tests/test_m2_collect.py` | 5 passed |
+| `python3 tools/check_release_lock.py` | OK, 36 pins |
+| `python3 tools/skill_scan.py --format text` | PASS, 0 findings |
+| `uv build --out-dir "$TMPDIR/dist-t3b"` + `python3 tools/check_artifacts.py` | PASS |
+| `git diff --check` | clean |
+
+The offline count rose from 750 to 813 (+63 review regressions and guards).
+
+### Review open risks
+
+- The reported `charset` for remapped labels is the Python codec name:
+  `gbk` for GB2312, `big5hkscs` for Big5, `cp932` for Shift_JIS, `cp949` for
+  EUC-KR, `cp1252` for `ascii`/`latin1`. Sources that declared `shift_jis`,
+  `euc-kr`, `big5`, or `ascii` now report a different `charset` value than on
+  main, and their decoded text can differ where the superset codec defines bytes
+  the narrower one rejected.
+- GBK labels decode with Python `gbk`, not the WHATWG GB18030-based GBK decoder,
+  so four-byte GB18030 sequences in a page labeled `gb2312` fail the strict pass
+  and fall back.
+- An HTTP `charset=utf-16`/`utf-16le` without a BOM is now honored (WHATWG maps
+  it to UTF-16LE); it was refused on `f6fae43` unless a BOM was present.
+- `<style>` text past 256 KiB is not checked for hiding rules. This fails open
+  for those rules; `style_scan_capped` is emitted, but it is not in the
+  `MANIFEST.json` warnings list (`render.py` is outside this task).
+- `<style>` rules inside `@media`/`@supports` blocks still apply unconditionally
+  (innermost-rule scan), as before; e.g. a print-only hiding rule also hides the
+  element here.
+- Hidden table parts are removed before layout for every hiding method,
+  including `visibility:hidden`/`opacity:0`, which keep their space in a
+  browser; coordinates of later cells in such a row shift left.
+- A `<base>` with a relative `href` and no document URL (local file capture) is
+  now ignored rather than used as a relative prefix.
