@@ -163,3 +163,9 @@ End-to-end probe with a temporary `HOME`, set per command, using the worktree's 
 - A file system that refuses `open(O_DIRECTORY)` with `EACCES` falls back to the path-based write. That path is covered only by the Windows lanes.
 - A crash between `os.mkdir(stage)` and the write of `run.json` leaves a stage without `run.json`. Doctor does not remove it, and crawl does not yet recover from it (see the task 2.3 notes in the PR).
 - `rebuild()` writes `MANIFEST.json` last but does not remove the old one first. After an interrupted rebuild, an older manifest can sit beside newer files. Doctor reports and heals that as drift.
+
+### Second review
+
+The second review confirmed both fixes. It found that `_read_capped` still called `stream.read(MAX_EVIDENCE_BYTES + 1)`, which asks for a buffer of about 45 GiB up front. Linux, with default overcommit, refuses that with `MemoryError`, and `tracemalloc` on macOS showed a 48.5 GB peak for a 1.3 KB pack. The read now asks for `min(size, cap) + 1` bytes. `test_review2_load_does_not_allocate_the_whole_cap` failed before the change and now checks a peak under 64 MiB.
+
+`_checkpoint_shape` now validates `run.json.bak` with the real `Checkpoint` model, not a field-shape check. `test_review2_backup_must_validate_as_a_checkpoint` rejects `settings: {}`. The offline suite gave 1214 passed and 14 skipped.

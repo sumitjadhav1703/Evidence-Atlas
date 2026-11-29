@@ -17,9 +17,9 @@ The owner stated that all 67 findings were verified against `main` at `8e81b30`.
 | H8 | 1.1 | `test_m2_citations.py::test_h8_*` | Reproduced: backticks paired across two quotes, masking `[S1#B1]` (exit 4). This matches CommonMark, which renders that span as code. The audit's fix (quotes before code spans) let a quote's backtick move a code span over a visible fabricated claim, which then verified. It was reverted in review | DEFERRED (owner decision): the current behavior fails closed and escaped backticks (`\` before the backtick) verify. Guard tests added | 1 |
 | H9 | 1.1 | `test_m2_citations.py::test_h9_trivial_punctuation_keeps_quote_anchor_linkage` | `"q". [S1#B1]`, `"q", …`, `"q" (…)`, `"q"; …` and `"q" — …` each reported the quote as `not_found` (exit 4) | FIXED | 1 |
 | H10 | 3.1 | | | OPEN | |
-| H11 | 2.2 | | | OPEN | |
+| H11 | 2.2 | `test_m8_selfheal.py::test_h11_*` | `atomic_write` fsynced only the file. A linked `staging_parent` was refused only indirectly | FIXED: `pack.create` validates `staging_parent`, and POSIX `atomic_write` uses a directory handle and fsyncs the folder | wave 2.2 |
 | H12 | 4.1 | | | OPEN | |
-| H13 | 2.2 | | | OPEN | |
+| H13 | 2.2 | `test_m8_selfheal.py::test_h13_*`, `::test_sh02_*` | `uninstall` exited 5 with `ENV_STATE_CORRUPT`, and `doctor --fix` changed nothing, so the dead end stayed | FIXED: doctor rebuilds or prunes the manifest, and uninstall keeps unknown keys | wave 2.2 |
 | H14 | 5.1 | `test_m7_tools.py::test_install_smoke_*`, `test_m7_versioning.py::*` | `0.1.0` was hardcoded in `install_smoke.py`, `ci.yml` and tests, and a 0.1.1 wheel failed the smoke check | FIXED | wave 5.1 |
 | H15 | 5.1 | `test_m5_release_workflow.py::test_the_release_build_uses_hash_locked_build_dependencies`, `::test_checksums_are_verified_*` | The release build had no `--require-hashes`, no `--no-build-isolation` and no `sha256sum -c` | FIXED | wave 5.1 |
 | H16 | 5.1 | `test_m7_skill_scan.py::test_backslash_continuation_*`, `::test_powershell_backtick_*`, `::test_launcher_checks_run_on_logical_lines` | Split commands returned exit 0 with no findings | FIXED | wave 5.1 |
@@ -39,16 +39,16 @@ The owner stated that all 67 findings were verified against `main` at `8e81b30`.
 | M9 | 1.1 | `test_m2_citations.py::test_m9_*` | `„…“` and `„…”` quotes were ignored, leaving a bare anchor only. Nested `“outer “inner” outer”` was cut at the inner quote | FIXED. Unclosed curly and low quotes now fail closed (see the wave-1-task-1 note, fourth review) | 1 |
 | M10 | 3.2a | | | OPEN | |
 | M11 | 3.1 | | | OPEN | |
-| M12 | 2.2 | | | OPEN | |
-| M13 | 2.2 | | | OPEN | |
-| M14 | 2.2 | | | OPEN | |
+| M12 | 2.2 | `test_m8_selfheal.py::test_m12_*`, `::test_review_cap_*` | `load` had no size cap, raw bytes were always named `S1.bin`, `S7.md` survived a rebuild, and `MANIFEST.json` was written first | FIXED: a derived cap, files named by source id, stale-file pruning, and `MANIFEST.json` written last | wave 2.2 |
+| M13 | 2.2 | `test_m8_selfheal.py::test_m13_*` | Invalid headings, table cells, `reached_from` values and timestamps raised nothing, and the schema accepted them | FIXED: the model and schema enforce them, and every existing pack still loads | wave 2.2 |
+| M14 | 2.2 | `test_m8_selfheal.py::test_m14_*`, `::test_review_root_owned_links_*` | A link owned by an administrator above home was refused | FIXED: links at or above home, or directly under `/`, are followed when root owns them. Links inside runs and state are always refused | wave 2.2 |
 | M15 | 4.1 | | | OPEN | |
 | M16 | 4.1 | | | OPEN | |
 | M17 | 4.1 | | | OPEN | |
 | M18 | 4.1 | | | OPEN | |
 | M19 | 2.1 | `test_m6_transactions.py::test_m19_*` | A simulated junction was removed by `rmdir()`. A folder swapped for a symlink, or one that gained a file, appeared in both `remove` and `keep`, also through the CLI | FIXED | 4 |
 | M20 | 2.1 | `test_m6_transactions.py::test_m20_*` | `setup --dry-run` exited 0 with a backup plan where `setup` exits 5 with `SKILL_CONFLICT`, and listed an `adopt` that setup does not do. The CLI rejected `--dry-run --yes`. `setup --uninstall` listed only skill entries | FIXED | 4 |
-| M21 | 2.2 | | | OPEN | |
+| M21 | 2.2 | `test_m8_selfheal.py::test_m21_*` | A future `MANIFEST.json` schema version was quarantined, and a linked run entry was silently skipped | FIXED: `SCHEMA_VERSION_MISMATCH` and `UNSAFE_PATH` are reported | wave 2.2 |
 | M22 | 4.1 | | | OPEN | |
 | M23 | 5.1 | `test_distribution_metadata.py::test_runtime_dependencies_are_next_breaking_ranges_not_pins` | All direct runtime dependencies were pinned with `==`. Now `>=locked,<next major` (next minor for 0.x), with hashes unchanged in `uv.lock` and `requirements-release.txt`. None were transitive-only | FIXED | wave 5.1 |
 | M24 | 5.1 | `test_m7_skill_scan.py::test_a_launcher_file_scanned_directly_*`, `::test_frontmatter_description_rejects_decimal_and_hex_entities` | A direct script scan skipped the launcher check, and `&#60;`/`&#62;` were missed | FIXED | wave 5.1 |
@@ -58,7 +58,7 @@ The owner stated that all 67 findings were verified against `main` at `8e81b30`.
 | M28 | 5.1 / 5.2 | `test_m7_versioning.py::*` (version items) | Test files hardcoded `0.1.0` | PARTIAL: version items FIXED in wave 5.1; bench and test items OPEN for 5.2 | wave 5.1 |
 | L1 | 1.2 | `test_m2_fetch.py::test_l1_*` | `https://192.88.99.1/` was requested; `create_guarded_connector()` with no resolver never closed the resolver it created | FIXED | 2 |
 | L2 | 1.3 | `test_m2_fetch.py::test_l2_*`, `::test_review_raw_deflate_*` | Raw deflate raised `zlib.error`, and `x-gzip`/`x-deflate` gave `unsupported_type` | FIXED | wave 1.3 |
-| L3 | 2.2 | | | OPEN | |
+| L3 | 2.2 | `test_m8_selfheal.py::test_l3_*`, `test_m2_resume.py::test_l3_*` | A foreign empty folder at the stage path was replaced, and a stage was cleaned after unlock | FIXED: wave 2.2 claims the stage with an exclusive `mkdir`, and wave 2.3 retires the stage under its lock and removes abandoned stages | wave 2.2 |
 | L4 | 1.3 | `test_m1_capture.py::test_l4_*` | When the root collapsed to `body`, no fallback diagnostic was emitted and links were marked outside main | FIXED | wave 1.3 |
 | L5 | 1.3 | `test_m1_capture.py::test_l5_*` | Relative links stayed unresolved when `final_url` was None | FIXED | wave 1.3 |
 | L6 | 1.1 | `test_m2_citations.py::test_l6_line_numbers_count_every_line_ending_style` | `verify_report` on a CR-only report put the second claim at line 1, column 24 instead of line 3, column 1. Not reachable through `eatlas check`, which reads with universal newlines, so the regression calls the API directly | FIXED | 1 |

@@ -76,9 +76,12 @@ def _too_large(path: Path) -> EvidenceTooLarge:
 
 def _read_capped(path: Path) -> bytes:
     with path.open("rb") as stream:
-        if os.fstat(stream.fileno()).st_size > MAX_EVIDENCE_BYTES:
+        size = os.fstat(stream.fileno()).st_size
+        if size > MAX_EVIDENCE_BYTES:
             raise _too_large(path)
-        data = stream.read(MAX_EVIDENCE_BYTES + 1)
+        # Ask only for what the file holds (plus one byte to notice growth);
+        # read(cap) would request a cap-sized buffer up front.
+        data = stream.read(min(size, MAX_EVIDENCE_BYTES) + 1)
     if len(data) > MAX_EVIDENCE_BYTES:
         raise _too_large(path)
     return data

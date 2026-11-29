@@ -1291,3 +1291,35 @@ def test_review_a_stage_with_a_valid_backup_is_resumable(profile):  # noqa: F811
     (stage / "run.json.bak").write_bytes(b"also damaged")
     damaged = doctor()
     assert [c["path"] for c in checks(damaged, "ENV_STATE_CORRUPT")] == [str(stage)]
+
+
+def test_review2_load_does_not_allocate_the_whole_cap(tmp_path):
+    # Second review: read(MAX_EVIDENCE_BYTES + 1) asked for a ~45 GiB buffer
+    # on every load; Linux refuses that with MemoryError.
+    import tracemalloc
+
+    from click.testing import CliRunner
+
+    from evidence_atlas.cli import main
+    from evidence_atlas.pack import load
+
+    run = tmp_path / "small"
+    result = CliRunner().invoke(main, ["capture", "-", "--out", str(run)], input="A.")
+    assert result.exit_code == 0, result.output
+    tracemalloc.start()
+    try:
+        load(run)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak < 64 * 1024 * 1024, peak
+
+
+def test_review2_backup_must_validate_as_a_checkpoint():
+    from evidence_atlas.doctor import _checkpoint_shape
+
+    loose = (
+        b'{"schema_version": 1, "collection_id": "c", "settings": {},'
+        b' "created_at": "2026-01-01T00:00:00Z"}'
+    )
+    assert not _checkpoint_shape(loose)

@@ -283,28 +283,16 @@ def _heal_run(profile: Profile, path: Path, drifted: list[Path]) -> Path | None:
 
 
 def _checkpoint_shape(raw: bytes) -> bool:
-    """The checkpoint fields a resume needs.
+    """Whether ``raw`` is a checkpoint the crawl could resume from."""
+    from pydantic import ValidationError
 
-    Checked by shape here, because the ``Checkpoint`` model lives in the crawl
-    module and the crawl reads and restores the backup itself.
-    """
+    from .crawl import Checkpoint
+
     try:
-        data = json.loads(raw)
-    except (UnicodeError, ValueError):
+        Checkpoint.model_validate_json(raw)
+    except (ValidationError, ValueError):
         return False
-    return (
-        isinstance(data, dict)
-        and type(data.get("schema_version")) is int
-        and data["schema_version"] == 1
-        and isinstance(data.get("collection_id"), str)
-        and isinstance(data.get("settings"), dict)
-        and isinstance(data.get("created_at"), str)
-        and data.get("status", "collecting") in {"collecting", "complete"}
-        and all(isinstance(data.get(key, []), list) for key in _CHECKPOINT_LISTS)
-    )
-
-
-_CHECKPOINT_LISTS = ("finished", "frontier", "wave")
+    return True
 
 
 def _resumable(path: Path) -> bool:
