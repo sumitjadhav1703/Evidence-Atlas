@@ -30,7 +30,7 @@ The owner stated that all 67 findings were verified against `main` at `8e81b30`.
 | H21 | 5.2 | | Coverage only, per the owner | OPEN (COVERAGE_ADDED expected) | |
 | M1 | 1.2 | `test_m2_fetch.py::test_m1_*` | robots.txt over 500 KiB deferred the origin (`deferred` instead of `blocked_robots`); HTTP 400, 405, 418 and 451 on robots.txt deferred the origin | FIXED | 2 |
 | M2 | 3.2a | | | OPEN | |
-| M3 | 1.2 | `test_m2_fetch.py::test_m3_guarded_urls_round_trip_to_the_same_canonical_key` | Did not reproduce. Every final URL comes from `guard_url()`, and a 200,000-case fuzz found no string whose canonical key changes when re-parsed without `encoded=True`. A collect probe with `%7E` and `%2F` aliases produced one source, as expected. A guard test pins the round-trip property | NOT_REPRODUCED | 2 |
+| M3 | 1.2 | `test_m2_fetch.py::test_m3_guarded_urls_round_trip_to_the_same_canonical_key` | The blank `ok` source did not reproduce. No input was found where `redirect_lookup` hits and the reuse check then misses: a 200,000-case fuzz of absolute URLs, review's 150,000-case fuzz, and a collect probe with `%7E` and `%2F` aliases. Review did find a related key mismatch, logged as R1 below | NOT_REPRODUCED | 2 |
 | M4 | 1.3 | | | OPEN | |
 | M5 | 1.3 | | | OPEN | |
 | M6 | 1.3 | | | OPEN | |
@@ -73,3 +73,11 @@ The owner stated that all 67 findings were verified against `main` at `8e81b30`.
 | L15 | 5.1 | | | OPEN | |
 | L16 | 5.1 | | | OPEN | |
 | L17 | 5.2 | | | OPEN | |
+
+## Findings raised in review
+
+These came up during independent review. They are outside the audit's 67 IDs and are tracked here so nothing is lost.
+
+| ID | Raised in | Finding | Status |
+| --- | --- | --- | --- |
+| R1 | PR 2 review | A relative redirect `Location` with an encoded colon, such as `a%3Ab`, gives a guarded URL that re-parses to a different canonical key (`a:b`). `redirect_lookup` then misses an already completed page and fetches it again, which can produce a second source for the same page. No blank source results. | DEFERRED to task 2.3 (crawl wave isolation and resume), which owns `crawl.py` key handling |

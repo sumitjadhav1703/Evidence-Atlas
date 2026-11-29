@@ -1021,7 +1021,49 @@ def test_h1_consecutive_agent_lines_still_share_one_group() -> None:
     assert not rules.allows(URL(PAGE))
 
 
-@pytest.mark.parametrize("status", [400, 405, 418, 451])
+def test_h1_versioned_own_token_in_a_later_group_still_applies() -> None:
+    # Review finding: the reset dropped a later "EvidenceAtlas/1.0" group.
+    from yarl import URL
+
+    from evidence_atlas.robots import parse_robots
+
+    rules = parse_robots(
+        b"User-agent: *\nDisallow: /private\n\n"
+        b"User-agent: EvidenceAtlas/1.0\nDisallow: /\n"
+    )
+
+    assert not rules.allows(URL(PAGE))
+
+
+@pytest.mark.parametrize("ending", [b"\r", b"\r\n"])
+def test_m1_oversized_robots_with_cr_line_endings_keeps_its_rules(ending) -> None:
+    # Review finding: cutting only at the last LF dropped every CR-only rule.
+    from evidence_atlas.robots import ROBOTS_LIMIT
+
+    head = b"User-agent: *" + ending + b"Disallow: /research" + ending
+    body = head + b"#" * (ROBOTS_LIMIT - len(head)) + ending + b"Allow: /" + ending
+    request = ScriptedRequests({ROBOTS: [Response(data=body)]})
+
+    result = fetch_once(PAGE, request)
+
+    assert result.outcome == "blocked_robots"
+
+
+def test_m1_crlf_cut_between_cr_and_lf_keeps_the_complete_rule() -> None:
+    from evidence_atlas.robots import ROBOTS_LIMIT
+
+    rule = b"\r\nDisallow: /research\r"
+    head = b"User-agent: *\r\n#"
+    body = head + b"#" * (ROBOTS_LIMIT - len(head) - len(rule)) + rule + b"\n"
+    assert body.index(b"/research\r") + len(b"/research\r") == ROBOTS_LIMIT
+    request = ScriptedRequests({ROBOTS: [Response(data=body)]})
+
+    result = fetch_once(PAGE, request)
+
+    assert result.outcome == "blocked_robots"
+
+
+@pytest.mark.parametrize("status", [400, 402, 405, 418, 451])
 def test_m1_robots_client_errors_allow_crawling(status) -> None:
     request = ScriptedRequests({ROBOTS: [Response(status)], PAGE: [Response()]})
 
@@ -1060,9 +1102,10 @@ def test_m1_oversized_robots_ignores_a_line_cut_at_the_limit() -> None:
 
 
 def test_m3_guarded_urls_round_trip_to_the_same_canonical_key() -> None:
-    # M3 did not reproduce: every final URL is a guard_url() result, and those
-    # re-parse to the same canonical key with or without encoded=True. This
-    # pins the property the alias lookups in crawl.py rely on.
+    # M3's blank-source failure did not reproduce. Absolute guard_url()
+    # results re-parse to the same canonical key with or without
+    # encoded=True. (Review found relative Locations with an encoded colon
+    # that do not; that only causes a refetch and is logged separately.)
     from yarl import URL
 
     from evidence_atlas.frontier import canonical

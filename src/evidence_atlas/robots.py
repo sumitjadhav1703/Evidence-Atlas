@@ -10,6 +10,8 @@ from yarl import URL
 PRODUCT_TOKEN = "EvidenceAtlas"
 ROBOTS_LIMIT = 500 * 1024
 ROBOTS_PATH = "/robots.txt"
+# The product token is the leading run of letters, "_" and "-", so
+# "GPTBot/1.0" names "gptbot" and "EvidenceAtlas/1.0" names this crawler.
 _USER_AGENT = re.compile(r"[A-Za-z_-]+|\*")
 _PERCENT = re.compile(r"%([a-fA-F0-9]{2})|%")
 _UNRESERVED = frozenset(string.ascii_letters + string.digits + "-._~")
@@ -105,9 +107,10 @@ def parse_robots(data: bytes) -> RobotsRules:
             if saw_rule:
                 group = set()
                 saw_rule = False
-            if not _USER_AGENT.fullmatch(value):
+            match = _USER_AGENT.match(value)
+            if match is None:
                 continue
-            value = value.lower()
+            value = match[0].lower()
             has_exact_group |= value == token
             if value in rules:
                 group.add(value)

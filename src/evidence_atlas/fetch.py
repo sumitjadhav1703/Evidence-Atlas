@@ -392,8 +392,11 @@ class Fetcher:
                     origin.rules = parse_robots(response.data)
                 elif response.outcome == "size_capped":
                     # RFC 9309 section 2.5: parse at least the first 500 KiB.
-                    # Drop the final line, which may be cut mid-rule.
-                    origin.rules = parse_robots(response.data.rpartition(b"\n")[0])
+                    # Drop the final line, which may be cut mid-rule. CR,
+                    # LF and CRLF all end a line.
+                    data = response.data
+                    cut = max(data.rfind(b"\n"), data.rfind(b"\r"))
+                    origin.rules = parse_robots(data[: max(cut, 0)])
                 else:
                     outcome = (
                         "blocked_policy"
