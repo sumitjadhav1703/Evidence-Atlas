@@ -80,7 +80,7 @@ PIPE_INTERPRETER = re.compile(
 )
 # Programs that run the next command on the line: `| sudo -u root sh`.
 PIPE_WRAPPERS = frozenset(
-    {"env", "xargs", "sudo", "doas", "exec", "time", "nohup", "command"}
+    {"env", "xargs", "sudo", "doas", "exec", "eval", "time", "nohup", "command"}
 )
 ASSIGNMENT_TOKEN = re.compile(r"[A-Za-z_]\w*=")
 # A shell word: quoted runs and bare characters, or one stray quote.

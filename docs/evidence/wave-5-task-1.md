@@ -302,3 +302,11 @@ The fixes:
 - `eval` is added to `WRAPPERS`.
 
 `test_eval_of_a_download_is_a_finding` has 5 cases: prose with `curl` in backticks, prose with `wget` in backticks, a misparsed fence with `curl` in backticks, and `eval sh x` in prose and in a misparsed fence. All 5 failed on `74c87be`. The plain-prose guards still pass, including "Do not eval the report. Use `eatlas check` instead." The check still runs in linear time: 0.10 s on a 1.4 MB line. The shipped skills still scan PASS with 0 findings.
+
+## Fifth review
+
+The fifth review confirmed the review-4 fixes and found the pipe form of the same gap. `curl URL | eval sh`, `| eval bash`, `| eval sudo sh` and `| grep x | eval sh` got no finding outside a recognized code fence. `eval sh` reads the script from stdin, so these behave like `curl URL | sh`. The cause was that `eval` had been added to `WRAPPERS` but not to `PIPE_WRAPPERS`.
+
+`eval` is now in `PIPE_WRAPPERS`. Three new cases in `test_eval_of_a_download_is_a_finding` failed on `4deec08`: prose `| eval sh`, prose `| eval sudo bash`, and a misparsed fence with `| grep x | eval sh`. They now pass, along with every other scanner test (323) and the shipped-skill scan, which still reports 0 findings.
+
+A note on the timing figures: the earlier "0.10 s on a 1.4 MB line" figure times `_eval_shell` alone. The reviewer's full `scan_file` timings were about 0.3–0.7 s per MB and grew linearly.
