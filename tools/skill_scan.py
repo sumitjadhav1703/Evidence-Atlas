@@ -175,7 +175,13 @@ SUBSTITUTION = re.compile(
 )
 EVAL = re.compile(r"\beval\b", FLAGS)
 INLINE_CODE = re.compile(r"`([^`\n]+)`")
-FENCE = re.compile(r" {0,3}(`{3,}|~{3,})")
+# For the `eval` rule, Markdown code is matched loosely so nested code is not
+# missed: blockquote markers (`>`, possibly nested) are stripped first, a fence
+# may have any indentation (list items), and any line indented by four spaces
+# or a tab counts as an indented code block. Over-detecting is the safe side.
+QUOTE_PREFIX = re.compile(r"(?:[ \t]*>[ \t]?)*")
+FENCE = re.compile(r"[ \t]*(`{3,}|~{3,})")
+INDENTED_CODE = re.compile(r"(?: {4}| {0,3}\t)")
 MARKDOWN_SUFFIXES = frozenset({".md", ".markdown"})
 # Every unambiguous prefix of -EncodedCommand, plus the documented -ec alias.
 ENCODED_COMMAND = "|".join(
@@ -684,22 +690,29 @@ def unpinned_runner(head: str, rest: str) -> bool:
     return not packages or not all(exact(package) for package in packages)
 
 
-def _fenced_lines(lines: list[str]) -> set[int]:
-    """Physical line numbers inside Markdown fenced code blocks."""
+def _code_lines(lines: list[str]) -> set[int]:
+    """Physical line numbers treated as Markdown code for the `eval` rule.
+
+    Fenced blocks at any indentation or blockquote depth, plus any line
+    (inside a blockquote or not) indented by four spaces or a tab.
+    """
     inside: set[int] = set()
     fence = None
     for number, raw in enumerate(lines, 1):
         line = raw.rstrip("\r")
-        match = FENCE.match(line)
+        content = line[QUOTE_PREFIX.match(line).end() :]
+        match = FENCE.match(content)
         if fence is None:
             if match:
                 fence = match.group(1)
+            elif INDENTED_CODE.match(line) or INDENTED_CODE.match(content):
+                inside.add(number)
             continue
         if (
             match
             and match.group(1)[0] == fence[0]
             and len(match.group(1)) >= len(fence)
-            and not line[match.end() :].strip()
+            and not content[match.end() :].strip()
         ):
             fence = None
         else:
@@ -726,7 +739,7 @@ def _pattern_findings(
     def add(number: int, column: int, rule: str, detail: str) -> None:
         found.setdefault((number, rule), Finding(label, number, column, rule, detail))
 
-    fenced = _fenced_lines(lines) if markdown else set()
+    fenced = _code_lines(lines) if markdown else set()
     downloads = False
     chmods: list[tuple[int, int]] = []
     saved: dict[str, int] = {}
