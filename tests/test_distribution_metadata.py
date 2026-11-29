@@ -8,6 +8,8 @@ import sys
 import tomllib
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
     "project"
@@ -58,10 +60,11 @@ def test_console_entry_point():
 
 
 # Audit M23. Runtime dependencies are ranges from the locked version up to the
-# next major version. Exact versions and hashes live in uv.lock and
-# requirements-release.txt, not in the published metadata.
+# next breaking release: the next major for 1.x and later, the next minor for
+# 0.x (where a minor release may break). Exact versions and hashes live in
+# uv.lock and requirements-release.txt, not in the published metadata.
 RANGE = re.compile(
-    r"(?P<name>[a-z0-9][a-z0-9.-]*)>=(?P<low>\d+(?:\.\d+)*),<(?P<high>\d+)"
+    r"(?P<name>[a-z0-9][a-z0-9.-]*)>=(?P<low>\d+(?:\.\d+)*),<(?P<high>\d+(?:\.\d+)?)"
 )
 # Import name to distribution name, for imports whose names differ.
 DISTRIBUTION = {"docx": "python-docx", "markdown_it": "markdown-it-py"}
@@ -85,15 +88,29 @@ def _locked_versions() -> dict[str, str]:
     return {item["name"]: item["version"] for item in lock["package"]}
 
 
-def test_runtime_dependencies_are_next_major_ranges_not_pins():
+def next_breaking(version: str) -> str:
+    """The exclusive upper bound: next major, or next minor for 0.x."""
+    major, minor = (int(part) for part in [*version.split("."), "0"][:2])
+    return f"0.{minor + 1}" if major == 0 else str(major + 1)
+
+
+@pytest.mark.parametrize(
+    ("version", "bound"),
+    [("2.7.1", "3"), ("1.25.1", "2"), ("0.13.2", "0.14"), ("0.9", "0.10")],
+)
+def test_next_breaking_bound(version, bound):
+    assert next_breaking(version) == bound
+
+
+def test_runtime_dependencies_are_next_breaking_ranges_not_pins():
     locked = _locked_versions()
     for requirement in PROJECT["dependencies"]:
         match = RANGE.fullmatch(requirement)
-        assert match, f"{requirement} must be '>=<locked>,<<next major>'"
+        assert match, f"{requirement} must be '>=<locked>,<<next breaking>'"
         assert "==" not in requirement and "~=" not in requirement
         low = match.group("low")
         assert low == locked[match.group("name")], (requirement, "lower bound")
-        assert int(match.group("high")) == int(low.split(".")[0]) + 1, requirement
+        assert match.group("high") == next_breaking(low), requirement
 
 
 def test_runtime_dependencies_are_exactly_the_direct_imports():

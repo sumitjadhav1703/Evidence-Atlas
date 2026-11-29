@@ -479,3 +479,34 @@ def test_probe_scrubs_virtualenv_and_python_variables(tmp_path, monkeypatch):
             if k in {"VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT"} or k.startswith("PYTHON")
         ]
         assert leaked == [], leaked
+
+
+# --- probe_uv_tool: the disposable profile ignores interpreter overrides -------
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_probe_env_clears_python_and_environment_overrides(tmp_path, explicit):
+    probe = load_tool("probe_uv_tool")
+    environ = {
+        "PATH": "/usr/bin",
+        "UV_PYTHON": "3.11",
+        "UV_PYTHON_PREFERENCE": "only-system",
+        "UV_PYTHON_INSTALL_DIR": "/elsewhere",
+        "UV_TOOL_DIR": "/elsewhere/tools",
+        "UV_TOOL_BIN_DIR": "/elsewhere/bin",
+        "PYTHONPATH": "/elsewhere/lib",
+        "VIRTUAL_ENV": "/elsewhere/venv",
+        "UV_PROJECT_ENVIRONMENT": "/elsewhere/env",
+        "CONDA_PREFIX": "/elsewhere/conda",
+        "XDG_BIN_HOME": "/elsewhere/xdg-bin",
+        "XDG_DATA_HOME": "/elsewhere/xdg-data",
+    }
+    env = probe.probe_env(environ, tmp_path / "home", tmp_path / "base", explicit)
+    assert env["PATH"] == "/usr/bin"
+    assert env["HOME"] == str(tmp_path / "home")
+    leaked = {key for key in environ if key != "PATH"} & set(env)
+    expected = {"UV_TOOL_DIR", "UV_TOOL_BIN_DIR"} if explicit else set()
+    assert leaked == expected
+    if explicit:
+        assert env["UV_TOOL_DIR"] == str(tmp_path / "base" / "tools")
+        assert env["UV_TOOL_BIN_DIR"] == str(tmp_path / "base" / "bin")

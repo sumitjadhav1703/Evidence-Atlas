@@ -58,15 +58,19 @@ class ProbeError(RuntimeError):
     """uv could not report its tool directories."""
 
 
-# An active virtual environment or Python override would change what uv picks.
+# Variables that would change which directories or interpreter uv picks: an
+# active virtual environment (SCRUB), uv's tool directory settings (UV_TOOL*),
+# uv's interpreter selection (UV_PYTHON, UV_PYTHON_PREFERENCE and the other
+# UV_PYTHON* settings) and the interpreter's own PYTHON* variables.
 SCRUB = frozenset({"VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT", "CONDA_PREFIX"})
+SCRUB_PREFIXES = ("UV_TOOL", "UV_PYTHON", "PYTHON")
 
 
 def probe_env(environ: dict, home: Path, base: Path, explicit: bool) -> dict:
     env = {
         key: value
         for key, value in environ.items()
-        if not key.startswith(("UV_TOOL", "PYTHON")) and key not in SCRUB
+        if not key.startswith(SCRUB_PREFIXES) and key not in SCRUB
     }
     env.pop("XDG_BIN_HOME", None)
     env.pop("XDG_DATA_HOME", None)
