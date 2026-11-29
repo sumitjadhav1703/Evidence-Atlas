@@ -7,7 +7,7 @@ import stat
 import subprocess
 import sys
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from hashlib import sha256
 from importlib.metadata import version
@@ -275,6 +275,74 @@ def _change(path: Path, action: str) -> dict[str, str]:
     return {"path": str(path), "action": action}
 
 
+def _missing_folders(path: Path) -> list[Path]:
+    """Folders from the first missing ancestor down to path, outermost first."""
+    missing = []
+    for folder in (path, *path.parents):
+        if os.path.lexists(folder):
+            break
+        missing.append(folder)
+    return missing[::-1]
+
+
+def _remove_folders(folders: list[Path]) -> None:
+    """Remove folders this command created, innermost first, if they are still empty."""
+    for folder in reversed(folders):
+        with suppress(OSError, ValueError):
+            directory_path(folder)
+            folder.rmdir()
+
+
+def _drop_new_lock(profile: Profile, folders: list[Path]) -> None:
+    """After a failed command released it, remove a lock file it created, and its folders."""
+    with suppress(OSError, ValueError):
+        if read_file(profile.lock) == b"\0":
+            profile.lock.unlink()
+    _remove_folders(folders)
+
+
+class _Rollback:
+    """Undo log for one setup run.
+
+    ``log`` holds each written path with its prior bytes, or None when setup
+    created it. Replaying it in reverse restores the profile. A file is only
+    restored or removed while it still holds the bytes setup wrote, so a change
+    made by someone else is never overwritten.
+    """
+
+    def __init__(self) -> None:
+        self.log: list[tuple[Path, bytes | None]] = []
+        self.written: dict[Path, bytes] = {}
+        self.folders: list[Path] = []
+
+    def mkdir(self, path: Path, *, private: bool = False) -> None:
+        directory_path(path)
+        self.folders += _missing_folders(path)
+        if private:
+            ensure_private(path)
+        else:
+            path.mkdir(mode=0o700, parents=True, exist_ok=True)
+
+    def write(self, path: Path, data: bytes, prior: bytes | None) -> None:
+        self.log.append((path, prior))
+        self.written[path] = data
+        atomic_write(path, data)
+
+    def undo(self) -> None:
+        for path, prior in reversed(self.log):
+            try:
+                if read_file(path) != self.written[path]:
+                    continue
+                if prior is None:
+                    path.unlink()
+                else:
+                    atomic_write(path, prior)
+            except (OSError, ValueError):
+                # Stop here: earlier entries include the backup of this file.
+                return
+        _remove_folders(self.folders)
+
+
 def _setup_changes(
     profile: Profile,
     agents: list,
@@ -349,37 +417,46 @@ def _setup_changes(
     if not write:
         return changes
 
-    for path in profile.managed_dirs():
-        ensure_private(path)
-    if not manifest_exists:
-        save_manifest(profile, manifest)
-    for path, action, data, previous in modifications:
-        directory_path(path.parent)
-        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        if action == "backup":
-            if read_file(path) is None:
-                atomic_write(path, data)
-            continue
-        if action == "initialize":
-            atomic_write(path, data)
-            continue
-        if read_file(path) != previous:
-            raise Problem(
-                "SKILL_CONFLICT",
-                f"Skill changed during installation: {path}",
-                "Review the current file, then rerun setup.",
-                retryable=True,
+    # Write files first and commit the manifest last. Any failure replays the
+    # rollback log, so the profile and its manifest end as they started.
+    rollback = _Rollback()
+    try:
+        for path in profile.managed_dirs():
+            rollback.mkdir(path, private=True)
+        owned = False
+        for path, action, data, previous in modifications:
+            rollback.mkdir(path.parent)
+            if action == "backup":
+                if read_file(path) is None:
+                    rollback.write(path, data, None)
+                continue
+            if action == "initialize":
+                rollback.write(path, data, read_file(path))
+                continue
+            if read_file(path) != previous:
+                raise Problem(
+                    "SKILL_CONFLICT",
+                    f"Skill changed during installation: {path}",
+                    "Review the current file, then rerun setup.",
+                    retryable=True,
+                )
+            key = path.relative_to(profile.home).as_posix()
+            ownership = manifest.files.get(key)
+            manifest.files[key] = Ownership(
+                sha256=sha256(data).hexdigest(),
+                created=ownership.created
+                if ownership is not None
+                else previous is None,
             )
-        key = path.relative_to(profile.home).as_posix()
-        ownership = manifest.files.get(key)
-        manifest.files[key] = Ownership(
-            sha256=sha256(data).hexdigest(),
-            created=ownership.created if ownership is not None else previous is None,
-        )
-        manifest.tool_version = version(_APP)
-        save_manifest(profile, manifest)
-        if action != "adopt":
-            atomic_write(path, data)
+            manifest.tool_version = version(_APP)
+            owned = True
+            if action != "adopt":
+                rollback.write(path, data, previous)
+        if owned or not manifest_exists:
+            save_manifest(profile, manifest)
+    except BaseException:
+        rollback.undo()
+        raise
     return changes
 
 
@@ -420,6 +497,26 @@ def _demo(profile: Profile) -> dict[str, str]:
     return {"capture": "ok", "check": "verified"}
 
 
+def _locked_setup(
+    profile: Profile, agents: list, assets: dict[Path, bytes], *, yes: bool
+) -> list[dict[str, str]]:
+    """Apply setup under the install lock. On failure, also drop a new lock and folders."""
+    folders = _missing_folders(profile.data)
+    lock_existed = os.path.lexists(profile.lock)
+    acquired = False
+    try:
+        with install_lock(profile):
+            acquired = True
+            return _setup_changes(
+                profile, agents, assets, read_manifest(profile), write=True, yes=yes
+            )
+    except BaseException:
+        # Only the holder cleans up; a busy lock belongs to the other command.
+        if acquired and not lock_existed:
+            _drop_new_lock(profile, folders)
+        raise
+
+
 def setup_profile(*, dry_run: bool, yes: bool, uninstall: bool) -> dict:
     profile = Profile.current()
     if not uninstall and (problem := uv_problem()) is not None:
@@ -430,11 +527,12 @@ def setup_profile(*, dry_run: bool, yes: bool, uninstall: bool) -> dict:
 
         profile, plan = plan_uninstall(purge=False)
         apply_uninstall(profile, plan)
-        removed = [entry for entry in plan.remove_entries() if entry["kind"] == "skill"]
         return {
             "status": "uninstalled",
             "agents": agents,
-            "changes": [{"path": e["path"], "action": "remove"} for e in removed]
+            "changes": [
+                {"path": e["path"], "action": "remove"} for e in plan.remove_entries()
+            ]
             + [{"path": e["path"], "action": "preserve"} for e in plan.keep_entries()],
             "demo": None,
             "next_action": f"Run {NEXT_STEPS[0]} to remove the CLI.",
@@ -444,19 +542,12 @@ def setup_profile(*, dry_run: bool, yes: bool, uninstall: bool) -> dict:
             "next_steps": NEXT_STEPS,
         }
     assets = bundle_files()
-    if dry_run:
-        changes = _setup_changes(
-            profile, agents, assets, read_manifest(profile), write=False, yes=True
-        )
-    else:
-        # Detect conflicts before creating any state for an unapproved overwrite.
-        _setup_changes(
-            profile, agents, assets, read_manifest(profile), write=False, yes=yes
-        )
-        with install_lock(profile):
-            changes = _setup_changes(
-                profile, agents, assets, read_manifest(profile), write=True, yes=yes
-            )
+    # The preview reports what setup with the same --yes choice would do.
+    changes = _setup_changes(
+        profile, agents, assets, read_manifest(profile), write=False, yes=yes
+    )
+    if not dry_run:
+        changes = _locked_setup(profile, agents, assets, yes=yes)
     return {
         "status": "dry_run" if dry_run else "ok",
         "agents": agents,
