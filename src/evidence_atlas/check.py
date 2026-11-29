@@ -6,7 +6,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from heapq import merge
-from itertools import chain
+from itertools import chain, pairwise
 from string import punctuation
 
 from markdown_it import MarkdownIt
@@ -15,22 +15,72 @@ from .anchors import CITATION, anchor, normalize_text
 from .models import Evidence
 
 _STATUSES = ("verified", "not_found", "anchor_missing", "quote_mismatch")
-_ESCAPE = rf"\\([{re.escape(punctuation)}“”])"
+_ESCAPE = rf"\\([{re.escape(punctuation)}“”„])"
 _ESCAPED_PUNCTUATION = re.compile(_ESCAPE)
 _MARKDOWN = MarkdownIt("commonmark").disable("inline")
 _LINE_END = re.compile(r"\r\n?|\n")
+_QUOTE_OPENERS = '["“„]'
 _BLANK_LINE = re.compile(r"(?m)^[ \t]*\r?\n")
 _TICKS = re.compile(r"`+")
-_INLINE = re.compile(rf"{_ESCAPE}|(?P<code>`+)|(?P<comment><!--)")
+_INLINE = re.compile(
+    rf"{_ESCAPE}|(?P<code>`+)|(?P<comment><!--)|(?P<quote>{_QUOTE_OPENERS})"
+)
 _PROSE_BREAK = re.compile(r"(?m)^[^\S\n]*\n|\x01+")
 _ITEM = re.compile(
-    rf'{_ESCAPE}|(?P<quote>"(?:\\[\s\S]|[^"\\])*"|“(?:\\[\s\S]|[^“”\\])*”)'
-    rf"|(?P<citation>{CITATION.pattern})"
+    rf"{_ESCAPE}|(?P<quote>{_QUOTE_OPENERS})|(?P<citation>{CITATION.pattern})"
 )
+# Trivial punctuation that may sit between a closing quote and its anchor.
+_LINK_GAP = re.compile(r"[\s.,;:()\u2014\u2013-]*")
 _MAX_FUZZY_QUOTE = 160
 _MAX_FUZZY_PREFIX = 640
 _MAX_FUZZY_BLOCKS = 64
 _MAX_FUZZY_COMPARISONS = 1024
+
+
+class _Quotes:
+    """Closing offsets for every unescaped quote opener, found in one pass.
+
+    A straight quote closes at the next unescaped straight quote. Curly quotes
+    nest, so an inner “…” pair does not end the outer quote. A low opener „
+    closes at the next high double quote (German „…“ and Polish „…” styles).
+    Precomputing keeps adversarial runs of unclosed quotes linear.
+    """
+
+    def __init__(self, text: str) -> None:
+        self.close: dict[int, int] = {}
+        straight: list[int] = []
+        high: list[int] = []
+        low: list[int] = []
+        curly: list[int] = []
+        index = 0
+        while index < len(text):
+            char = text[index]
+            if char == "\\":
+                index += 2
+                continue
+            if char == '"':
+                straight.append(index)
+            elif char == "„":
+                low.append(index)
+            elif char == "“":
+                high.append(index)
+                curly.append(index)
+            elif char == "”":
+                high.append(index)
+                if curly:
+                    self.close[curly.pop()] = index + 1
+            index += 1
+        for opener, closer in pairwise(straight):
+            self.close[opener] = closer + 1
+        for opener in low:
+            following = bisect_right(high, opener)
+            if following < len(high):
+                self.close[opener] = high[following] + 1
+
+    def end(self, start: int, limit: int) -> int | None:
+        """Return the end of the quote opened at ``start`` within ``limit``."""
+        close = self.close.get(start)
+        return close if close is not None and close <= limit else None
 
 
 @dataclass(frozen=True)
@@ -58,6 +108,7 @@ def _literal_ranges(report: str):
         if kind != "inline":
             blocks.append((start, end, "block", None))
     boundaries = sorted(boundaries)
+    quotes = _Quotes(report)
     positions = defaultdict(list)
     for run in _TICKS.finditer(report):
         positions[len(run[0])].append(run.start())
@@ -71,9 +122,22 @@ def _literal_ranges(report: str):
         if start < covered_until:
             continue
         if kind == "comment":
+            # An unclosed opener is literal text, never a mask for the rest
+            # of the report.
             close = report.find("-->", end)
-            covered_until = close + 3 if close >= 0 else len(report)
-            yield start, covered_until, "\0"
+            if close >= 0:
+                covered_until = close + 3
+                yield start, covered_until, "\0"
+        elif kind == "quote":
+            # Quotes are tokenized in the same left-to-right pass, so a
+            # backtick inside one quote never pairs with one in another.
+            next_block = bisect_right(boundaries, start)
+            boundary = (
+                boundaries[next_block] if next_block < len(boundaries) else len(report)
+            )
+            close = quotes.end(start, boundary)
+            if close is not None:
+                covered_until = close
         elif kind == "block":
             covered_until = end
             yield start, end, "\x01"
@@ -104,33 +168,43 @@ def _mask_literals(report: str) -> str:
 
 def _references(report: str):
     prose = _mask_literals(report)
+    quotes = _Quotes(prose)
     breaks = ((match.start(), match.end()) for match in _PROSE_BREAK.finditer(prose))
     section_start = 0
     for section_end, next_section in chain(breaks, ((len(report), len(report)),)):
         pending = None
         linked = False
         previous_end = 0
-        for item in _ITEM.finditer(prose, section_start, section_end):
-            if item.lastgroup is None:
+        position = section_start
+        while item := _ITEM.search(prose, position, section_end):
+            start = item.start()
+            position = item.end()
+            kind = item.lastgroup
+            if kind is None:
                 continue
+            if kind == "quote":
+                close = quotes.end(start, section_end)
+                if close is None:
+                    continue
+                position = close
             if pending and (
-                item.lastgroup == "quote" or prose[previous_end : item.start()].strip()
+                kind == "quote" or not _LINK_GAP.fullmatch(prose, previous_end, start)
             ):
                 if not linked:
                     yield pending
                 pending = None
-            if item.lastgroup == "quote":
+            if kind == "quote":
                 quote = _ESCAPED_PUNCTUATION.sub(
-                    r"\1", report[item.start() + 1 : item.end() - 1]
+                    r"\1", report[start + 1 : position - 1]
                 )
-                pending = _Reference(item.start(), quote=quote)
+                pending = _Reference(start, quote=quote)
                 linked = False
             elif pending:
                 yield _Reference(pending.offset, item["citation"][1:-1], pending.quote)
                 linked = True
             else:
-                yield _Reference(item.start(), item["citation"][1:-1])
-            previous_end = item.end()
+                yield _Reference(start, item["citation"][1:-1])
+            previous_end = position
         if pending and not linked:
             yield pending
         section_start = next_section
@@ -193,6 +267,9 @@ def verify_report(evidence: Evidence, report: str, fuzzy: float | None = None) -
         raise ValueError(
             "The approximate similarity threshold must be greater than 0 and at most 1."
         )
+    # Line and column positions are unchanged by folding CR and CRLF to LF,
+    # and every downstream scanner then sees one line-ending style.
+    report = _LINE_END.sub("\n", report)
     blocks = _blocks(evidence)
     fuzzy_search = _Approximate(fuzzy) if fuzzy is not None else None
     lines = [0, *(match.end() for match in re.finditer(r"\n", report))]

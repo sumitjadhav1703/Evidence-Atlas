@@ -2,6 +2,21 @@
 
 All notable changes to Evidence Atlas are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). The owner may change the release date before tagging.
 
+## [Unreleased]
+
+### Fixed
+
+- `eatlas check` no longer treats an unclosed `<!--` as a comment that hides the rest of the report. Before, a fabricated quote anywhere after it was skipped and the report could pass.
+- Quotes and inline code are read in one pass, so single backticks in two separate quotes no longer pair up and hide the citation between them.
+- A quote stays linked to its anchor across trivial punctuation: `"quote". [S1#B1]`, `"quote", [S1#B1]` and `"quote" ([S1#B1])` now verify.
+- `„…“` and `„…”` quotes are checked, and nested curly quotes no longer end at the inner quote.
+- Line numbers in `verify_report` count CR-only and CRLF line endings.
+
+### Security
+
+- Text normalization drops invisible Unicode format characters (zero-width spaces and joiners, soft hyphens, byte-order marks, bidirectional controls), so they cannot split an injection phrase past the detector or break a verbatim quote.
+- Injection detection also flags chat-template role markers (`<|im_start|>` and similar), tool-call tags and requests to reveal the system prompt.
+
 ## [0.1.0] - 2026-11-29
 
 ### Added
