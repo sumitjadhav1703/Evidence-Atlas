@@ -1,0 +1,220 @@
+# Data flow
+
+This page follows data through each `eatlas` pipeline, step by step, with the functions that do the work. Module responsibilities and invariants are in [architecture.md](architecture.md). All paths are relative to `src/evidence_atlas/` unless they start with another folder.
+
+## 1. Capture
+
+`eatlas capture INPUT` captures one local file, standard input (`-`) or one URL into a new pack.
+
+```mermaid
+flowchart TD
+    cli["cli.capture"] --> kind{"INPUT starts with http:// or https://?"}
+    kind -->|"no: file or stdin"| read_bytes["read up to --max-bytes + 1 bytes"]
+    read_bytes --> clock["capture.captured_at"]
+    clock --> cs["capture.capture_source"]
+    kind -->|"yes"| settings["crawl.Settings mode=capture, depth 0, max_urls 1, seeds-only"]
+    settings --> crawl_collect["crawl.collect (see Collect)"]
+    crawl_collect --> cs
+    cs --> dec["decode.decode"]
+    dec --> fmt{"format"}
+    fmt -->|"html"| html["html_capture.extract_html"]
+    fmt -->|"text"| paras["split on blank lines into paragraph Blocks"]
+    html --> src["models.Source"]
+    paras --> src
+    src --> ev["models.Evidence"]
+    ev --> create["pack.create"]
+    create --> files["run folder: evidence.json, INDEX.md, evidence.md, sources/S1.md, REPORT_TEMPLATE.md, links.json, MANIFEST.json"]
+```
+
+1. `cli.capture` decides the input kind. A value starting with `http://` or `https://` (any case) is a URL. `--resume` must be used alone and resumes an interrupted URL capture.
+2. **File or stdin.** The CLI reads at most `--max-bytes + 1` bytes (default and maximum 5 MiB, `_MAX_INPUT_BYTES`) and keeps the first `--max-bytes`, so it knows when input was cut. A `.html` or `.htm` file defaults to `--format html`; anything else defaults to `text`. `--allow-http` is refused for local input.
+3. `capture.captured_at` returns the time stamp: `EATLAS_FIXED_CLOCK` if set, otherwise the current UTC time.
+4. `capture.capture_source` calls `decode.decode`, which picks the charset in this order: byte order mark, HTTP charset (URL capture only), `<meta>` charset in the first 4,096 bytes (HTML only), then strict UTF-8, then cp1252 (HTML only). Labels outside the WHATWG table produce an `unknown_charset` diagnostic, invalid bytes produce `decode_replacement`, and CR and CRLF become LF.
+5. For HTML, `html_capture.extract_html` parses with lxml (`no_network=True`), removes hidden and boilerplate content, chooses the primary content from semantic roots (falling back to `trafilatura` root selection, then to all DOM blocks with a `primary_selection_fallback` diagnostic), and returns the title, blocks in DOM order, links, diagnostics, the excluded block count and an injection flag. `--high-recall` keeps nonprimary blocks. For text, paragraphs separated by blank lines become `paragraph` blocks `B1`, `B2`, ...
+6. `capture_source` sets `injection_suspected` from `anchors.injection_text`, including a scan of all block text joined, so a phrase split across two blocks is still found. It sets `outcome` to `size_capped` when input was cut or a parser cap was hit (`CAP_DIAGNOSTICS`), else `ok` if there are blocks, else `empty`. It records `sha256_raw` of the kept bytes and `text_sha256` of the normalized text.
+7. The CLI wraps the source in `models.Evidence` with `models.Limits` and calls `pack.create`. Without `--out`, the destination is `run-<12 hex>` under the profile's runs folder (`cli._capture_destination`).
+8. `pack.create` refuses an existing destination (`storage.directory_path(..., fresh=True)`), builds every file in a temporary folder beside it (`pack._build`), writes `MANIFEST.json` last, and moves the folder into place with `storage.replace_path`. `--keep-raw` also writes `raw/S1.bin`.
+9. The CLI prints `RUN (OUTCOME)`, or `{"run", "outcome", "source_id"}` with `--json` or when stdout is not a terminal. Offline capture exits 0 whatever the outcome.
+10. **URL.** The CLI builds `crawl.Settings(mode="capture", depth=0, max_urls=1, scope="seeds-only")` and runs `crawl.collect`, which follows the collection pipeline below for one page and also writes `run.json` into the pack. URL capture exits with `crawl.exit_status` (0, 3 or 6).
+
+## 2. Collect
+
+`eatlas collect` fetches approved seeds and relevant links in breadth-first waves, checkpointing after each wave, then publishes one pack.
+
+```mermaid
+sequenceDiagram
+    participant CLI as cli.collect
+    participant C as crawl.collect
+    participant S as collection_state
+    participant W as crawl._process_waves
+    participant FW as crawl._fetch_wave
+    participant F as fetch.Fetcher
+    participant P as pack.create
+    CLI->>C: Settings or resume path
+    C->>S: initialize stage (run.json, lock, observations/)
+    C->>S: locked(stage)
+    C->>W: _publish_stage opens Fetcher
+    loop each wave from Crawl.next_wave
+        W->>W: reuse valid observations/N.json
+        W->>S: _checkpoint writes run.json.bak then run.json
+        W->>FW: fetch missing pages
+        FW->>F: fetch(url, page_scope, redirect_lookup)
+        F-->>FW: FetchResult
+        FW->>FW: capture_source in a worker thread, write observations/N.json
+        W->>W: Crawl.observe assigns S ids, queues links
+        W->>S: _checkpoint
+    end
+    C->>P: create(run, evidence, links, run_state, staging_parent=stage)
+    C->>S: _retire stage, then clean_stage after unlock
+    C-->>CLI: run path and Evidence
+    CLI-->>CLI: exit_status gives 0, 3 or 6
+```
+
+### Inputs and presets
+
+1. `cli.collect` requires either `--seeds FILE` or one or more `--url`, plus `--topic` and `--out`. A seeds file must be a regular file of at most 5,000,000 bytes and is validated as `list[crawl.Seed]` (`url` starting with `http://` or `https://`, `why` up to 4,000 characters). Defaults: `--depth standard`, `--scope same-domain`, `--max-bytes 5000000`, and `--max-urls` from the preset.
+2. `crawl.Settings.validate_limits` applies the presets in `crawl._PRESETS`:
+
+   | `--depth` | Max seeds | Max URLs | Links queued per page | Run deadline |
+   | --- | ---: | ---: | ---: | ---: |
+   | `0` / `quick` | 8 | 8 | 0 | 60 s |
+   | `1` / `standard` | 20 | 20 | 3 | 120 s |
+   | `2` / `deep` | 25 | 40 | 5 | 240 s |
+
+3. `crawl.Crawl.__init__` canonicalizes each seed (`frontier.target_url`, which strips fragments, `utm_*` and known click IDs such as `gclid`), queues it at depth 0, and builds `frontier.SeedScope` from the seeds. It fails if `--max-urls` is smaller than the number of distinct seeds.
+
+### Staging and checkpoints
+
+4. `crawl.collect` claims the output path (`directory_path(run, fresh=True)`) and computes the stage path `collection_state.stage_path`: `.eatlas-collect-<24 hex>` next to the run folder.
+5. `crawl._stage_new` calls `collection_state.initialize`, which creates the stage with one exclusive `os.mkdir`, then writes `observations/`, `lock` and `run.json` (the commit marker). If a stage already exists and holds no checkpoint and no observation, `_discard_abandoned` removes it and initialization is retried. Otherwise the command fails with `OUTPUT_EXISTS`.
+6. `collection_state.locked` takes a non-blocking exclusive lock on `stage/lock` (`fcntl.flock` on POSIX, `msvcrt.locking` on Windows). A second process gets `This collection is already in progress`.
+7. `crawl._checkpoint` writes `run.json` (a `crawl.Checkpoint`: settings, finished URLs, frontier, current wave, status). Before it replaces `run.json`, it copies the previous valid generation to `run.json.bak`. `crawl._read_checkpoint(..., backup=True)` falls back to `run.json.bak` when `run.json` is damaged and restores `run.json` from it.
+
+### Waves
+
+8. `crawl._publish_stage` opens one `fetch.Fetcher` for the whole run with `FetchLimits(deadline_seconds=<preset>, max_bytes=<--max-bytes>)` and the default `max_requests=6` and `per_origin=2`.
+9. `Crawl.next_wave` takes every queued candidate at the lowest pending depth, highest score first, up to the URLs left under `--max-urls`. Candidates over the limit get the `max_urls` link disposition and add `max_urls` to `limits.caps_applied`.
+10. `crawl._process_waves` names one observation file per wave slot (`observations/<n>.json`, in reservation order), reuses any valid saved file, checkpoints the wave, and calls `_fetch_wave` for the missing slots.
+11. `crawl._fetch_wave` starts at most `max_requests` tasks at once and at most `per_origin` per origin (`frontier.origin_key`: scheme, host, port), so a busy origin does not hold other origins' slots. Parsing runs in at most two worker threads (`parse_workers`).
+12. Per-URL isolation: in `_fetch_wave.save`, any exception from fetching or parsing one URL becomes `Crawl.failed_observation`: outcome `blocked_policy` for `PolicyBlocked`, else `network_error`, with a `capture_exception` diagnostic and no text or links. `MemoryError` and `ENOSPC` (`crawl._fatal`) end the run. A storage failure while writing the observation file (containment or disk) is not isolated either; it ends the run.
+13. `Crawl.observe` validates the observation against its candidate, then either records it as a duplicate of an existing source (same outcome and same canonical final URL, `Crawl.same_result`) or assigns the next ID `S<n>`. Because observations are applied in wave order, IDs do not depend on which request finished first.
+14. `Crawl._follow_links` records every link of the new source in `links.json` with a disposition: `blocked_policy` (fails `guard_url`), `seeds_only`, `out_of_scope`, `unsuitable` (`frontier.unsuitable_page`: login, cart, download and similar path segments, or binary and media suffixes), `max_depth`, `irrelevant`, `queued`, `duplicate`, `per_page_limit`, and later `fetched` or `max_urls`.
+15. Scoring, `frontier.relevance`: for each topic term (stop words removed) found in the link text or URL path and query, add `w / (w + 1.2)` where `w` is twice the anchor-text count plus the URL count, plus 0.15 if the term is in the referring page title. Add 0.2 if any term matched and the link is in main content. Links scoring at least `frontier.MIN_RELEVANCE` (0.65) are candidates. The best ones up to the preset's per-page cap are queued.
+16. Scope, `frontier.SeedScope.admits`: `same-domain` compares registrable domains from the bundled public suffix list; `same-origin` compares scheme, host and port; `seeds-only` admits the seed origins plus an HTTPS upgrade on port 443, and never follows links. The same check applies to redirect targets through the `page_scope` argument of `Fetcher.fetch`.
+
+### Fetching one URL
+
+17. `fetch.Fetcher.fetch` checks the URL with `netguard.guard_url`, canonicalizes it, checks the page scope, and runs `_follow` under `asyncio.timeout` set to the time left in the run deadline. Running out of time gives `deferred`.
+18. `Fetcher._follow` first asks `redirect_lookup` whether the URL is already known in this run, and reuses that result if so. Otherwise it calls `_rules_for`, which fetches and caches `/robots.txt` once per origin: HTTP 401 or 403 blocks the origin (`blocked_robots`); any other 4xx except 429 allows everything (RFC 9309, section 2.3.1.3); a body over 500 KiB is parsed up to its last complete line; a destination-policy refusal gives `blocked_policy`; other failures give `deferred` for every page on that origin. `robots.parse_robots` uses the `EvidenceAtlas` group, or `*` when there is none.
+19. `Fetcher._attempt` waits for an origin slot, then a global slot, and sleeps through any cooldown set for that origin. `_attempt_with_retry` reads `Retry-After` as seconds or an HTTP date (`fetch._retry_delay`). On a 429 or 5xx reply that carries a usable `Retry-After`, it sets a cooldown for the origin and, if the delay is shorter than the time left in the run, waits and retries once. Without a usable `Retry-After` there is no retry. A request that finds an origin cooldown longer than the time left returns `deferred` with `Retry-After exceeds the run deadline`, and so does a redirect whose `Retry-After` is too long.
+20. `Fetcher._exchange` sends the request with `allow_redirects=False` and `proxy=None` and reads the body with `http_body.read_payload` (identity, gzip or deflate, capped at `max_bytes`). `_follow` handles up to five redirects, checking each `Location` with `guard_url`, the page scope and loop detection.
+21. `Fetcher._complete` maps the reply to an outcome: 429 and 5xx to `deferred`; 401, 402 and 403 to `teaser`; 204 and 205 to `empty`; other non-2xx and 206 to `network_error`; an unsupported encoding or a media type other than `text/html`, `application/xhtml+xml`, `text/plain` or `text/markdown` to `unsupported_type`; a cut body to `size_capped`; an empty body to `empty`; otherwise `ok`.
+
+### Publish, resume and self-healing
+
+22. When no wave is left, `_publish_stage` marks the checkpoint `complete`, writes it, and calls `pack.create(run, evidence, raw=..., links=Crawl.finalize_links(), run_state=checkpoint, staging_parent=stage)`. The pack holds `run.json` and `links.json` in addition to the capture files.
+23. Still holding the lock, `crawl._retire` renames the stage to `.eatlas-retired-<32 hex>`, so no process can resume it. On Windows, where the rename can fail while the lock file is open, it deletes `run.json.bak` and `run.json` instead. `collection_state.clean_stage` removes the retired folder after the lock is released. `doctor` sweeps retired folders left behind (`doctor._RETIRED_NAME`).
+24. `exit_status` returns 0 when every source is `ok`, 6 when every source is `blocked_policy` or `blocked_robots`, and 3 otherwise. The CLI prints the run path and outcome counts.
+25. **Resume.** `eatlas collect --resume RUN` must be used alone. `crawl.collect(run, None)`:
+    - If `RUN/MANIFEST.json` exists, `_resume_published` requires a `complete` checkpoint of the same mode, returns the published pack, and removes a leftover stage only if it has the same `collection_id` and is not locked.
+    - Otherwise `_refuse_abandoned` removes a stage that crashed before its first checkpoint and reports that a new collection is needed.
+    - Otherwise the stage is locked and `_publish_stage` continues. `_process_waves` replays the saved observations. A file that is empty, truncated or not a JSON object is deleted and its page is fetched again (`_saved_observation`). A well-formed object that fails validation stops the resume (fail closed). When a gap appears inside the finished prefix, the longest valid prefix is kept and the rest is fetched again.
+26. `doctor` reports `COLLECTION_RESUMABLE` for a stage whose `run.json` is damaged but whose `run.json.bak` holds a valid checkpoint, and leaves the stage for `--resume` to repair (`doctor._resumable`).
+
+Tests: `tests/test_m2_collect.py`, `tests/test_m2_fetch.py`, `tests/test_m2_frontier.py`, and `tests/test_m2_resume.py` (for example `test_f01_unexpected_error_for_one_url_is_isolated`, `test_sh03_corrupt_run_json_falls_back_to_backup_without_refetching`, `test_sh03_corrupt_observation_is_refetched_and_valid_ones_are_not`, `test_l3_resume_reports_and_removes_an_abandoned_stage`).
+
+## 3. Read and show
+
+`eatlas read RUN` pages through blocks. `eatlas show RUN --block B2` shows selected blocks. Both use `paging.read_page`.
+
+```mermaid
+flowchart TD
+    cli["cli.read / cli.show"] --> page["cli._page"]
+    page --> rp["paging.read_page"]
+    rp --> load["pack.load: evidence.json, size-capped"]
+    load --> select["filter by --source and --block"]
+    select --> cursor{"--cursor given?"}
+    cursor -->|"yes"| dec["paging._decode_cursor: scope must match"]
+    cursor -->|"no"| start["start at block 0, offset 0"]
+    dec --> fill["fill entries up to --max-tokens bytes"]
+    start --> fill
+    fill --> esc{"escaped?"}
+    esc -->|"show, or read without JSON"| em["render.escape_markdown"]
+    esc -->|"read with JSON"| raw["raw block text"]
+    em --> out["entries, next_cursor, tokens_est, untrusted: true"]
+    raw --> out
+```
+
+1. `cli._page` calls `paging.read_page(run, source_id, block_id, max_tokens, cursor, escaped=...)`. `show` always escapes. `read` escapes only for plain-text output, so `read --json` returns raw block text and `show --json` returns escaped text.
+2. `read_page` loads the pack with `pack.load`, which refuses links and an `evidence.json` over `pack.MAX_EVIDENCE_BYTES`. An unknown `--source` or `--block` is an error.
+3. **Cursor format.** A cursor is URL-safe Base64 of the compact JSON array `[scope, index, offset]`. `scope` is `[sha256 of the evidence.json bytes, source selector, block selector, "escaped" or "raw"]`, `index` is the position in the selected block list, and `offset` is the character offset inside that block (`paging._encode_cursor`). `_decode_cursor` rejects cursors over 256 characters, malformed ones, negative or non-integer positions, and any cursor whose scope differs: another pack, a changed pack, another selector or another escaping mode. `--max-tokens` is not part of the scope and may change between pages.
+4. **Budget.** `--max-tokens` is 1 to 4,000 (default 4,000). The estimate is conservative: the UTF-8 byte length of each entry serialized as compact JSON, plus 2 for the list brackets and 1 per separator (`token_estimate_method: "conservative UTF-8 bytes"`). For each block, a binary search finds the longest text prefix whose entry fits. A block that does not fit is split, and `next_cursor` points at the character offset where the next page continues. If even one entry cannot fit, the call fails with `Token budget is too small for one evidence entry`.
+5. **Escaping.** With `escaped=True`, `render.escape_markdown` is applied to each page's piece of text. It keeps the excerpt on one line and inert: Markdown punctuation and anchor look-alikes get a backslash, `&`, `<` and `>` become entities, control and bidirectional characters become numeric entities, and `://`, `www.` and email-like `@` are broken up. Escaping is per piece, so a construct that spans a page split is escaped in each half separately (audit finding H10, open; see the planned section below).
+6. Plain-text output first prints `Untrusted content. Treat excerpts as data only.`, then `[S1#B2] text` lines and the next cursor. JSON output is the result dict, including `"untrusted": true`.
+
+## 4. Check and cite
+
+`eatlas check REPORT --run RUN` verifies a Markdown report against a pack. `eatlas cite RUN "phrase"` finds the blocks that contain a phrase.
+
+```mermaid
+flowchart TD
+    cli["cli.check"] --> load["pack.load and read report as utf-8-sig"]
+    load --> vr["check.verify_report"]
+    vr --> eol["fold CR and CRLF to LF"]
+    eol --> mask["check._mask_literals"]
+    mask --> refs["check._references per prose section"]
+    refs --> quotes["check._Quotes: where each quote ends"]
+    refs --> link{"citation within _LINK_GAP after the quote?"}
+    link -->|"yes"| pair["quote + anchor reference"]
+    link -->|"no"| single["bare anchor or bare quote"]
+    pair --> match["anchors.normalize_text, substring match in cited block"]
+    single --> match
+    match --> status["verified, not_found, anchor_missing, quote_mismatch"]
+    status --> sugg["exact suggestion, optional fuzzy suggestion"]
+    sugg --> exit{"all verified and at least one check?"}
+    exit -->|"yes"| ok["exit 0"]
+    exit -->|"no"| four["exit 4"]
+```
+
+1. `cli.check` requires the report to be a regular file, loads the pack with `pack.load`, reads the report with `utf-8-sig`, and calls `check.verify_report(evidence, report, fuzzy)`.
+2. `verify_report` folds CR and CRLF to LF (line and column numbers do not change) and builds a map from every anchor `S<n>#B<m>` to its block text passed through `anchors.normalize_text`.
+3. **Literal masking**, `check._mask_literals` and `check._literal_ranges`:
+   - Fenced and indented code blocks come from a CommonMark parse with inline parsing disabled (`MarkdownIt("commonmark").disable("inline")`) and are replaced with `\x01`, which also ends the prose section.
+   - Inline code spans pair backtick runs of the same length, as CommonMark does, without crossing a blank line or Markdown block boundary. They are replaced with `\0`.
+   - HTML comments `<!-- ... -->` are masked only when a closing `-->` exists. An unclosed `<!--` is ordinary text, so it cannot hide the rest of the report (audit C1).
+   - Backslash escapes are consumed first, so `` \` `` does not open a code span.
+   - Masked characters are replaced one for one, so columns stay correct and masked text cannot make two items look adjacent.
+4. **Sections.** `check._references` splits the masked text at blank lines and block literals (`_PROSE_BREAK`). Quotes and links never cross a section.
+5. **The `_Quotes` index.** For each section, `check._Quotes` computes, right to left in one pass, where a quote opened at each position would close. A straight `"` closes at the next unescaped `"`. A curly `“` closes at its matching `”`, with inner `“…”` pairs nested. A low `„` closes at the next `“` or `”`. The earliest opener wins, so nothing inside a quote can open or close another quote outside it, and runs of unclosed quotes stay linear in time.
+6. **Unclosed quotes.** A lone straight `"` is skipped as an inch or ditto mark. An unclosed curly or low quote fails closed: its text runs to the end of the section and is reported, so a quote inside it cannot verify in its place.
+7. **Quote to anchor linking.** An anchor is linked to the pending quote when only `_LINK_GAP` characters sit between them: whitespace, `.`, `,`, `;`, `:`, `(`, `)`, em dash, en dash and hyphen (audit H9). Each further anchor in the same run is linked to the same quote. An anchor with any other text before it is a bare anchor. A quote with no linked anchor is reported alone. Escaped punctuation inside a quote is unescaped before matching.
+8. **Statuses.** For each reference: no anchor gives `not_found`; an anchor not in the pack gives `anchor_missing`; a quote whose normalized text is empty or is not a substring of the cited block's normalized text gives `quote_mismatch`; otherwise `verified`. A bare anchor that exists is `verified`.
+9. **Normalization**, `anchors.normalize_text`: remove invisible format characters (soft hyphen, zero-width characters, word joiner, BOM, Unicode tag characters), apply NFKC, remove them again, fold curly single and double quotes to straight ones and Unicode dashes and minus to `-`, and collapse whitespace. Case is kept. Bidirectional controls are kept, so a reordered quote does not verify (audit H7).
+10. **Suggestions.** For a failed reference with a non-empty quote, `suggested_anchor` is the first block anywhere in the pack that contains the quote exactly. If there is none and `--fuzzy T` is set (0 < T ≤ 1), `check._Approximate.suggest` compares the quote with word windows from the cited block first, then other blocks, using `difflib.SequenceMatcher`. It is bounded: quotes up to 160 characters, the first 640 characters of a block, 64 blocks, and 1,024 comparisons per report. A suggestion never changes a status.
+11. **Result and exit codes.** The result has `status`, `counts` per status and one `checks` entry per reference with `line`, `column`, `anchor`, `quote`, `suggested_anchor` and `approximate`. The overall status is `verified` only when there is at least one check and every check is verified; otherwise it is `not_found`. The CLI exits 4 when the overall status is not `verified`, including a report with no citations or quotes.
+12. **Cite.** `check.find_anchors` normalizes the phrase and returns every anchor whose normalized block contains it. `eatlas cite` exits 4 when there is none.
+
+Tests: `tests/test_m2_citations.py`, for example `test_c1_unclosed_comment_does_not_mask_the_rest_of_the_report`, `test_h8_unescaped_backticks_across_quotes_fail_closed`, `test_h9_trivial_punctuation_keeps_quote_anchor_linkage`, `test_m9_nested_curly_quotes_are_balanced`, `test_unclosed_curly_or_low_quote_fails_closed` and `test_fuzzy_quote_is_only_an_approximate_suggestion`.
+
+## 5. `eatlas mcp` (planned only)
+
+There is no MCP server on this branch: no `eatlas mcp` subcommand in `cli.py` and no `mcp_server.py` module. It is spec task 4.2 in [docs/todo.md](todo.md#still-to-do), scheduled after task 4.1. [ADR 0003](adr/0003-stdlib-mcp-server.md) records the proposed design decision.
+
+The project spec (kept outside the repository) describes task 4.2 as:
+
+- A JSON-RPC 2.0 MCP server over STDIO, written with the standard library only, started by `eatlas mcp`.
+- Tools covering the core commands, with full input schemas in `tools/list`.
+- One paired prompt per tool through `prompts/list` and `prompts/get`, a fallback tool that returns a tool's prompt for clients that do not show prompts, a call template in error replies, and a dry-run preflight.
+- Resources under `eatlas://run/{id}/...`, confined to the profile's runs folder, with results marked untrusted.
+- End-to-end STDIO tests for `initialize`, `tools/list`, `prompts/list`, `prompts/get`, `tools/call` and `resources/read`, including path-traversal rejection.
+
+[docs/roadmap.md](roadmap.md#local-mcp-server) describes the same feature as an opt-in adapter over the same validated CLI services, with a no-network planning step and approval before any collection starts.
+
+## Planned (not implemented)
+
+These changes affect the pipelines above and are tracked in [docs/todo.md](todo.md#still-to-do). None exists in the code on this branch.
+
+- **Task 3.1, paging:** a cache so repeated `read` calls do not reload the pack, and escaping that stays safe when an anchor or URL crosses a page split (H10).
+- **Task 3.2a, fetch:** retries for 429, 5xx and transport errors with exponential backoff and jitter, and a per-origin circuit breaker (M2). Today there is one `Retry-After` retry (step 19 of Collect) and no breaker.
+- **Task 4.1, CLI contract:** JSON error envelopes on every subcommand, `show --json` returning raw text, and exit statuses for offline capture.
+- **Task 4.2:** `eatlas mcp`, above.

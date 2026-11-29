@@ -53,5 +53,6 @@ If you change a runtime dependency, re-export `requirements-release.txt` with `u
 - [ ] No provider calls, telemetry, credentials or real private data in code, tests or fixtures.
 - [ ] Nothing downloads and runs software automatically.
 - [ ] Docs and `CHANGELOG.md` describe user-visible changes.
+- [ ] Docs under `docs/` (see [docs/README.md](docs/README.md)) describe any changed behavior, contract or architecture.
 
 Maintainers merge after review and passing checks. Only the owner publishes releases.

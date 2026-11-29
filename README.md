@@ -188,7 +188,7 @@ Releases follow [docs/dev/RELEASE.md](https://github.com/sumitjadhav1703/Evidenc
 
 ## Contributing
 
-Read [CONTRIBUTING.md](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/CONTRIBUTING.md) for the workflow and checks, [AGENTS.md](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/AGENTS.md) for coding-agent rules, and the [roadmap](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/roadmap.md) for what comes after v0.1.
+Read [CONTRIBUTING.md](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/CONTRIBUTING.md) for the workflow and checks, [AGENTS.md](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/AGENTS.md) for coding-agent rules, and the [roadmap](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/roadmap.md) for what comes after v0.1. The [documentation index](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/README.md) lists the architecture, CLI, security and development guides.
 
 ## License
 

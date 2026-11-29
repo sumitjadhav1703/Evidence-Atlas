@@ -1,0 +1,115 @@
+# Security model
+
+This page describes what Evidence Atlas protects, whom it treats as hostile, and which code enforces each defense on `main`. It is written for contributors and reviewers. To report a vulnerability, follow [SECURITY.md](../SECURITY.md); do not open a public issue.
+
+Paths are relative to `src/evidence_atlas/` unless they start with `tools/`, `tests/` or `.github/`. Line numbers drift, so the citations name functions and constants.
+
+## Assets
+
+- **Citation integrity.** A report that `eatlas check` marks `verified` must quote text that really is in the cited block of the captured source.
+- **The user's machine and network.** Collection must not reach private, loopback, link-local or other internal addresses, and must not run downloaded code.
+- **The user's files.** Setup, uninstall, doctor and pack writes must stay inside their own folders, never follow attacker-placed links, and never delete files the user edited or created.
+- **The agent reading the evidence.** Captured text must reach the agent as data, with injection-style content flagged.
+- **The release supply chain.** The wheel, the skills and the plugin manifests must be what the repository built and reviewed.
+
+## Trust boundaries
+
+| Boundary | Untrusted side | Trusted side |
+| --- | --- | --- |
+| Network | Web servers, DNS answers, redirects, robots.txt, response headers and bodies | `fetch.py`, `netguard.py`, `crawl.py` |
+| Captured content | HTML (with inline CSS and `<style>`) and text inputs; DOCX is an export format only | `html_capture.py`, `capture.py`, `decode.py`, `anchors.py` |
+| Reports | The Markdown report submitted to `eatlas check` | `check.py` and the evidence pack |
+| Exports | Rendered Markdown and DOCX opened by people and agents | `render.py`, `docx_export.py` |
+| Filesystem | Other local processes running as the same user, and pre-existing links in the profile | `storage.py`, `setup.py`, `uninstall.py`, `doctor.py`, `collection_state.py` |
+| Skills and plugins | Contributed skill, script and manifest text | `tools/skill_scan.py`, CI |
+| Release | Third-party actions and build dependencies | `.github/workflows/ci.yml`, `.github/workflows/release.yml` |
+
+## Attackers and defenses
+
+### Malicious web pages and servers
+
+An attacker controls a page the user collects, its server and its response headers.
+
+- **Destination policy.** `netguard.guard_url` accepts only `https` (plain `http` only when `allow_http` is set), rejects credentials in the URL, control characters, URLs over `_MAX_URL_LENGTH` (8192), `%` in the host and a `localhost` final label, and checks literal IP hosts. `_check_address` refuses any address that is not global, or is loopback, private, link-local (which covers cloud metadata at `169.254.169.254`) or multicast. `_DENIED_V4` adds `100.64.0.0/10` (CGNAT), `192.0.0.0/24` and `192.88.99.0/24` (6to4 relay anycast). For IPv6, only `2000::/3` is eligible, minus `_DENIED_V6` (`2001::/23`, `2002::/16`, `3fff::/20`); IPv4-mapped addresses and scoped addresses are refused. There is no port allowlist: any port from 1 to 65535 passes.
+- **Resource bounds.** `fetch.FetchLimits` caps requests (6), requests per origin (2), the run deadline (at most 240 s) and body size (5,000,000 bytes). `Fetcher.__aenter__` sets connect and read timeouts, disables cookies (`DummyCookieJar`), ignores proxy environment variables (`trust_env=False`) and disables aiohttp's automatic decompression.
+- **Bounded bodies and decompression.** `http_body.read_payload` caps wire bytes at the limit plus 64 KiB and passes `max_length` to every `decompress` call, so decoded output never exceeds the limit. Only `identity`, `gzip` and `deflate` are accepted (`ENCODINGS`); others become `unsupported_type` in `Fetcher._exchange`. A stream that ends before its checksum is a `network_error`.
+- **Retry-After.** `fetch._retry_delay` and `Fetcher._attempt_with_retry` retry at most once on 429 or 5xx, and only when the delay fits inside the deadline. Otherwise the page is `deferred`.
+- **Charset tricks.** `decode.decode` accepts only labels in `_WHATWG_ENCODINGS`, so `utf-7`, `punycode` and other non-WHATWG codecs are refused with an `unknown_charset` diagnostic. The precedence is BOM, then HTTP header, then `<meta>` within the first 4096 bytes (`_META_PRESCAN`). A declared charset is authoritative: invalid bytes are replaced and reported as `decode_replacement`.
+- **Hidden content.** `html_capture._DISCARD` removes `script`, `style`, `template`, `iframe`, `object`, `svg` and similar elements. `_is_hidden` excludes elements with `hidden`, `aria-hidden="true"`, hiding class names (`_HIDDEN_LABEL`) or an inline style that `_style_hidden` flags (for example `display:none`, `visibility:hidden`, zero opacity or font size, transparent color, off-screen offsets, zero clip or scale). `_hidden_selectors` reads simple `.class` and `#id` rules from `<style>` up to `_STYLE_SCAN_LIMIT` (256 KiB) and emits `style_scan_capped` when the cap is hit. Links inside hidden subtrees are dropped, and `_target` drops `javascript:`, `data:` and `vbscript:` links (`_UNSAFE_SCHEME`).
+
+### Malicious redirects and DNS
+
+An attacker answers DNS for a public name with an internal address, rebinds between lookups, or redirects to an internal or out-of-scope URL.
+
+- **Connect-time checks.** `netguard.GuardedResolver.resolve` drops every DNS answer that fails `_check_address`. `netguard.guarded_socket` checks the address actually being dialed again before the socket is created, which defeats DNS rebinding. `create_guarded_connector` wires both into aiohttp with DNS caching off (`use_dns_cache=False`).
+- **Redirects.** `Fetcher._exchange` never lets aiohttp follow redirects (`allow_redirects=False`). `Fetcher._follow` follows at most `_MAX_REDIRECTS` (5) hops. Each `Location` goes through `guard_url` (resolved against the current URL), canonicalization, the robots check for its origin and the crawl scope. Loops end the chain.
+- **Scope.** `frontier.SeedScope.admits` supports `seeds-only` (only the exact seed origins, plus the `https` upgrade of an `http` seed), `same-origin` and `same-domain`. `seeds-only` never widens through a redirect. `same-domain` uses only the bundled public suffix list (`_OfflineSuffixParser` refuses updates). `admits_followed` also drops login, checkout, download and binary or media URLs (`unsuitable_page`).
+
+### Malicious robots.txt
+
+An attacker serves a huge, slow or malformed robots.txt.
+
+- `robots.ROBOTS_LIMIT` caps robots.txt at 500 KiB. `Fetcher._rules_for` parses a truncated file after dropping the final partial line.
+- `_rules_for` fails closed: 401 and 403 block the origin (`blocked_robots`), and 5xx, 429 and network errors defer or block it. Other 4xx mean no restrictions, following RFC 9309.
+- `robots.parse_robots` uses the exact `EvidenceAtlas` group if present, otherwise `*`, so groups for other agents do not leak in. It skips malformed rules. `_Rule.matches` runs in linear time.
+
+### Prompt injection in captured content
+
+Captured text may contain instructions aimed at the agent that reads the pack.
+
+- `anchors._INJECTION` matches phrases such as "ignore previous instructions", "you are now", chat role markers (`<|im_start|>`, `<|system|>` and similar), tool-call tags and "reveal your system prompt". `anchors.injection_text` scans both the text with format characters removed and any text hidden in Unicode tag characters.
+- `html_capture.extract_html` sets `injection_suspected` when hidden text was removed or a phrase matches, and adds a `hidden_text` diagnostic. `render.manifest_record` and `render.index_markdown` surface the flag as a warning.
+- `render._NOTICE` starts every source file with an "UNTRUSTED WEB CONTENT" comment, and the manifest marks content `untrusted`.
+- Flagging is a warning, not a filter. The agent and the skill instructions decide what to do with flagged text.
+
+### Hostile report authors
+
+A report author (a person or a model) tries to make a fabricated quote pass `eatlas check`.
+
+- `check.verify_report` gives each reference one of `_STATUSES`: `verified`, `not_found`, `anchor_missing` or `quote_mismatch`. The report is `verified` only if it has at least one check and every check verified; an empty report fails. `cli.check` exits 4 when the report is not verified.
+- `check._literal_ranges` and `_mask_literals` ignore anchors inside code spans and comments. An unclosed `<!--` no longer hides the rest of the report (audit C1).
+- `anchors.normalize_text` applies NFKC, folds quotes and dashes and removes invisible characters (`_INVISIBLE`: soft hyphen, zero-width characters, BOM and tag characters). Bidirectional controls are kept, so a quote reordered with bidi controls does not verify.
+- Fuzzy suggestions are bounded (`_MAX_FUZZY_*`) and reported separately as `approximate`. They never turn a check into `verified`.
+- A bare anchor without a quote is checked only for existence. A paraphrase still needs a reader.
+
+### Exports
+
+- `render.escape_markdown` escapes anchor look-alikes such as `[S1#B1]` in source text, HTML-escapes `&`, `<` and `>`, backslash-escapes Markdown syntax, turns newlines and tabs into spaces, turns other control and bidi characters into numeric entities and breaks autolinks.
+- `docx_export.evidence_docx` builds the document only with paragraphs, headings, tables and runs. It creates no hyperlinks or fields. `_literal` writes XML-invalid characters as `\uXXXX` text, table sizes are capped (`_MAX_TABLE_*`) and ZIP timestamps are fixed.
+
+### Local attackers racing the filesystem
+
+Another process running as the same user swaps a folder for a symlink, junction or hardlink while Evidence Atlas writes.
+
+- `storage._is_link` treats symlinks and all Windows reparse points as links. `storage._checked` refuses links, the wrong entry type and hardlinked files (`st_nlink != 1`) unless the caller allows them.
+- `storage.directory_path` resolves a path and follows only links owned by the system above the trusted root (`_trusted_link`, `_above_home`). Any link at or below a run, state or skill folder is refused with `UnsafePath`.
+- `storage.atomic_write` writes a `0o600` temporary file created with `O_EXCL|O_NOFOLLOW` (`_temporary`). On POSIX, `_write_through_folder` opens the folder once with `O_DIRECTORY|O_NOFOLLOW`, writes, fsyncs, renames with `dir_fd` and fsyncs the folder. On Windows it re-checks the folder and target before `replace_path`; the docstring notes a short same-user race window there.
+- `setup.py` is all or nothing. `_setup_changes` treats a file whose hash differs from `InstallManifest` as user-modified and backs it up (`backup`, `<name>.<sha16>.bak`). Files are written first and the manifest last; any failure runs `_Rollback.undo`. `install_lock` serializes installs.
+- `uninstall.py` checks, stages, then commits. `_plan_skills` removes only files whose hash matches the manifest and keeps preexisting and modified files. `_Staging` moves files into a same-volume `.eatlas-uninstall-*` folder and writes `index.json` with each original path before each move. `_Staging.restore` puts files back in reverse order and never overwrites an existing original. `_commit` updates the manifest last. Runs, backups and quarantine are kept unless `--purge` is given.
+- `doctor.py` repairs by moving, not deleting. `_quarantine` moves corrupt runs and manifests into the profile's quarantine folder, `_heal_run` copies files into quarantine before rebuilding them, and `_backup_config` saves the config before rewriting it. `_staging` reports leftover uninstall staging folders with manual instructions and never removes them. The one deletion is `_stale_temporaries`: with `--fix`, it removes Evidence Atlas's own `.eatlas-*` temporary entries older than `STALE_AFTER_SECONDS` (24 hours), skipping links, quarantine and staging folders.
+
+### Malicious skill or plugin content
+
+A contributed change hides instructions or a download-and-run command in a skill, launcher or manifest.
+
+- `tools/skill_scan.py` scans `DEFAULT_ROOTS` (`plugins/evidence-atlas`, `.claude-plugin`, `.agents`, `.cursor-plugin`). It reports invisible and bidi characters, BOMs, control characters, CRLF and invalid UTF-8 (`_character_findings`), encoded payloads, download piped into a shell or interpreter (`_download_pipe`), `eval` of downloaded content (`_eval_shell`), two-step download then run, unpinned package runners (`unpinned_runner`), network use in launcher scripts (`_launcher_findings`) and frontmatter rules (`_frontmatter_findings`). Commands split with line continuations are joined first (`logical_lines`).
+- No plugin manifest defines a hook or server (see [docs/agents.md](agents.md)), and the launchers never download software.
+
+### Release pipeline
+
+- Every action in `.github/workflows/ci.yml` and `release.yml` is pinned to a full commit SHA. Both workflows default to `permissions: contents: read`; only the attest job and the publish job get `id-token: write`, and the publish job runs in the `pypi` environment.
+- Build dependencies install with `--only-binary :all: --require-hashes`. `tools/check_release_lock.py` fails if `requirements-release.txt` drifts from `uv.lock`, and `pip-audit` runs with `--require-hashes` over that file.
+- `release.yml` checks that the tag equals the package version, writes `SHA256SUMS` with `tools/check_artifacts.py --checksums`, and verifies the downloaded artifacts with `sha256sum -c --strict` before attestation and before publishing through `pypa/gh-action-pypi-publish` (trusted publishing, no stored token).
+
+## Known gaps
+
+These are open in [docs/todo.md](todo.md#follow-ups-raised-in-review):
+
+- HTML hiding that capture does not detect: compound, descendant, tag and attribute `<style>` selectors, `<dialog>` without `open`, `color:#0000` and `hsla(…, 0)`, `height:0;overflow:hidden`, CSS escapes, `<col>` with `visibility:collapse`, `@media` and `@supports` rules, and invalid later values on `color`, `clip` and `transform`.
+- Skill scanner patterns accepted for now: `eval` followed only by literal words, `eval` with backtick substitution in prose, and `| nice sh`, `| stdbuf sh` and `| busybox sh`.
+- `MANIFEST.json` warnings do not yet list `style_scan_capped`.
+- Uninstall restores staged files with `os.rename` after an existence check, not a no-replace move.
+- An in-flight redirect race in `fetch.py` can still send two requests for one page (the results merge into one source).
+- gb18030 decoding differs slightly from the WHATWG decoder on malformed four-byte prefixes.
+
+Planned hardening, such as injection fencing in the CLI machine contract (audit task 4.1), is tracked in [docs/todo.md](todo.md) and is not current behavior.

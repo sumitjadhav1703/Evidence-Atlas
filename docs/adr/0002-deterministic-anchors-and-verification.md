@@ -1,0 +1,67 @@
+# ADR 0002 — Deterministic anchors and exact-substring verification
+
+**Status** Accepted. Anchors and verification shipped at M1 and M2 (commits `53877e3` and `b281876`, 2026-11-27). The fail-closed rules below were added in Wave 1.1 (PR #11, 2026-11-29). Audit finding H8 is deferred for an owner decision.
+
+## Context
+
+An agent cites evidence in a Markdown report. A reviewer, or `eatlas check`, must be able to tell whether a cited passage really is in the source. That needs three things:
+
+- A short, stable address for each piece of source text that survives re-running the same capture.
+- A matching rule that a person can predict and that cannot be satisfied by text that is not in the source.
+- A parser for reports that finds the same quotes and anchors a reader sees in the rendered Markdown, including in hostile reports.
+
+Approximate matching or model-based judgment would accept paraphrases, but the result could not be reproduced exactly and could accept invented text.
+
+## Decision
+
+### Anchors
+
+- A source ID is `S` followed by 1 to 9 digits without a leading zero, and a block ID is `B` with the same rule (`anchors.SOURCE_ID`, `anchors.BLOCK_ID`). An anchor is written `[S<n>#B<m>]` and matched by `anchors.CITATION`.
+- Blocks are numbered `B1`, `B2`, ... in output order. `models.Source.validate_block_order` rejects any other sequence and any parent block that does not come before its child. Source IDs must be unique in a pack (`models.Evidence.validate_sources`).
+- Offline capture always uses `S1`. A collection assigns `S<n>` in wave reservation order in `crawl.Crawl.observe`, so IDs do not depend on which request finished first.
+- The only inputs to anchors are the bytes, the options and the parser. Every source records `capture.PARSER_VERSION` (now `"2"`), so packs made by different parsers can be told apart. No test ties a version change to an anchor change.
+- Time stamps come from `capture.captured_at`, which uses `EATLAS_FIXED_CLOCK` when set, so fixed-clock packs are byte-identical. `tools/determinism_manifest.py` and `tests/test_m4_determinism.py` check this across 12 CI lanes.
+
+### Normalization
+
+`anchors.normalize_text` is the single normalization for block hashes (`text_sha256`), quote matching (`check.py`) and injection scanning (`injection_text`):
+
+1. Remove invisible format characters: soft hyphen, Mongolian vowel separator, U+200B to U+200D, U+2060 to U+2064, BOM and Unicode tag characters.
+2. Apply NFKC, then remove those characters again.
+3. Fold curly single and double quotes to `'` and `"`, and Unicode hyphens, dashes and minus to `-`.
+4. Collapse all whitespace runs to one space and trim.
+
+Case is kept. Bidirectional controls are kept, because they change the visible order of text; a quote that differs from its source only by them must not verify (`tests/test_m2_citations.py::test_h7_bidi_reordered_quote_does_not_verify`).
+
+### Verification
+
+- A quote verifies only when its normalized text is a non-empty substring of the normalized text of the one block it cites (`check.verify_report`). A quote cannot span two blocks.
+- A bare anchor verifies when the block exists. `eatlas check` reports it but does not judge paraphrase.
+- Statuses are `verified`, `not_found` (a quote with no anchor), `anchor_missing` and `quote_mismatch`. The report passes only when there is at least one check and all are verified. Otherwise `eatlas check` exits 4.
+- `--fuzzy` adds a separate, bounded `approximate` suggestion and never changes a status (`check._Approximate`).
+
+### Report parsing
+
+- Literal Markdown is masked the way CommonMark renders it (`check._literal_ranges`): fenced and indented code blocks, inline code spans paired by equal backtick runs, and HTML comments.
+- A quote links to an anchor only across trivial punctuation and whitespace (`check._LINK_GAP`: whitespace, `. , ; : ( )`, em dash, en dash, hyphen).
+- Quote spans come from `check._Quotes`, computed right to left in one pass per prose section, so the earliest opener wins and adversarial inputs stay linear.
+
+### Fail-closed rules
+
+When the report is ambiguous, the checker reports a failure rather than guessing:
+
+- An unclosed curly `“` or low `„` quote runs to the end of its section and is reported, so a quote inside it cannot verify in its place. A multi-paragraph quotation that closes only in its last paragraph therefore fails. A lone straight `"` is treated as an inch or ditto mark and skipped. (`test_unclosed_curly_or_low_quote_fails_closed`)
+- An unclosed `<!--` masks nothing, so it cannot hide the rest of the report (audit C1, `test_c1_unclosed_comment_does_not_mask_the_rest_of_the_report`).
+- Backticks pair as CommonMark pairs them, regardless of quotes. Two quotes in one paragraph that each contain one unescaped backtick form a code span across them, which masks the anchor between them, and the check fails with exit 4. The escaped form, a backslash before each backtick, verifies.
+
+### H8 deferral
+
+Audit finding H8 proposed giving quotes precedence over code spans so the two-backtick case above would verify. In review that fix let a quote's backtick move a code span over a visible fabricated claim, which then verified (`test_h8_quote_backtick_cannot_shift_a_code_span_over_a_claim`). The fix was reverted. The current behavior fails closed and matches what a reader sees. [The audit ledger](../evidence/audit-ledger.md) records H8 as deferred, and [docs/todo.md](../todo.md#decisions-for-the-owner) asks the owner to choose between accepting it as resolved and adding a hint to the check output. Guard tests: `test_h8_escaped_backticks_in_separate_quotes_verify`, `test_h8_unescaped_backticks_across_quotes_fail_closed`.
+
+## Consequences
+
+- Anyone can re-run `eatlas check` on the same report and pack and get the same result. Results do not depend on a model, a network or the clock.
+- Exact matching rejects paraphrase. Agents must copy quoted words verbatim, use `eatlas cite` to find the block, and label paraphrased claims themselves. Typographic differences (curly quotes, dashes, spacing, compatibility forms, invisible characters) do not cause failures.
+- Some legitimate reports fail: multi-paragraph quotations and backticks inside two quotes in one paragraph. Authors fix them by closing each paragraph's quote or escaping the backticks. These are deliberate trade-offs against bypasses.
+- Changing `normalize_text` changes every `normalized_text_sha256` and `text_sha256`, so it needs a parser version decision and a determinism check.
+- Anchors are stable only for the same bytes, options and parser version. Re-capturing a changed page can renumber its blocks, and a report must be checked against the pack it cites.
