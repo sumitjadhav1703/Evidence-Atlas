@@ -31,7 +31,7 @@ Each regression test was written first and run on unmodified code. "Fixed" means
 | M28 extra tables | `test_m9_bench_audit.py::test_m28_extra_captured_tables_are_counted` | `KeyError: 'tables_extra'` | Fixed |
 | M28 misclassified seeded errors | `tests/test_m2_citations.py::test_seeded_fake_citation_detection_precision_and_recall`, `test_m9_bench_audit.py::test_m28_citation_summary_records_misclassified_errors` | Seeded test: none (0 misclassified on current code). Parser: `ValueError: no seeded-citation summary line` | Tightened (seeded), Fixed (parser) |
 | M28 install execution untested | `test_m9_bench_audit.py::test_m28_install_runs_every_step_twice_in_a_fresh_profile`, `...::test_m28_install_failure_stops_the_run_and_is_reported` | None | Coverage added |
-| M28 full `CHANGELOG.md` scans | none | Not changed. The only full scan is `tests/test_m5_release.py:60`, which is outside this task's files | Open |
+| M28 full `CHANGELOG.md` scans | `tests/test_m5_release.py::test_changelog_pins_are_checked_only_in_the_current_sections` | `NameError` (no helper yet) | Fixed in the coordinator follow-up |
 | Section 10 shared origin | `test_m9_bench_audit.py::test_section10_one_origin_serves_all_three_depths_of_a_topic` | `assert 3 == 1` origins created | Fixed |
 | Section 10 `disallowed_special=()` | `test_m9_bench_audit.py::test_section10_token_counts_accept_special_token_text` | `assert {} == {'disallowed_special': ()}` | Fixed |
 | Section 10 atomic writes | `test_m9_bench_audit.py::test_section10_benchmark_reports_are_written_atomically` | No `os.replace` call | Fixed |
@@ -79,17 +79,17 @@ These numbers are from commit `cd6d0e7` with a clean tree. Before means `bench/r
 | Quality, both systems, all kinds (recall, precision, chrome kept, units) | EA 1.000 / 0.892 / 44 / 812; Trafilatura 0.795 / 0.813 / 33 / 470 | unchanged |
 | Quality, docs pages | EA 1.000 / 1.000 / 0 / 143; Trafilatura 0.786 / 1.000 / 0 / 176 | unchanged. Neither system kept the newly labeled sidebar links |
 | Golden tables | 11/11 exact, 240/240 cells | unchanged, `tables_extra` 0 |
-| Quality tokens | raw HTML 29,703; evidence.md 19,036; Trafilatura 8,913 | not measured (see below) |
+| Quality tokens | raw HTML 29,703; evidence.md 19,036; Trafilatura 8,913 | raw HTML 28,997; evidence.md 19,036; Trafilatura 8,913 (coordinator rerun) |
 | Seeded citations | 100 detected, 0 false verifications, precision and recall 100% | the same, plus 0 misclassified |
 | Research sources, coverage, verified, requests (quick/standard/deep) | 8/20/40; 0.143/0.357/0.714; 1.000; 9/21/41 | unchanged |
 | Research mean seconds | 0.255 / 0.278 / 0.314 | 0.290 / 0.301 / 0.340 (timing noise) |
-| Research INDEX and pack tokens | 322/743/1477 and 21157/48386/76871, with report.md counted in the pack | not measured |
+| Research INDEX and pack tokens | 322/743/1477 and 21157/48386/76871, with report.md counted in the pack | 322/743/1477 and 20936/47824/75724 (coordinator rerun) |
 | Perf startup median, p95 | 60.4 ms, 63.3 ms | 62.1 ms, 64.4 ms |
 | Perf 500 KB capture, in process; through the CLI | 0.148 s; 0.335 s, 67.1 MiB | 0.185 s; 0.357 s, 67.7 MiB (CLI wall time now measured inside the wrapper) |
 | Perf 20-URL collection | 1.288 s, 25 requests, peaks 6 and 2, 63.7 MiB | 1.243 s, 25 requests, peaks 6 and 2, 64.6 MiB |
 | `python bench/run.py quality --no-tokens`, wall time | 8.56 s (old runner at `ffc3c7e`, sequential) | 2.34 s (parallel captures). Apart from `environment` and the new `tables_extra`, the output JSON is identical |
 
-Tokens were not measured. The `cl100k_base` data file was not in the tiktoken cache, and downloading it would break the loopback-only rule for this task. `quality` and `research` therefore ran with `--no-tokens`, and the README now says "not measured". To restore the token rows and measure the corrected pack tokens, rerun these two commands on a machine with the cached tokenizer file, then run `python bench/render.py`:
+*Superseded by the coordinator follow-up below, which measured tokens.* At first, tokens were not measured. The `cl100k_base` data file was not in the tiktoken cache, and downloading it would break the loopback-only rule for this task. `quality` and `research` therefore ran with `--no-tokens`, and the README now says "not measured". To restore the token rows and measure the corrected pack tokens, rerun these two commands on a machine with the cached tokenizer file, then run `python bench/render.py`:
 
 ```text
 uv run --locked --group bench python bench/run.py quality
