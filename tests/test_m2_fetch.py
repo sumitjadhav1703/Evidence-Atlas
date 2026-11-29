@@ -1206,3 +1206,24 @@ def test_h2_seeds_only_rejects_a_redirect_to_a_sibling_subdomain(
 
     assert sibling not in request.calls
     assert [source.outcome for source in evidence.sources] == ["blocked_policy"]
+
+
+@pytest.mark.parametrize(
+    ("body", "allowed"),
+    [
+        (
+            b"User-agent: *bot\nAllow: /research\n\nUser-agent: *\nDisallow: /research\n",
+            False,
+        ),
+        (b"User-agent: *bot\nDisallow: /research\n\nUser-agent: *\nAllow: /\n", True),
+        (b"User-agent: * \nDisallow: /research\n", False),
+    ],
+    ids=["star-prefix-allow", "star-prefix-disallow", "star-then-space"],
+)
+def test_h1_star_prefixed_tokens_are_not_the_wildcard(body, allowed) -> None:
+    # Second review finding: "*bot" was read as "*" and merged into it.
+    from yarl import URL
+
+    from evidence_atlas.robots import parse_robots
+
+    assert parse_robots(body).allows(URL(PAGE)) is allowed

@@ -12,7 +12,8 @@ ROBOTS_LIMIT = 500 * 1024
 ROBOTS_PATH = "/robots.txt"
 # The product token is the leading run of letters, "_" and "-", so
 # "GPTBot/1.0" names "gptbot" and "EvidenceAtlas/1.0" names this crawler.
-_USER_AGENT = re.compile(r"[A-Za-z_-]+|\*")
+# "*" is the wildcard only on its own or before whitespace, never in "*bot".
+_USER_AGENT = re.compile(r"[A-Za-z_-]+|\*(?=\s|$)")
 _PERCENT = re.compile(r"%([a-fA-F0-9]{2})|%")
 _UNRESERVED = frozenset(string.ascii_letters + string.digits + "-._~")
 _URI_DELIMITERS = ":/?[]@!&'()+,;=%"

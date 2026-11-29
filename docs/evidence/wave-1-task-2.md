@@ -29,7 +29,7 @@ Review corrected an overstatement in the first draft of this note. A *relative* 
 
 ## Change
 
-- `robots.py`: every `User-agent` line that follows a rule resets the group, whether or not its token is one Evidence Atlas matches. A token is matched by its leading run of letters, `_` and `-`, as in Google's reference parser, so `GPTBot/1.0` names `gptbot` and `EvidenceAtlas/1.0` names this crawler. A token with no such prefix, such as `360Spider`, adds nothing to the group. Consecutive `User-agent` lines still form one group.
+- `robots.py`: every `User-agent` line that follows a rule resets the group, whether or not its token is one Evidence Atlas matches. A token is matched by its leading run of letters, `_` and `-`, as in Google's reference parser, so `GPTBot/1.0` names `gptbot` and `EvidenceAtlas/1.0` names this crawler. A token with no such prefix, such as `360Spider` or `*bot`, adds nothing to the group. `*` is the wildcard only on its own or before whitespace. Consecutive `User-agent` lines still form one group.
 - `frontier.py`: `SeedScope` handles `seeds-only` explicitly. It admits only the seed origins (scheme, host, port), plus the `https` default-port upgrade of an `http` seed. `same-domain` and `same-origin` are unchanged. Followed links in `seeds-only` were already rejected as `seeds_only`. The redirect check for seeds now enforces the same boundary.
 - `fetch.py` (robots status handling):
   - A client error other than 401, 403 or 429 allows all paths, as for 404 (RFC 9309, section 2.3.1.3). 401 and 403 stay `blocked_robots`, and 429 stays `deferred`.
@@ -47,6 +47,8 @@ The first read-only `semantic_reviewer` pass returned REQUEST_CHANGES with two b
 
 The reviewer's non-blocking notes were also applied. The M3 wording was corrected, R1 was logged, and HTTP 402 is now in the CHANGELOG and the client-error test.
 
+The second review returned REQUEST_CHANGES with one blocking finding. The prefix regex read any value starting with `*` as the wildcard. That merged a `User-agent: *bot` group into `*`, and its `Allow: /research` then overrode the wildcard's `Disallow`, which is fail-open. `*` now counts only on its own or before whitespace, as in RFC 9309 and Google's parser. `test_h1_star_prefixed_tokens_are_not_the_wildcard` covers it, with two cases that fail on the previous commit. The reviewer also asked for wording corrections, and those are applied.
+
 ## Gates
 
 | Command | Result |
@@ -54,7 +56,7 @@ The reviewer's non-blocking notes were also applied. The M3 wording was correcte
 | `uv lock --check` | pass |
 | `uv run --locked ruff check .` | pass |
 | `uv run --locked ruff format --check .` | pass |
-| `uv run --locked pytest -q -W error --ignore=tests/test_m2_collect.py` | 695 passed, 11 skipped (same 11 skips as baseline) |
+| `uv run --locked pytest -q -W error --ignore=tests/test_m2_collect.py` | 698 passed, 11 skipped (same 11 skips as baseline) |
 | `uv run --locked pytest -q -W error tests/test_m2_collect.py` | 5 passed, 0 skipped |
 | `python3 tools/check_release_lock.py` | OK, 36 pins |
 | `python3 tools/skill_scan.py --format text` | PASS |
