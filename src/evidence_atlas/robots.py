@@ -10,7 +10,10 @@ from yarl import URL
 PRODUCT_TOKEN = "EvidenceAtlas"
 ROBOTS_LIMIT = 500 * 1024
 ROBOTS_PATH = "/robots.txt"
-_USER_AGENT = re.compile(r"[A-Za-z_-]+|\*")
+# The product token is the leading run of letters, "_" and "-", so
+# "GPTBot/1.0" names "gptbot" and "EvidenceAtlas/1.0" names this crawler.
+# "*" is the wildcard only on its own or before whitespace, never in "*bot".
+_USER_AGENT = re.compile(r"[A-Za-z_-]+|\*(?=[ \t]|$)")
 _PERCENT = re.compile(r"%([a-fA-F0-9]{2})|%")
 _UNRESERVED = frozenset(string.ascii_letters + string.digits + "-._~")
 _URI_DELIMITERS = ":/?[]@!&'()+,;=%"
@@ -98,11 +101,17 @@ def parse_robots(data: bytes) -> RobotsRules:
         if not separator:
             continue
         directive, value = directive.strip(" \t").lower(), value.strip(" \t")
-        if directive == "user-agent" and _USER_AGENT.fullmatch(value):
+        if directive == "user-agent":
+            # Any user-agent line after a rule starts a new group, even when
+            # its token (such as "GPTBot/1.0") is not one this crawler
+            # matches, so that group's rules never bleed into ours.
             if saw_rule:
                 group = set()
                 saw_rule = False
-            value = value.lower()
+            match = _USER_AGENT.match(value)
+            if match is None:
+                continue
+            value = match[0].lower()
             has_exact_group |= value == token
             if value in rules:
                 group.add(value)

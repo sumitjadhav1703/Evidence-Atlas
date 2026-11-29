@@ -10,7 +10,9 @@ from yarl import URL
 
 _MAX_URL_LENGTH = 8192
 _DENIED_V4 = tuple(
-    ipaddress.IPv4Network(value) for value in ("100.64.0.0/10", "192.0.0.0/24")
+    ipaddress.IPv4Network(value)
+    # CGNAT, IETF protocol assignments and the deprecated 6to4 relay anycast.
+    for value in ("100.64.0.0/10", "192.0.0.0/24", "192.88.99.0/24")
 )
 # Only native global unicast is eligible. Exclude transition and special-use
 # ranges whose treatment differs across supported ipaddress versions.
@@ -130,9 +132,33 @@ def guarded_socket(addr_info: AddrInfoType) -> socket.socket:
     return socket.socket(family=family, type=socktype, proto=proto)
 
 
+class _OwningConnector(TCPConnector):
+    """Close the guarded resolver this module created along with the pool."""
+
+    def __init__(self, *, owned: GuardedResolver, **kwargs) -> None:
+        super().__init__(resolver=owned, **kwargs)
+        self._owned_resolver = owned
+
+    async def close(self, *args, **kwargs) -> None:
+        try:
+            await super().close(*args, **kwargs)
+        finally:
+            await self._owned_resolver.close()
+
+
 def create_guarded_connector(resolver: GuardedResolver | None = None) -> TCPConnector:
+    """Build the guarded pool. A caller-supplied resolver stays the caller's."""
+    if resolver is None:
+        return _OwningConnector(
+            owned=GuardedResolver(),
+            socket_factory=guarded_socket,
+            ssl=True,
+            use_dns_cache=False,
+            force_close=True,
+            limit=0,
+        )
     return TCPConnector(
-        resolver=resolver if resolver is not None else GuardedResolver(),
+        resolver=resolver,
         socket_factory=guarded_socket,
         ssl=True,
         use_dns_cache=False,
