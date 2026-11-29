@@ -1217,8 +1217,20 @@ def test_h2_seeds_only_rejects_a_redirect_to_a_sibling_subdomain(
         ),
         (b"User-agent: *bot\nDisallow: /research\n\nUser-agent: *\nAllow: /\n", True),
         (b"User-agent: * \nDisallow: /research\n", False),
+        (
+            (
+                "User-agent: *\u00a0bot\nAllow: /research\n\n"
+                "User-agent: *\nDisallow: /research\n"
+            ).encode(),
+            False,
+        ),
     ],
-    ids=["star-prefix-allow", "star-prefix-disallow", "star-then-space"],
+    ids=[
+        "star-prefix-allow",
+        "star-prefix-disallow",
+        "star-then-space",
+        "star-no-break-space",
+    ],
 )
 def test_h1_star_prefixed_tokens_are_not_the_wildcard(body, allowed) -> None:
     # Second review finding: "*bot" was read as "*" and merged into it.

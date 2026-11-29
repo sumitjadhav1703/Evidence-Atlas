@@ -56,7 +56,7 @@ The second review returned REQUEST_CHANGES with one blocking finding. The prefix
 | `uv lock --check` | pass |
 | `uv run --locked ruff check .` | pass |
 | `uv run --locked ruff format --check .` | pass |
-| `uv run --locked pytest -q -W error --ignore=tests/test_m2_collect.py` | 698 passed, 11 skipped (same 11 skips as baseline) |
+| `uv run --locked pytest -q -W error --ignore=tests/test_m2_collect.py` | 699 passed, 11 skipped (same 11 skips as baseline) |
 | `uv run --locked pytest -q -W error tests/test_m2_collect.py` | 5 passed, 0 skipped |
 | `python3 tools/check_release_lock.py` | OK, 36 pins |
 | `python3 tools/skill_scan.py --format text` | PASS |
@@ -69,3 +69,15 @@ The second review returned REQUEST_CHANGES with one blocking finding. The prefix
 
 - Windows and Linux lanes run only in CI.
 - The seeds-only redirect is tested with the scripted request fixture rather than the loopback HTTP server. The loopback suite cannot serve two hostnames on one registrable public-suffix domain.
+
+## Review verdict
+
+The third read-only `semantic_reviewer` pass returned **APPROVE** with no blocking findings, at `906f152`. It reran the suites and got the same counts. Its probes of robots group handling, robots status handling (5xx error bodies are never parsed as rules), seeds-only ports and the connector lifecycle found no fail-open path.
+
+One non-blocking note was applied afterwards. The wildcard lookahead is now ASCII space or tab, so `*` followed by a no-break space is not read as the wildcard. A test case covers it.
+
+The other notes need no change:
+- An `http` seed on a non-default port also admits `https` on port 443 of the same host. This stays on one host.
+- The M3 and R1 records were confirmed.
+
+CI on the 12 OS/Python lanes is recorded in the pull request.
