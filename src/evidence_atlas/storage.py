@@ -77,10 +77,42 @@ def _inspect(
     return _checked(info, path, directory=directory, allow_hardlinks=allow_hardlinks)
 
 
+def _homes() -> set[str]:
+    home = os.path.abspath(os.path.expanduser("~"))
+    return {os.path.normcase(home), os.path.normcase(os.path.realpath(home))}
+
+
+def _within(entry: str, folder: str) -> bool:
+    """True when ``entry`` is ``folder`` or inside it. Both are normcased."""
+    folder = folder.rstrip("\\/")
+    return entry == folder or entry.startswith(folder + os.sep)
+
+
 def _above_home(path: Path) -> bool:
-    home = os.path.normcase(os.path.abspath(os.path.expanduser("~")))
+    """The home folder or one of its ancestors."""
     entry = os.path.normcase(str(path)).rstrip("\\/")
-    return home == entry or home.startswith(entry + os.sep)
+    return any(_within(home, entry) for home in _homes())
+
+
+def _layout_link(path: Path) -> bool:
+    """A link position that belongs to the operating system's layout.
+
+    It is the home folder or one of its ancestors, so a strict ancestor of
+    every state and skill root, which all sit inside the home folder. On POSIX
+    it may also be an entry directly under the file system root outside the
+    home folder, such as ``/tmp`` and ``/var`` on macOS or ``/home`` on Linux.
+    Such an entry is a system folder: state and skill roots sit inside the
+    home folder, and eatlas creates runs as new folders below it. A link
+    anywhere else, which includes every link at or below a run, state or skill
+    root, is refused whoever owns it: a process running as root owns every
+    link it makes there.
+    """
+    if _above_home(path):
+        return True
+    if os.name == "nt" or path.parent != Path(path.anchor):
+        return False
+    entry = os.path.normcase(str(path))
+    return not any(_within(entry, home) for home in _homes())
 
 
 def _trusted_parent(path: Path, info: os.stat_result) -> bool:
@@ -117,12 +149,13 @@ def _resolve(path: Path) -> Path:
 
     The walk goes from the file system root down. It stays trusted while each
     folder passes ``_trusted_parent``. A link is followed only while the walk
-    is trusted and the link passes ``_trusted_link``. The walk then restarts at
-    the link's target, so the target's own ancestors are checked the same way.
-    The first folder that a user (or anyone but an administrator) can change
-    ends the trusted part for good: every link at or below it, including any
-    inside a run, state or skill folder, raises ``UnsafePath``. A user can
-    therefore never create a link that this function follows.
+    is trusted, the link sits where ``_layout_link`` allows (at or above the
+    home folder, or directly under the file system root), and the link passes
+    ``_trusted_link``. The walk then restarts at the link's target, so the
+    target's own ancestors are checked the same way. The first folder that a
+    user (or anyone but an administrator) can change ends the trusted part for
+    good. Every link at or below a run, state or skill root raises
+    ``UnsafePath`` whoever owns it, so running as root changes nothing there.
     """
     parts = path.parts
     hops = 0
@@ -145,7 +178,11 @@ def _resolve(path: Path) -> Path:
                 return Path(os.path.normpath(Path(current, *parts[index:])))
             if _is_link(info):
                 if (
-                    not (trusted and _trusted_link(candidate, info))
+                    not (
+                        trusted
+                        and _layout_link(candidate)
+                        and _trusted_link(candidate, info)
+                    )
                     or hops >= _MAX_LINKS
                 ):
                     raise UnsafePath(
@@ -172,8 +209,9 @@ def directory_path(path: Path, *, fresh: bool = False) -> Path:
     Links that belong to the operating system above the trusted root are
     followed, for example ``/home -> /mnt/home`` on Linux, ``/tmp`` and
     ``/var`` on macOS, or a relocated profile folder on Windows. Any link a
-    user could have made, and every link inside a run or state folder, is
-    refused. See ``_resolve`` for the exact rule. Windows reparse points that
+    user could have made, and every link at or below a run, state or skill
+    folder, is refused, even one owned by root. See ``_resolve`` for the
+    exact rule. Windows reparse points that
     do not redirect the path, such as OneDrive placeholders, are not links.
 
     The path may not exist yet. With ``fresh=True`` it must not exist, and a

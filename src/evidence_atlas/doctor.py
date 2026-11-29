@@ -17,7 +17,7 @@ from .collection_state import locked
 from .errors import Problem
 from .models import Evidence
 from .pack import (
-    REPORT_TEMPLATE,
+    EvidenceTooLarge,
     derived_files,
     json_bytes,
     load,
@@ -46,6 +46,9 @@ from .uninstall import STAGING_INDEX, read_staging_index, staging_folders
 _FIX = "Run eatlas doctor --fix."
 _CACHE_NAME = re.compile(r"[a-f0-9]{64}\.json")
 _STAGE_NAME = re.compile(r"\.eatlas-collect-[a-f0-9]{24}")
+# A collection stage taken out of service after its run was published. The
+# collection removes it after releasing the lock; doctor sweeps leftovers.
+_RETIRED_NAME = re.compile(r"\.eatlas-retired-[a-f0-9]{32}")
 # Names made by atomic_write (mkstemp), pack.create and older collection
 # initialization (TemporaryDirectory). Live collection stages and uninstall
 # staging folders use longer names and never match.
@@ -260,12 +263,12 @@ def _derived_drift(path: Path, evidence: Evidence) -> list[Path]:
 
 
 def _heal_run(profile: Profile, path: Path, drifted: list[Path]) -> Path | None:
-    """Save every existing file that rebuild will replace or remove, then rebuild."""
-    replaced = [*drifted]
-    template = path / "REPORT_TEMPLATE.md"
-    if read_file(template) not in {None, REPORT_TEMPLATE.encode("utf-8")}:
-        replaced.append(template)
-    previous = {item: read_file(item) for item in replaced}
+    """Save every existing file that rebuild will replace or remove, then rebuild.
+
+    REPORT_TEMPLATE.md is the user's to edit, so it is written only when it is
+    missing.
+    """
+    previous = {item: read_file(item) for item in drifted}
     previous = {item: data for item, data in previous.items() if data is not None}
     saved = None
     if previous:
@@ -275,13 +278,64 @@ def _heal_run(profile: Profile, path: Path, drifted: list[Path]) -> Path | None:
             copy = saved / item.relative_to(path)
             copy.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             atomic_write(copy, data)
-    rebuild(path)
+    rebuild(path, keep_template=True)
     return saved
 
 
+def _checkpoint_shape(raw: bytes) -> bool:
+    """The checkpoint fields a resume needs.
+
+    Checked by shape here, because the ``Checkpoint`` model lives in the crawl
+    module and the crawl reads and restores the backup itself.
+    """
+    try:
+        data = json.loads(raw)
+    except (UnicodeError, ValueError):
+        return False
+    return (
+        isinstance(data, dict)
+        and type(data.get("schema_version")) is int
+        and data["schema_version"] == 1
+        and isinstance(data.get("collection_id"), str)
+        and isinstance(data.get("settings"), dict)
+        and isinstance(data.get("created_at"), str)
+        and data.get("status", "collecting") in {"collecting", "complete"}
+        and all(isinstance(data.get(key, []), list) for key in _CHECKPOINT_LISTS)
+    )
+
+
+_CHECKPOINT_LISTS = ("finished", "frontier", "wave")
+
+
+def _resumable(path: Path) -> bool:
+    """A collection stage whose run.json.bak still holds a checkpoint."""
+    if not _STAGE_NAME.fullmatch(path.name) or read_file(path / "evidence.json"):
+        return False
+    backup = read_file(path / "run.json.bak")
+    return backup is not None and _checkpoint_shape(backup)
+
+
 def _run_checks(profile: Profile, path: Path, *, fix: bool) -> list[dict]:
-    if not path.is_dir() or not _validate_run(path):
+    if not path.is_dir():
         return []
+    try:
+        if not _validate_run(path):
+            return []
+    except UnsafePath:
+        raise
+    except (UnicodeError, ValueError):
+        if not _resumable(path):
+            raise
+        return [
+            _check(
+                "COLLECTION_RESUMABLE",
+                "info",
+                "run.json is damaged, but run.json.bak holds a valid checkpoint. "
+                "Resuming the collection restores it; doctor left the stage alone.",
+                path,
+                next_action="Resume the collection with eatlas collect --resume.",
+            )
+        ]
     if read_file(path / "evidence.json") is None:
         return []  # a collection stage
     _, evidence, _ = load(path)
@@ -319,6 +373,19 @@ def _hold_stage(stack: ExitStack, path: Path) -> bool:
     return True
 
 
+def _too_large(path: Path, exc: EvidenceTooLarge) -> dict:
+    return _check(
+        "EVIDENCE_TOO_LARGE",
+        "problem",
+        f"{str(exc).splitlines()[0]}. Doctor left the run in place.",
+        path,
+        next_action=(
+            "Check how this evidence.json was made. Move the run out of the "
+            "profile by hand if you no longer need it."
+        ),
+    )
+
+
 def _unsafe(path: Path, message: str) -> dict:
     return _check("UNSAFE_PATH", "problem", message, path, next_action=_UNSAFE_NEXT)
 
@@ -337,10 +404,15 @@ def _state_entries(
                 )
             )
             continue
+        if kind == "run" and _RETIRED_NAME.fullmatch(path.name):
+            continue  # swept by _stale_temporaries
         try:
             with ExitStack() as stack:
                 stage = kind == "run" and _STAGE_NAME.fullmatch(path.name)
-                if stage and not _hold_stage(stack, path):
+                # Read-only checks take no lock. A collection takes its lock
+                # without waiting, so even a short probe here could make one
+                # that starts at that moment fail with "already in progress".
+                if stage and fix and not _hold_stage(stack, path):
                     checks.append(
                         _check(
                             "COLLECTION_IN_PROGRESS",
@@ -360,6 +432,8 @@ def _state_entries(
                     raise ValueError("Cache entry is missing or invalid")
         except UnsafePath as exc:
             checks.append(_unsafe(path, str(exc).splitlines()[0]))
+        except EvidenceTooLarge as exc:
+            checks.append(_too_large(path, exc))
         except Problem as exc:
             checks.append({**exc.as_dict(), "status": "problem", "path": str(path)})
         except (UnicodeError, ValueError) as exc:
@@ -683,7 +757,7 @@ def _temporaries(profile: Profile) -> list[tuple[Path, Path]]:
             kept = []
             for name in folders:
                 path = base / name
-                if _TEMP_NAME.fullmatch(name):
+                if _TEMP_NAME.fullmatch(name) or _RETIRED_NAME.fullmatch(name):
                     found.append((root, path))
                 elif not (
                     path in skip
@@ -701,11 +775,24 @@ def _temporaries(profile: Profile) -> list[tuple[Path, Path]]:
     return found
 
 
+def _unlocked(path: Path) -> bool:
+    """Probe a retired stage's lock and release it at once.
+
+    No process locks a retired stage again: only the collection that retired
+    it holds the lock, until it removes the folder. Once the probe succeeds the
+    folder can be removed without holding the lock, which Windows requires to
+    delete the lock file.
+    """
+    with ExitStack() as stack:
+        return _hold_stage(stack, path)
+
+
 def _stale_temporaries(profile: Profile, *, fix: bool) -> list[dict]:
     """Remove temporary entries older than a day that no live command can own.
 
     Every writer that uses these names finishes or is interrupted within
-    seconds to minutes. ``doctor --fix`` holds the install lock, which setup,
+    seconds to minutes. Retired collection stages count as temporaries and
+    are removed only when their lock is free. ``doctor --fix`` holds the install lock, which setup,
     uninstall and doctor take before writing. A temporary inside a collection
     stage is removed only while doctor holds that stage's lock. An entry that
     holds a link is reported and never removed.
@@ -748,6 +835,8 @@ def _stale_temporaries(profile: Profile, *, fix: bool) -> list[dict]:
                 )
             )
             continue
+        if _RETIRED_NAME.fullmatch(entry.name) and not _unlocked(entry):
+            continue  # the collection that retired it has not finished
         with ExitStack() as stack:
             stage = _stage_of(root, entry)
             if stage is not None and not _hold_stage(stack, stage):

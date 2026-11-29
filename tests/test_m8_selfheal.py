@@ -432,7 +432,8 @@ def test_m12_load_refuses_an_oversized_evidence_file(tmp_path, monkeypatch):
 
 
 def test_m12_evidence_read_cap_is_bounded():
-    assert 0 < pack.MAX_EVIDENCE_BYTES <= 256 * 1024 * 1024
+    # Finite, and derived from the model limits (see the review tests below).
+    assert 0 < pack.MAX_EVIDENCE_BYTES < 1024**4
 
 
 def test_m12_raw_bytes_are_named_after_the_source_id(tmp_path):
@@ -625,6 +626,8 @@ def os_layout(tmp_path, monkeypatch):
     (root / "home").symlink_to(root / "mnt" / "home", target_is_directory=True)
     admin = {root, *root.parents, root / "mnt", root / "mnt" / "home", root / "home"}
     _trust(monkeypatch, admin)
+    # Trusted links are followed only above the home folder.
+    monkeypatch.setenv("HOME", str(root / "home" / "user"))
     return root
 
 
@@ -1008,3 +1011,283 @@ def test_doctor_and_uninstall_report_leftover_staging_folders(profile):  # noqa:
     result = cli("uninstall", "--yes")
     assert result["status"] == "uninstalled"
     assert {path: snapshot(path) for path in before} == before
+
+
+# --- Review follow-up: the evidence cap -------------------------------------
+
+
+def _one_source_pack_bytes(data: bytes, format_name: str) -> int:
+    from evidence_atlas.models import Limits
+
+    source = capture_source(
+        data, format_name, source_id="S1", title="t", fetched_at=STAMP
+    )
+    evidence = Evidence(created_at=STAMP, limits=Limits(max_urls=1), sources=[source])
+    return len(pack.json_bytes(evidence.model_dump()))
+
+
+# Inputs that make the most JSON per input byte: one block per 3 or 4 bytes,
+# empty table cells, nested marks, links and escaped control characters.
+ADVERSARIAL = {
+    "text blocks": (b"a\n\n" * 3000, "text"),
+    "text control characters": (b"\x01\n\n" * 3000, "text"),
+    "text one escaped block": (b"\x01" * 9000, "text"),
+    "html paragraphs": (b"<p>a" * 3000, "html"),
+    "html empty cells": (b"<table><tr>" + b"<td>" * 3000, "html"),
+    "html header cells": (b"<table><tr>" + b"<th>a" * 3000, "html"),
+    "html cells with marks": (b"<table><tr>" + b"<td><b>a" * 3000, "html"),
+    "html list marks": (b"<ul>" + b"<li><b>a" * 3000, "html"),
+    "html nested marks": (b"<p>" + (b"<i>" * 100 + b"a" + b"</i>" * 100) * 50, "html"),
+    "html links": (b"<p>" + b"<a href=b>a</a>" * 3000, "html"),
+    "html control entities": (b"<p>" + b"&#1;" * 3000, "html"),
+}
+
+
+def test_review_cap_admits_the_largest_text_pack_eatlas_writes():
+    """A 5 MiB text of "a\\n\\n" made a ~593 MB evidence.json that load() refused."""
+    from evidence_atlas.models import MAX_BYTES, MAX_SOURCES
+
+    data = b"a\n\n" * 3000
+    per_byte = _one_source_pack_bytes(data, "text") / len(data)
+    assert pack.MAX_EVIDENCE_BYTES >= MAX_SOURCES * MAX_BYTES * per_byte
+
+
+@pytest.mark.parametrize("name", sorted(ADVERSARIAL))
+def test_review_cap_derivation_covers_adversarial_sources(name):
+    data, format_name = ADVERSARIAL[name]
+    written = _one_source_pack_bytes(data, format_name)
+    assert written <= pack.evidence_cap(max_sources=1, max_bytes=len(data)), name
+
+
+def test_review_cap_record_bound_covers_the_largest_block():
+    from evidence_atlas.models import Block, TableSpan
+
+    big = 9_999_999  # more blocks than 5 MiB of input can make
+    block = Block(
+        id=f"B{big}",
+        type="table_cell",
+        text="",
+        normalized_text_sha256="0" * 64,
+        parent=f"B{big - 1}",
+        spans=TableSpan(row=big, col=big, rowspan=65534, colspan=1000, header=True),
+        table_id=big,
+    )
+    nested = {"sources": [{"blocks": [block.model_dump(), block.model_dump()]}]}
+    single = {"sources": [{"blocks": [block.model_dump()]}]}
+    one = len(pack.json_bytes(nested)) - len(pack.json_bytes(single))
+    assert one <= pack.MAX_RECORD_JSON_BYTES
+
+
+def test_review_cap_is_derived_from_the_model_limits():
+    from evidence_atlas.models import MAX_BYTES, MAX_SOURCES
+
+    assert pack.MAX_EVIDENCE_BYTES == pack.evidence_cap(
+        max_sources=MAX_SOURCES, max_bytes=MAX_BYTES
+    )
+    assert pack.evidence_cap(max_sources=2, max_bytes=10) < pack.evidence_cap(
+        max_sources=2, max_bytes=11
+    )
+    assert pack.MAX_EVIDENCE_BYTES < 1024**4
+
+
+def test_review_an_oversized_pack_gets_a_clear_error(tmp_path, monkeypatch):
+    from click.testing import CliRunner
+
+    from evidence_atlas.cli import main
+
+    run = pack.create(tmp_path / "run", validate(sample_evidence()))
+    size = (run / "evidence.json").stat().st_size
+    monkeypatch.setattr(pack, "MAX_EVIDENCE_BYTES", size - 1)
+    with pytest.raises(pack.EvidenceTooLarge, match="larger than"):
+        pack.load(run)
+    result = CliRunner().invoke(main, ["pack", str(run), "--json"])
+    assert result.exit_code == 2
+    assert "evidence.json is larger than" in result.output
+
+
+def test_review_doctor_fix_never_moves_an_oversized_valid_run(profile, monkeypatch):  # noqa: F811
+    cli("setup", "--yes")
+    run = capture_run()
+    size = (run / "evidence.json").stat().st_size
+    monkeypatch.setattr(pack, "MAX_EVIDENCE_BYTES", size - 1)
+    before = snapshot(run)
+    quarantine = managed()["quarantine"]
+    for args in ((), ("--fix",)):
+        result = doctor(*args)
+        assert run.is_dir() and snapshot(run) == before, checks(
+            result, "ENV_STATE_CORRUPT"
+        )
+        assert not any(quarantine.iterdir())
+        assert not checks(result, "ENV_STATE_CORRUPT")
+        [problem] = checks(result, "EVIDENCE_TOO_LARGE")
+        assert problem["status"] == "problem" and problem["path"] == str(run)
+        assert problem["next_action"]
+
+
+# --- Review follow-up: links inside trusted roots when running as root ------
+
+
+def _as_root(monkeypatch) -> None:
+    """Every folder and link looks owned by root, as for a process with uid 0."""
+    monkeypatch.setattr(storage, "_trusted_parent", lambda path, info: True)
+    monkeypatch.setattr(storage, "_trusted_link", lambda path, info: True)
+
+
+@pytest.mark.skipif(not POSIX, reason="symlinks need privileges on Windows")
+def test_review_root_owned_links_inside_a_run_are_refused(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    runs = [home / "runs" / "r1", tmp_path / "elsewhere" / "r1"]
+    for run in runs:
+        run.parent.mkdir(parents=True)
+        pack.create(run, validate(sample_evidence()))
+        for item in (run / "sources").iterdir():
+            item.unlink()
+        (run / "sources").rmdir()
+        (run / "sources").symlink_to(outside, target_is_directory=True)
+    _as_root(monkeypatch)
+    for run in runs:
+        with pytest.raises(storage.UnsafePath):
+            storage.directory_path(run / "sources")
+        with pytest.raises(storage.UnsafePath):
+            pack.rebuild(run)
+    assert list(outside.iterdir()) == []
+
+
+@pytest.mark.skipif(not POSIX, reason="symlinks need privileges on Windows")
+def test_review_root_owned_links_in_state_roots_are_refused(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    (home / ".local").mkdir(parents=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (home / ".local" / "share").symlink_to(outside, target_is_directory=True)
+    monkeypatch.setenv("HOME", str(home))
+    _as_root(monkeypatch)
+    with pytest.raises(storage.UnsafePath):
+        storage.directory_path(home / ".local" / "share" / "evidence-atlas")
+    # The home folder itself and its strict ancestors are still followed.
+    alias = tmp_path / "home-alias"
+    alias.symlink_to(home, target_is_directory=True)
+    monkeypatch.setenv("HOME", str(alias))
+    assert storage.directory_path(alias) == home
+
+
+@pytest.mark.skipif(not POSIX, reason="symlinks need privileges on Windows")
+def test_review_doctor_fix_never_heals_through_a_root_owned_link(
+    profile,  # noqa: F811
+    tmp_path,
+    monkeypatch,
+):
+    cli("setup", "--yes")
+    run = capture_run()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (run / "sources" / "S1.md").unlink()
+    (run / "sources").rmdir()
+    (run / "sources").symlink_to(outside, target_is_directory=True)
+    _as_root(monkeypatch)
+    result = doctor("--fix")
+    assert list(outside.iterdir()) == []
+    assert [Path(c["path"]) for c in checks(result, "UNSAFE_PATH")] == [run]
+    assert (run / "sources").is_symlink()
+
+
+# --- Review follow-up: read-only locking, report template, task 2.3 names ---
+
+
+def test_review_plain_doctor_never_holds_a_collection_lock(profile, monkeypatch):  # noqa: F811
+    from evidence_atlas import doctor as doctor_module
+
+    cli("setup", "--yes")
+    stage = managed()["runs"] / ".eatlas-collect-0123456789abcdef01234567"
+    collection_state.initialize(stage, CHECKPOINT)
+    real = doctor_module._run_checks
+    collected = []
+
+    def run_checks(profile, path, *, fix):
+        if path == stage:
+            # A collection that starts while doctor checks the stage.
+            with collection_state.locked(stage):
+                collected.append(path)
+        return real(profile, path, fix=fix)
+
+    monkeypatch.setattr(doctor_module, "_run_checks", run_checks)
+    result = doctor()
+    assert collected == [stage], result
+    assert not checks(result, "ENV_STATE_CORRUPT")
+
+
+def test_review_heal_keeps_an_edited_report_template(profile):  # noqa: F811
+    cli("setup", "--yes")
+    run = capture_run()
+    template = run / "REPORT_TEMPLATE.md"
+    template.write_bytes(b"# My report\n\nNotes the user wrote.\n")
+    manifest = (run / "MANIFEST.json").read_bytes()
+    (run / "MANIFEST.json").unlink()
+    repaired = doctor("--fix")
+    assert checks(repaired, "RUN_DERIVED_DRIFT")[0]["status"] == "fixed"
+    assert template.read_bytes() == b"# My report\n\nNotes the user wrote.\n"
+    assert _same_manifest(run / "MANIFEST.json", manifest)
+    template.unlink()
+    (run / "INDEX.md").unlink()
+    doctor("--fix")
+    assert template.read_bytes() == pack.REPORT_TEMPLATE.encode("utf-8")
+
+
+def _same_manifest(path: Path, expected: bytes) -> bool:
+    have, want = json.loads(path.read_bytes()), json.loads(expected)
+    have.pop("tool_version")
+    want.pop("tool_version")
+    return have == want
+
+
+def _retired(runs: Path, state: bytes | None = None) -> Path:
+    retired = runs / f".eatlas-retired-{'0123456789abcdef' * 2}"
+    (retired / "observations").mkdir(parents=True)
+    (retired / "lock").write_bytes(b"\0")
+    (retired / "run.json").write_bytes(
+        state if state is not None else json.dumps(CHECKPOINT).encode()
+    )
+    return retired
+
+
+def test_review_retired_stages_are_swept_only_when_stale_and_unlocked(profile):  # noqa: F811
+    cli("setup", "--yes")
+    runs = managed()["runs"]
+    retired = _retired(runs, b"left by a published collection")
+    before = snapshot(retired)
+    fresh = doctor("--fix")
+    assert not checks(fresh, "ENV_STATE_CORRUPT") and not checks(fresh, "STALE_TEMP")
+    assert snapshot(retired) == before
+    age(retired)
+    with collection_state.locked(retired):
+        held = doctor("--fix")
+        assert snapshot(retired) == before
+    assert not checks(held, "ENV_STATE_CORRUPT")
+    report = doctor()
+    assert [Path(c["path"]) for c in checks(report, "STALE_TEMP")] == [retired]
+    assert not checks(report, "ENV_STATE_CORRUPT")
+    repaired = doctor("--fix")
+    assert [c["status"] for c in checks(repaired, "STALE_TEMP")] == ["fixed"]
+    assert not retired.exists()
+    assert not any(managed()["quarantine"].iterdir())
+
+
+def test_review_a_stage_with_a_valid_backup_is_resumable(profile):  # noqa: F811
+    cli("setup", "--yes")
+    stage = managed()["runs"] / ".eatlas-collect-0123456789abcdef01234567"
+    collection_state.initialize(stage, CHECKPOINT)
+    (stage / "run.json").write_bytes(b'{"schema_version": 1, "torn')
+    (stage / "run.json.bak").write_bytes(json.dumps(CHECKPOINT).encode())
+    before = snapshot(stage)
+    for args in ((), ("--fix",)):
+        result = doctor(*args)
+        [resumable] = checks(result, "COLLECTION_RESUMABLE")
+        assert resumable["status"] == "info" and resumable["path"] == str(stage)
+        assert not checks(result, "ENV_STATE_CORRUPT")
+        assert snapshot(stage) == before
+    (stage / "run.json.bak").write_bytes(b"also damaged")
+    damaged = doctor()
+    assert [c["path"] for c in checks(damaged, "ENV_STATE_CORRUPT")] == [str(stage)]

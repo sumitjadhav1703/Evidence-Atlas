@@ -2,13 +2,14 @@
 
 import hashlib
 import json
+import os
 import re
 from importlib.metadata import version
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from .models import Evidence
+from .models import MAX_BYTES, MAX_SOURCES, Evidence
 from .render import (
     REPORT_TEMPLATE,
     evidence_markdown,
@@ -18,10 +19,44 @@ from .render import (
 )
 from .storage import UnsafePath, atomic_write, directory_path, file_exists, replace_path
 
-# Above every pack eatlas writes: at most 40 sources of at most 5 MiB of kept
-# text each, plus JSON overhead. A larger file is refused before parsing.
-MAX_EVIDENCE_BYTES = 256 * 1024 * 1024
+# The size of evidence.json is driven by its record count, not by its text.
+# Each block, inline mark or link record is made from at least 3 input bytes
+# ("a\n\n" in text, "<p>" or "<b>" in HTML), and the largest record, a table
+# cell with 7-digit ids and spans, is 514 bytes of indented JSON. Text is
+# stored up to three times (block, link text, title), at most 6 bytes per
+# input byte (a control character becomes "\u0001"). Measured worst cases are
+# about 117 bytes of JSON per input byte; this bound allows about 230.
+MIN_INPUT_BYTES_PER_RECORD = 3
+MAX_RECORD_JSON_BYTES = 640
+MAX_TEXT_JSON_PER_INPUT_BYTE = 18
+SOURCE_OVERHEAD_BYTES = 1024 * 1024
 SOURCE_FILE = re.compile(r"S[1-9][0-9]{0,8}\.md")
+
+
+def evidence_cap(*, max_sources: int, max_bytes: int) -> int:
+    """The largest evidence.json eatlas can write for these limits.
+
+    ``max_sources`` sources of at most ``max_bytes`` kept input bytes each.
+    The bound follows the record count, so a text of many tiny paragraphs,
+    which is far larger as JSON than its input, still fits.
+    """
+    records = max_bytes // MIN_INPUT_BYTES_PER_RECORD + 1
+    per_source = (
+        records * MAX_RECORD_JSON_BYTES
+        + max_bytes * MAX_TEXT_JSON_PER_INPUT_BYTE
+        + SOURCE_OVERHEAD_BYTES
+    )
+    return max_sources * per_source + SOURCE_OVERHEAD_BYTES
+
+
+# About 45 GiB for 40 sources of 5 MiB. The cap does not make a large pack
+# cheap to open: it refuses only files that no eatlas run could have written,
+# without reading them. Writing such a pack took the same memory.
+MAX_EVIDENCE_BYTES = evidence_cap(max_sources=MAX_SOURCES, max_bytes=MAX_BYTES)
+
+
+class EvidenceTooLarge(ValueError):
+    """evidence.json is larger than any pack eatlas writes. It is not read."""
 
 
 def json_bytes(value: object, *, pretty: bool = True) -> bytes:
@@ -32,14 +67,20 @@ def json_bytes(value: object, *, pretty: bool = True) -> bytes:
     return text.encode("utf-8")
 
 
+def _too_large(path: Path) -> EvidenceTooLarge:
+    return EvidenceTooLarge(
+        f"evidence.json is larger than the {MAX_EVIDENCE_BYTES:,}-byte limit, "
+        f"above any pack Evidence Atlas writes, so it was not opened: {path}"
+    )
+
+
 def _read_capped(path: Path) -> bytes:
     with path.open("rb") as stream:
+        if os.fstat(stream.fileno()).st_size > MAX_EVIDENCE_BYTES:
+            raise _too_large(path)
         data = stream.read(MAX_EVIDENCE_BYTES + 1)
     if len(data) > MAX_EVIDENCE_BYTES:
-        raise ValueError(
-            f"evidence.json is larger than the {MAX_EVIDENCE_BYTES // (1024 * 1024)} MiB "
-            f"limit: {path}"
-        )
+        raise _too_large(path)
     return data
 
 
@@ -95,12 +136,19 @@ def _raw_name(evidence: Evidence, raw: bytes) -> str:
 
 
 def _build(
-    run: Path, evidence: Evidence, *, canonical: bool, raw: bytes | None = None
+    run: Path,
+    evidence: Evidence,
+    *,
+    canonical: bool,
+    raw: bytes | None = None,
+    keep_template: bool = False,
 ) -> None:
     derived = derived_files(run, evidence)
     manifest = run / "MANIFEST.json"
     written = {path: data for path, data in derived.items() if path != manifest}
-    written[run / "REPORT_TEMPLATE.md"] = REPORT_TEMPLATE.encode("utf-8")
+    template = run / "REPORT_TEMPLATE.md"
+    if not (keep_template and file_exists(template)):
+        written[template] = REPORT_TEMPLATE.encode("utf-8")
     if canonical:
         written[run / "evidence.json"] = json_bytes(evidence.model_dump())
     if not file_exists(run / "links.json"):
@@ -153,7 +201,12 @@ def create(
     return run
 
 
-def rebuild(run: Path) -> Path:
+def rebuild(run: Path, *, keep_template: bool = False) -> Path:
+    """Rewrite the rendered files from evidence.json.
+
+    With ``keep_template`` an existing REPORT_TEMPLATE.md is user content and
+    is left as it is; only a missing one is written.
+    """
     run, evidence, _ = load(run)
-    _build(run, evidence, canonical=False)
+    _build(run, evidence, canonical=False, keep_template=keep_template)
     return run
