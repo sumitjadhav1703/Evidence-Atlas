@@ -36,7 +36,14 @@ def test_rendered_tables_quote_the_result_files(render):
     assert "results/research.json" in text and "results/install.json" in text
     assert "results/citations.json" in text
     assert "synthetic" in text.lower()
-    assert "not measured" not in text or "tokens" in text
+    # L17: each section states its own token status; the old check was vacuous.
+    tokens = quality["tokens"]
+    if tokens["status"] == "measured":
+        assert f"Tokens ({tokens['tokenizer']}, indicative): raw HTML " in text
+    else:
+        assert f"Tokens: {tokens['status']}." in text
+    research = json.loads((RESULTS / "research.json").read_text(encoding="utf-8"))
+    assert f"Tokens: {research['tokens']['status']}." in text
 
 
 def test_readme_results_block_matches_the_committed_results(render):

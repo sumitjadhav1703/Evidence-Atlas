@@ -112,6 +112,7 @@ def test_score_tables_reports_exact_tables_and_cell_matches(s):
     assert perfect == {
         "tables_expected": 2,
         "tables_exact": 2,
+        "tables_extra": 0,
         "cells_expected": 3,
         "cells_matched": 3,
     }
@@ -126,6 +127,7 @@ def test_score_tables_reports_exact_tables_and_cell_matches(s):
     assert s.score_tables([], []) == {
         "tables_expected": 0,
         "tables_exact": 0,
+        "tables_extra": 0,
         "cells_expected": 0,
         "cells_matched": 0,
     }
@@ -154,7 +156,7 @@ def test_mean_ignores_none_and_rounds(s):
 
 def test_count_tokens_uses_the_encoder_and_reports_none_without_one(s):
     class Encoder:
-        def encode(self, text):
+        def encode(self, text, **_options):
             return text.split()
 
     assert s.count_tokens("one two three", Encoder()) == 3

@@ -55,14 +55,17 @@ def run(port: int, args: list[str]) -> None:
 
     def fixture_connector(_resolver=None):
         loop = asyncio.get_running_loop()
-        connect = loop.sock_connect
+        # Patch each loop once; a second patch would reject its own loopback dial.
+        if not getattr(loop.sock_connect, "eatlas_redirect", False):
+            connect = loop.sock_connect
 
-        async def redirect_fixture_dial(sock, address):
-            if address != (_CANDIDATE, port):
-                raise AssertionError(f"Fixture attempted a connection to {address}")
-            await connect(sock, ("127.0.0.1", port))
+            async def redirect_fixture_dial(sock, address):
+                if address != (_CANDIDATE, port):
+                    raise AssertionError(f"Fixture attempted a connection to {address}")
+                await connect(sock, ("127.0.0.1", port))
 
-        loop.sock_connect = redirect_fixture_dial
+            redirect_fixture_dial.eatlas_redirect = True
+            loop.sock_connect = redirect_fixture_dial
         return production_connector(netguard.GuardedResolver(FixtureResolver()))
 
     netguard.create_guarded_connector = fixture_connector

@@ -25,9 +25,9 @@ The owner stated that all 67 findings were verified against `main` at `8e81b30`.
 | H16 | 5.1 | `test_m7_skill_scan.py::test_backslash_continuation_*`, `::test_powershell_backtick_*`, `::test_launcher_checks_run_on_logical_lines` | Split commands returned exit 0 with no findings | FIXED | wave 5.1 |
 | H17 | 5.1 | `test_m7_skill_scan.py::test_pipe_and_substitution_bypasses_*`, `::test_encoded_payload_*`, `::test_every_runner_package_*` | Every listed bypass returned no findings | FIXED | wave 5.1 |
 | H18 | 5.1 | `test_m7_skill_scan.py::test_more_two_step_download_*` | Path-prefixed and `.exe` downloaders, interpreter flags, `sudo -u` and `tee` returned no findings | FIXED | wave 5.1 |
-| H19 | 5.2 | | | OPEN | |
-| H20 | 5.2 | | | OPEN | |
-| H21 | 5.2 | | Coverage only, per the owner | OPEN (COVERAGE_ADDED expected) | |
+| H19 | 5.2 | `test_m9_bench_audit.py::test_h19_pack_tokens_do_not_count_the_benchmark_report` | `assert 306 == 222`: the synthetic `report.md` was counted in pack tokens | FIXED | wave 5.2 |
+| H20 | 5.2 | `test_m4_bench_corpus.py::test_every_chrome_string_in_the_html_is_labeled_boilerplate`, `::test_no_chrome_string_is_repeated_on_a_page` | 20 unlabeled sidebar strings on odd docs pages and 24 repeated strings on even pages | FIXED (corpus regenerated) | wave 5.2 |
+| H21 | 5.2 | `test_m2_fetch.py::test_h21_*` (44 tests) | None: coverage only. Every `http_body.py` branch and bound passes, and no src bug was found | COVERAGE_ADDED | wave 5.2 |
 | M1 | 1.2 | `test_m2_fetch.py::test_m1_*` | robots.txt over 500 KiB deferred the origin (`deferred` instead of `blocked_robots`); HTTP 400, 405, 418 and 451 on robots.txt deferred the origin | FIXED | 2 |
 | M2 | 3.2a | | | OPEN | |
 | M3 | 1.2 | `test_m2_fetch.py::test_m3_guarded_urls_round_trip_to_the_same_canonical_key` | The blank `ok` source did not reproduce. No input was found where `redirect_lookup` hits and the reuse check then misses: a 200,000-case fuzz of absolute URLs, review's 150,000-case fuzz, and a collect probe with `%7E` and `%2F` aliases. Review did find a related key mismatch, logged as R1 below | NOT_REPRODUCED | 2 |
@@ -55,7 +55,7 @@ The owner stated that all 67 findings were verified against `main` at `8e81b30`.
 | M25 | 5.1 | `test_m7_tools.py::test_a_dot_member_*`, `::test_duplicate_wheel_members_*`, `::test_checksums_are_written_only_*` | A `.` tar member raised `IndexError`, duplicate ZIP entries were not reported, and `SHA256SUMS` was written on FAIL | FIXED | wave 5.1 |
 | M26 | 5.1 | `test_m7_tools.py::test_a_failed_bin_dir_*`, `::test_a_bin_dir_reported_through_a_symlinked_alias_*`, `::test_marker_*`, `::test_non_utf8_*` | `/private/var` raised `ValueError` and `--out` was missing. PEP 508 markers were ignored, and non-UTF-8 files raised `UnicodeDecodeError` | FIXED | wave 5.1 |
 | M27 | 5.1 | `test_m5_release_workflow.py::test_the_release_gates_lint_format_and_scan_the_installed_bundle` | Release had no ruff gate and no installed-bundle scan | FIXED. The multi-OS matrix still relies on `ci.yml` passing for the tagged commit | wave 5.1 |
-| M28 | 5.1 / 5.2 | `test_m7_versioning.py::*` (version items) | Test files hardcoded `0.1.0` | PARTIAL: version items FIXED in wave 5.1; bench and test items OPEN for 5.2 | wave 5.1 |
+| M28 | 5.1 / 5.2 | `test_m7_versioning.py::*`, `test_m9_bench_audit.py::test_m28_*`, `test_m2_citations.py::test_seeded_*`, `test_m5_release.py::test_changelog_pins_*` | Version strings were hardcoded, `print_research` raised `TypeError` on `None`, `sock_connect` was patched twice, the PTY read never timed out and left paths unredacted, failed install steps were hidden, scoring broke on edge cases, misclassified seeded errors were dropped, and pins were scanned across the whole CHANGELOG | FIXED (waves 5.1 and 5.2) | waves 5.1, 5.2 |
 | L1 | 1.2 | `test_m2_fetch.py::test_l1_*` | `https://192.88.99.1/` was requested; `create_guarded_connector()` with no resolver never closed the resolver it created | FIXED | 2 |
 | L2 | 1.3 | `test_m2_fetch.py::test_l2_*`, `::test_review_raw_deflate_*` | Raw deflate raised `zlib.error`, and `x-gzip`/`x-deflate` gave `unsupported_type` | FIXED | wave 1.3 |
 | L3 | 2.2 | `test_m8_selfheal.py::test_l3_*`, `test_m2_resume.py::test_l3_*` | A foreign empty folder at the stage path was replaced, and a stage was cleaned after unlock | FIXED: wave 2.2 claims the stage with an exclusive `mkdir`, and wave 2.3 retires the stage under its lock and removes abandoned stages | wave 2.2 |
@@ -72,7 +72,7 @@ The owner stated that all 67 findings were verified against `main` at `8e81b30`.
 | L14 | 5.1 | `test_m7_tools.py::test_rerunning_*`, `::test_an_unwritable_out_path_*`, `::test_a_failing_capture_reports_its_stderr` | A second `--packs` run exited 2, `--out` raised `IsADirectoryError`, and stderr was empty | FIXED | wave 5.1 |
 | L15 | 5.1 | `test_m7_tools.py::test_colliding_lane_names_*`, `::test_malformed_inner_manifest_*` | Lanes were silently merged, and malformed entries raised `AttributeError` | FIXED | wave 5.1 |
 | L16 | 5.1 | `test_m7_tools.py::test_probe_fails_when_uv_tool_dir_fails`, `::test_probe_scrubs_*`, `::test_probe_env_clears_*` | Empty `uv tool dir` output became `.`, and `VIRTUAL_ENV` and `UV_PYTHON` leaked | FIXED | wave 5.1 |
-| L17 | 5.2 | | | OPEN | |
+| L17 | 5.2 | `test_m9_bench_audit.py::test_l17_*` | `JSONDecodeError` from an unchecked `eatlas check`, a wrong token label, misplaced README markers that were accepted, host `APPDATA` leaking through, and a vacuous README assertion | FIXED | wave 5.2 |
 
 ## Findings raised in review
 
@@ -80,4 +80,4 @@ These came up during independent review. They are outside the audit's 67 IDs and
 
 | ID | Raised in | Finding | Status |
 | --- | --- | --- | --- |
-| R1 | PR 2 review | A relative redirect `Location` with an encoded colon, such as `a%3Ab`, gives a guarded URL that re-parses to a different canonical key (`a:b`). `redirect_lookup` then misses an already completed page and fetches it again, which can produce a second source for the same page. No blank source results. | DEFERRED to task 2.3 (crawl wave isolation and resume), which owns `crawl.py` key handling |
+| R1 | PR 2 review | A relative redirect `Location` with an encoded colon, such as `a%3Ab`, gives a guarded URL that re-parses to a different canonical key (`a:b`). `redirect_lookup` then misses an already completed page and fetches it again, which can produce a second source for the same page. No blank source results. | FIXED in wave 2.3: `Crawl.key()` canonicalizes keys the same way everywhere (`test_m2_resume.py::test_r1_*`). Still open: an in-flight race keyed in `fetch.py` can still send two requests, although the results merge into one source |

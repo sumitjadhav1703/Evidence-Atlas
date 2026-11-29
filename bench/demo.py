@@ -13,6 +13,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 BENCH = Path(__file__).resolve().parent
@@ -20,6 +21,7 @@ ROOT = BENCH.parent
 FIXTURES = ROOT / "tests" / "fixtures" / "m1"
 ASSETS = ROOT / "docs" / "assets"
 CLOCK = "2025-05-11T12:30:00Z"
+PTY_TIMEOUT = 120.0  # seconds a single step may take before it is killed
 BAD = '"The median leaf width was 99 mm in week four." [S1#B4]'
 GOOD = '"The median leaf width was 32 mm in week four." [S1#B4]'
 
@@ -49,32 +51,61 @@ STEPS = [
 
 
 def run_in_terminal(command: list[str], cwd: Path, env: dict) -> tuple[str, int]:
-    """Run a command attached to a pseudo-terminal so the CLI prints its human output."""
-    import pty
+    """Run a command attached to a pseudo-terminal so the CLI prints its human output.
 
+    Reads wait at most until PTY_TIMEOUT. A step that runs longer is killed and
+    raises TimeoutError. Both terminal descriptors are always closed.
+    """
+    import pty
+    import select
+
+    deadline = time.monotonic() + PTY_TIMEOUT
     master, slave = pty.openpty()
-    process = subprocess.Popen(
-        command,
-        cwd=cwd,
-        env=env,
-        stdin=subprocess.DEVNULL,
-        stdout=slave,
-        stderr=slave,
-        close_fds=True,
-    )
-    os.close(slave)
-    chunks = []
-    while True:
-        try:
-            data = os.read(master, 4096)
-        except OSError:  # Linux reports EIO when the child closes its side
-            break
-        if not data:
-            break
-        chunks.append(data)
-    code = process.wait(timeout=120)
-    os.close(master)
+    process = None
+    try:
+        process = subprocess.Popen(
+            command,
+            cwd=cwd,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=slave,
+            stderr=slave,
+            close_fds=True,
+        )
+        os.close(slave)
+        slave = -1
+        chunks = []
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(f"{command[0]} gave no end of output in time")
+            ready, _, _ = select.select([master], [], [], min(remaining, 1.0))
+            if not ready:
+                continue
+            try:
+                data = os.read(master, 4096)
+            except OSError:  # Linux reports EIO when the child closes its side
+                break
+            if not data:
+                break
+            chunks.append(data)
+        code = process.wait(timeout=max(0.1, deadline - time.monotonic()))
+    except BaseException:
+        if process is not None and process.poll() is None:
+            process.kill()
+            process.wait(timeout=10)
+        raise
+    finally:
+        if slave != -1:
+            os.close(slave)
+        os.close(master)
     return b"".join(chunks).decode("utf-8").replace("\r\n", "\n"), code
+
+
+def redact(output: str, replacements: list[tuple[str, str]]) -> str:
+    for secret, label in replacements:
+        output = output.replace(secret, label)
+    return output
 
 
 def record_transcript(workdir: Path) -> str:
@@ -82,8 +113,14 @@ def record_transcript(workdir: Path) -> str:
         raise RuntimeError("recording needs a POSIX pseudo-terminal")
     workdir.mkdir(parents=True, exist_ok=True)
     run, report = workdir / "run", workdir / "report.md"
-    # Longest path first, so /private/tmp/... is replaced before its /tmp/... suffix.
-    hidden = sorted({str(run), str(run.resolve())}, key=len, reverse=True)
+    # Every spelling of the run, report and work paths, longest first, so
+    # /private/tmp/... is replaced before its /tmp/... suffix and the run and
+    # report paths are replaced before the work directory that holds them.
+    labels = {}
+    for path, label in ((run, "RUN"), (report, "report.md"), (workdir, "WORK")):
+        for spelling in (str(path), str(path.resolve())):
+            labels.setdefault(spelling, label)
+    hidden = sorted(labels.items(), key=lambda item: len(item[0]), reverse=True)
     env = {**os.environ, "EATLAS_FIXED_CLOCK": CLOCK}
     blocks = []
     for shown, arguments, report_text in STEPS:
@@ -98,8 +135,7 @@ def record_transcript(workdir: Path) -> str:
             *(a.format(run=run, report=report) for a in arguments),
         ]
         output, code = run_in_terminal(command, FIXTURES, env)
-        for secret in hidden:
-            output = output.replace(secret, "RUN")
+        output = redact(output, hidden)
         lines += output.rstrip("\n").split("\n") if output.strip() else []
         lines.append(f"[exit {code}]")
         blocks.append("\n".join(lines))
@@ -110,7 +146,10 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="eatlas-demo-") as directory:
         transcript = record_transcript(Path(directory) / "work")
     ASSETS.mkdir(parents=True, exist_ok=True)
-    (ASSETS / "demo-transcript.txt").write_bytes(transcript.encode("utf-8"))
+    target = ASSETS / "demo-transcript.txt"
+    temporary = target.with_name(f".{target.name}.tmp")
+    temporary.write_bytes(transcript.encode("utf-8"))
+    os.replace(temporary, target)
     print(f"wrote {ASSETS / 'demo-transcript.txt'}")
     print("render the GIF with: uv run --script bench/render_gif.py")
     return 0

@@ -6,7 +6,9 @@ python bench/render.py        # rewrites the block between the results markers
 from __future__ import annotations
 
 import json
+import os
 import sys
+import tempfile
 from pathlib import Path
 
 BENCH = Path(__file__).resolve().parent
@@ -85,7 +87,12 @@ def citations_section(data: dict) -> list[str]:
         (
             f"Source: [results/citations.json](results/citations.json). {summary['reports']} seeded "
             f"reports: {summary['errors_detected']} injected errors detected, "
-            f"{summary['false_verifications']} invalid claims marked verified, "
+            + (
+                ""
+                if summary.get("misclassified") is None
+                else f"{summary['misclassified']} reported with the wrong status, "
+            )
+            + f"{summary['false_verifications']} invalid claims marked verified, "
             f"{summary['controls_verified']} valid controls verified, {summary['false_alarms']} false "
             f"alarms, precision {summary['precision_percent']}%, recall {summary['recall_percent']}%."
         ),
@@ -166,6 +173,16 @@ def research_section(data: dict) -> list[str]:
     return [*lines, "", f"Tokens: {status}.", ""]
 
 
+def step_cell(step: dict) -> str:
+    """Seconds for a passing step; the status is shown for any other step."""
+    status = step.get("status", "ok")
+    if status == "ok":
+        return "n/a" if step["seconds"] is None else str(step["seconds"])
+    if step["seconds"] is None:
+        return status
+    return f"{step['seconds']} ({status}, exit {step.get('exit_code')})"
+
+
 def install_section(data: dict) -> list[str]:
     lines = [
         "### Clean-profile install timing",
@@ -179,12 +196,7 @@ def install_section(data: dict) -> list[str]:
         "| --- | " + " | ".join("---:" for _ in data["runs"]) + " |",
     ]
     for index, step in enumerate(data["runs"][0]["steps"]):
-        cells = [
-            "n/a"
-            if run["steps"][index]["seconds"] is None
-            else str(run["steps"][index]["seconds"])
-            for run in data["runs"]
-        ]
+        cells = [step_cell(run["steps"][index]) for run in data["runs"]]
         lines.append(f"| {step['step']} | " + " | ".join(cells) + " |")
     totals = " | ".join(str(run["total_seconds"]) for run in data["runs"])
     lines += ["| **total** | " + totals + " |", "", "Untested install paths:", ""]
@@ -202,12 +214,35 @@ def render_results(results: Path = RESULTS) -> str:
     return "\n".join(lines)
 
 
+def replace_block(text: str, block: str) -> str:
+    """Replace the text between the one BEGIN marker and the END marker after it."""
+    if text.count(BEGIN) != 1 or text.count(END) != 1:
+        raise ValueError("README must contain each results marker exactly once")
+    start = text.index(BEGIN) + len(BEGIN)
+    stop = text.index(END)
+    if stop < start:
+        raise ValueError("the results:end marker comes before results:begin")
+    return text[:start] + block + text[stop:]
+
+
+def write_atomic(path: Path, data: bytes) -> None:
+    handle, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(data)
+        # mkstemp creates 0600; keep the readable mode of a normal file.
+        os.chmod(temporary, path.stat().st_mode & 0o777 if path.exists() else 0o644)
+        os.replace(temporary, path)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
+
+
 def main() -> int:
     readme = BENCH / "README.md"
     text = readme.read_text(encoding="utf-8")
-    start = text.index(BEGIN) + len(BEGIN)
-    stop = text.index(END)
-    readme.write_bytes((text[:start] + render_results() + text[stop:]).encode("utf-8"))
+    updated = replace_block(text, render_results())
+    write_atomic(readme, updated.encode("utf-8"))
     print(f"updated {readme}")
     return 0
 

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -443,9 +444,12 @@ def doc(index: int) -> tuple[str, dict]:
         ("nav", f"Docs / {tool} / Guides"),
         ("aside", f"Version {version} (latest)"),
     ]
-    body, chrome = shell(index, tool, main, sidebar, extra)
+    # The sidebar is the only link list on docs pages: no related-stories aside
+    # repeats it, and its links are labeled on every page.
+    body, chrome = shell(index, tool, main, (), extra)
     chrome += [
         f"{tool} documentation sidebar",
+        *sidebar,
         "Edit this page",
         "Was this page helpful? Yes No",
     ]
@@ -786,7 +790,10 @@ def main() -> int:
         if stale.name not in files:
             stale.unlink()
     for name, data in files.items():
-        (CORPUS / name).write_bytes(data)
+        target = CORPUS / name
+        temporary = target.with_name(f".{name}.tmp")
+        temporary.write_bytes(data)
+        os.replace(temporary, target)
     print(f"wrote {len(files)} files to {CORPUS}")
     return 0
 
