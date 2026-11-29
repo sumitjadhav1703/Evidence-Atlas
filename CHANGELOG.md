@@ -7,6 +7,8 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 ### Fixed
 
 - `eatlas check` no longer treats an unclosed `<!--` as a comment that hides the rest of the report. Before, a fabricated quote anywhere after it was skipped and the report could pass.
+- `eatlas setup` is now all or nothing. It writes skill files first and saves the install manifest last. If any step fails, it puts every file back, removes the files and folders it created, and leaves the manifest unchanged. It never overwrites a file someone else changed in the meantime.
+- `eatlas setup --dry-run` now reports what `eatlas setup` would do, so an edited skill gives the same `SKILL_CONFLICT`. Add `--yes` to preview the backup-and-replace path. `eatlas setup --uninstall` lists every removed file and folder, not only skill files, and `eatlas uninstall` no longer reports a folder as both removed and kept.
 - A quote stays linked to its anchor across trivial punctuation: `"quote". [S1#B1]`, `"quote", [S1#B1]` and `"quote" ([S1#B1])` now verify.
 - `„…“` and `„…”` quotes are checked, and nested curly quotes no longer end at the inner quote. The quote that opens first in reading order wins, so quote marks inside it cannot open or close other quotes. `\„` is a literal low quote, like `\“`.
 - An unclosed curly (`“`) or low (`„`) quote now fails as an unanchored quote, instead of being read as prose with its text unchecked. A quote never crosses a blank line or a code block, so a quotation that spans paragraphs, opening `“` on each and closing `”` only on the last, now fails. Quote each paragraph separately. To write a literal mark in prose, escape it as `\“` or `\„`. A lone straight quote, such as an inch mark, is still prose.
@@ -17,6 +19,7 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 
 ### Security
 
+- `eatlas uninstall` always takes the install lock and checks every file before changing anything. It then moves files into a private `.eatlas-uninstall-<uuid>` folder on the same volume, puts them all back on any error, and deletes them only after the manifest is saved. An edited skill, a new hard link or a symlink found during uninstall now removes nothing. Each folder is checked again for links, junctions and reparse points just before it is removed.
 - Text normalization drops invisible characters that do not change the sequence of characters a reader sees: soft hyphens, zero-width spaces and joiners, word joiners, byte-order marks and Unicode tag characters. They can no longer break a verbatim quote. Bidirectional controls are kept, because they reorder visible text, so a quote that differs from its source only by them still fails.
 - Collection also refuses the deprecated 6to4 relay anycast range `192.88.99.0/24`. A guarded connector built without a resolver now closes the resolver it created.
 - Injection detection ignores all format characters, including bidirectional controls. It also decodes text hidden in Unicode tag characters and flags chat-template role markers (`<|im_start|>` and similar), tool-call tags, and requests to reveal the system prompt. The flag is a warning (`injection_suspected`) and can fire on documentation that discusses these markers.
