@@ -320,3 +320,18 @@ The reviewer's other notes were recorded and not applied:
 - Over-hiding when an inline `display:block` conflicts with a class rule. This fails closed.
 - The cost of the gb18030 error handler, which the fetch cap bounds.
 - One gb18030 malformed-prefix difference from WHATWG.
+
+### Fourth review
+
+The fourth review confirmed the review-3 fix. Against about 65 single-declaration style variants of main's `_HIDDEN_STYLE` patterns, every variant main matched is now excluded and flagged, including case, spacing, `!important`, units, fractions and comments.
+
+It found one remaining way the branch was weaker than main. A later *invalid* declaration un-hid text: `display:none;display:garbage`, `display:none;display:`, `visibility:hidden;visibility:bogus`, `opacity:0;opacity:x`, `font-size:0;font-size:big` and `left:-9999px;left:bogus`. Browsers ignore invalid declarations, so these stay hidden in a browser. `_declarations` now ignores a later declaration unless its value is valid for that property. The check covers `display` keywords, `visibility` and `content-visibility` keywords, numbers and lengths for `opacity`, `font-size` and offsets, `calc()`, `clamp()`, `min()`, `max()` and `var()`, and the CSS-wide keywords.
+
+- `test_review4_invalid_later_declaration_does_not_unhide` has 7 cases, and all failed on `0373e20`.
+- `test_review4_valid_later_declaration_still_unhides` has 5 guards: a valid later `display:block`, `visibility:visible`, `opacity:1`, `font-size:16px` or `left:auto` still shows the text, as in a browser.
+
+The offline suite gave 874 passed and 11 skipped. Determinism output is unchanged from `0373e20`.
+
+Accepted deviations, recorded here and not changed:
+- **Moderate negative margins:** margins between -100 and -999 (for example `margin-left:-500px`) were flagged on main and are now neither excluded nor flagged. Main flagged them because its `left:-NNN` substring also matched `margin-left`. The audit's H4 requires `margin-left:-100px` not to be a false positive, and -1000 is the off-screen threshold.
+- **Small box offsets:** a `left`, `top`, `right` or `bottom` of -100 or lower now excludes text instead of only flagging it. This fails closed and can drop visible content that is nudged with `position:relative`.

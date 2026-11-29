@@ -148,6 +148,95 @@ def _is_zero_clip(value: str | None) -> bool:
     return len(numbers) >= 4 and all(float(item) == 0 for item in numbers[:4])
 
 
+_CSS_WIDE = {"inherit", "initial", "unset", "revert", "revert-layer"}
+_DISPLAY_WORDS = {
+    "none",
+    "block",
+    "inline",
+    "inline-block",
+    "flex",
+    "inline-flex",
+    "grid",
+    "inline-grid",
+    "flow",
+    "flow-root",
+    "list-item",
+    "contents",
+    "run-in",
+    "table",
+    "inline-table",
+    "table-row-group",
+    "table-header-group",
+    "table-footer-group",
+    "table-row",
+    "table-cell",
+    "table-column-group",
+    "table-column",
+    "table-caption",
+    "ruby",
+    "ruby-base",
+    "ruby-text",
+    "ruby-base-container",
+    "ruby-text-container",
+    "math",
+    "-webkit-box",
+    "-webkit-inline-box",
+    "-ms-flexbox",
+    "-ms-grid",
+}
+_FONT_SIZE_WORDS = {
+    "xx-small",
+    "x-small",
+    "small",
+    "medium",
+    "large",
+    "x-large",
+    "xx-large",
+    "xxx-large",
+    "smaller",
+    "larger",
+    "math",
+}
+_CSS_LENGTH = re.compile(r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[a-z]+|%)?")
+_OFFSET_PROPERTIES = frozenset(
+    ["left", "right", "top", "bottom", "text-indent"]
+    + [f"margin-{side}" for side in ("left", "right", "top", "bottom")]
+)
+
+
+def _valid_value(name: str, value: str) -> bool:
+    """Whether a browser would accept ``value`` for a property we inspect.
+
+    A browser drops an invalid declaration, so an earlier hiding value keeps
+    applying; an invalid later value must not un-hide text here either.
+    """
+    if not value:
+        return False
+    if value in _CSS_WIDE:
+        return True
+    if name == "display":
+        return all(word in _DISPLAY_WORDS for word in value.split())
+    if name == "visibility":
+        return value in {"visible", "hidden", "collapse"}
+    if name == "content-visibility":
+        return value in {"visible", "auto", "hidden"}
+    if name == "opacity":
+        return _CSS_LENGTH.fullmatch(value) is not None or value.startswith("calc(")
+    if name == "font-size":
+        return (
+            value in _FONT_SIZE_WORDS
+            or _CSS_LENGTH.fullmatch(value) is not None
+            or value.startswith(("calc(", "clamp(", "min(", "max(", "var("))
+        )
+    if name in _OFFSET_PROPERTIES:
+        return (
+            value == "auto"
+            or _CSS_LENGTH.fullmatch(value) is not None
+            or value.startswith(("calc(", "clamp(", "min(", "max(", "var("))
+        )
+    return True
+
+
 def _declarations(style: str) -> dict[str, str]:
     """Resolve one declaration block into its winning ``property: value`` pairs.
 
@@ -169,6 +258,8 @@ def _declarations(style: str) -> dict[str, str]:
                 if head.endswith("!"):
                     value, is_important = head[:-1].rstrip(), True
             if name in important and not is_important:
+                continue
+            if not _valid_value(name, value):
                 continue
             pairs[name] = value
             if is_important:

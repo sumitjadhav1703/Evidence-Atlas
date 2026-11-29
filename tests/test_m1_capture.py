@@ -1415,3 +1415,51 @@ def test_review3_small_layout_offsets_are_not_hidden(style) -> None:
     )
 
     assert "SHOWN" in " ".join(block.text for block in blocks)
+
+
+@pytest.mark.parametrize(
+    "style",
+    [
+        "display:none;display:garbage",
+        "display:none;display:",
+        "visibility:hidden;visibility:bogus",
+        "opacity:0;opacity:x",
+        "font-size:0;font-size:big",
+        "left:-9999px;left:bogus",
+        "content-visibility:hidden;content-visibility:nope",
+    ],
+)
+def test_review4_invalid_later_declaration_does_not_unhide(style) -> None:
+    # Fourth review: browsers ignore an invalid declaration, so the earlier
+    # hiding value still applies; it must not un-hide the text here.
+    from evidence_atlas.html_capture import extract_html
+
+    _, blocks, _, _, _, _ = extract_html(
+        f'<main><p>visible text here</p><p style="{style}">SECRET</p></main>',
+        "https://ex.com/",
+        high_recall=False,
+    )
+
+    assert "SECRET" not in " ".join(block.text for block in blocks)
+
+
+@pytest.mark.parametrize(
+    "style",
+    [
+        "display:none;display:block",
+        "visibility:hidden;visibility:visible",
+        "opacity:0;opacity:1",
+        "font-size:0;font-size:16px",
+        "left:-9999px;left:auto",
+    ],
+)
+def test_review4_valid_later_declaration_still_unhides(style) -> None:
+    from evidence_atlas.html_capture import extract_html
+
+    _, blocks, _, _, _, _ = extract_html(
+        f'<main><p>visible text here</p><p style="{style}">SHOWN</p></main>',
+        "https://ex.com/",
+        high_recall=False,
+    )
+
+    assert "SHOWN" in " ".join(block.text for block in blocks)
