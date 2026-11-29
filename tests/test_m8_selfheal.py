@@ -1268,7 +1268,7 @@ def test_review_retired_stages_are_swept_only_when_stale_and_unlocked(profile): 
     age(retired)
     with collection_state.locked(retired):
         held = doctor("--fix")
-        assert snapshot(retired) == before
+    assert snapshot(retired) == before  # read after release (Windows locks)
     assert not checks(held, "ENV_STATE_CORRUPT")
     report = doctor()
     assert [Path(c["path"]) for c in checks(report, "STALE_TEMP")] == [retired]
