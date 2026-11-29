@@ -89,7 +89,10 @@ def quarantined_bytes(quarantine: Path) -> set[bytes]:
 
 def age(path: Path, when: float = OLD) -> None:
     for item in [path, *(path.rglob("*") if path.is_dir() else [])]:
-        os.utime(item, (when, when), follow_symlinks=False)
+        if os.utime in os.supports_follow_symlinks:
+            os.utime(item, (when, when), follow_symlinks=False)
+        elif not item.is_symlink():  # Windows: utime cannot skip links
+            os.utime(item, (when, when))
 
 
 def sample_source(source_id: str = "S1", **update) -> dict:
@@ -885,7 +888,8 @@ def test_gc_doctor_fix_never_moves_a_collection_that_holds_its_lock(profile):  #
     before = snapshot(stage)
     with collection_state.locked(stage):
         result = doctor("--fix")
-        assert stage.is_dir() and snapshot(stage) == before
+    # Compare after release: Windows refuses reads of a byte-range-locked file.
+    assert stage.is_dir() and snapshot(stage) == before
     [busy] = checks(result, "COLLECTION_IN_PROGRESS")
     assert busy["status"] == "info" and busy["path"] == str(stage)
 
