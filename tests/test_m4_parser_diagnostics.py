@@ -46,3 +46,25 @@ def test_the_depth_limit_still_takes_precedence():
     assert diagnostic.code == "parser_limit"
     parser = parser_with(entry("ERR_RESOURCE_LIMIT", "Excessive depth in document"))
     assert _parser_diagnostics(parser)[0].code == "parser_limit"
+
+
+# --- Wave 1 · Task 1.3 (F-02): 4-tier HTML extraction fallback ---
+
+
+def test_unparseable_document_falls_back_to_unescaped_plain_text(monkeypatch):
+    from lxml import etree, html
+
+    import evidence_atlas.html_capture as hc
+
+    def raise_parser_error(*args, **kwargs):
+        raise etree.ParserError("synthetic unparseable document")
+
+    monkeypatch.setattr(html, "document_fromstring", raise_parser_error)
+    monkeypatch.setattr(html, "fragment_fromstring", raise_parser_error)
+
+    _title, blocks, _links, diagnostics, _excluded, _injection = hc.extract_html(
+        "<p>Recovered &amp; readable text.</p>", None, high_recall=False
+    )
+    codes = {item.code for item in diagnostics}
+    assert "html_plaintext_fallback" in codes
+    assert [block.text for block in blocks] == ["Recovered & readable text."]

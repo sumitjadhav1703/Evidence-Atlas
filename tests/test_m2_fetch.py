@@ -1239,3 +1239,111 @@ def test_h1_star_prefixed_tokens_are_not_the_wildcard(body, allowed) -> None:
     from evidence_atlas.robots import parse_robots
 
     assert parse_robots(body).allows(URL(PAGE)) is allowed
+
+
+# =====================================================================
+# Wave 1 · Task 1.3 regressions (L2): raw deflate fallback and
+# x-gzip / x-deflate normalization in the HTTP body reader and fetcher.
+# =====================================================================
+
+import zlib
+
+
+def _read_payload(data, encoding, limit=10_000):
+    from evidence_atlas.http_body import read_payload
+
+    async def drive():
+        return await read_payload(Response(data=data).content, encoding, limit)
+
+    return asyncio.run(drive())
+
+
+def test_l2_zlib_wrapped_deflate_still_decodes() -> None:
+    payload = b"synthetic deflate observations " * 4
+    decoded, capped = _read_payload(zlib.compress(payload), "deflate")
+    assert decoded == payload
+    assert capped is False
+
+
+def test_l2_raw_rfc1951_deflate_is_decoded_via_fallback() -> None:
+    payload = b"synthetic raw deflate observations " * 4
+    compressor = zlib.compressobj(wbits=-zlib.MAX_WBITS)
+    raw = compressor.compress(payload) + compressor.flush()
+    decoded, capped = _read_payload(raw, "deflate")
+    assert decoded == payload
+    assert capped is False
+
+
+@pytest.mark.parametrize(
+    ("wire_encoding", "compress"),
+    [
+        ("x-gzip", lambda p: gzip.compress(p, mtime=0)),
+        ("x-deflate", zlib.compress),
+    ],
+)
+def test_l2_legacy_encoding_aliases_are_normalized(wire_encoding, compress) -> None:
+    from evidence_atlas.fetch import FetchLimits
+
+    payload = b"synthetic observation body"
+    request = ScriptedRequests(
+        {
+            ROBOTS: [Response(404)],
+            PAGE: [
+                Response(
+                    data=compress(payload),
+                    headers={
+                        "Content-Type": "text/plain",
+                        "Content-Encoding": wire_encoding,
+                    },
+                )
+            ],
+        }
+    )
+    result = fetch_once(PAGE, request, limits=FetchLimits(max_bytes=10_000))
+    assert result.outcome == "ok"
+    assert result.data == payload
+
+
+# Wave 1 · Task 1.3 review: the raw-deflate retry replays from the body start.
+
+
+class _ByteChunks:
+    """Yield the body one byte at a time, regardless of the requested size."""
+
+    def __init__(self, data):
+        self.data = data
+
+    async def iter_chunked(self, size):
+        for offset in range(len(self.data)):
+            yield self.data[offset : offset + 1]
+
+
+def _read_bytewise(data, encoding, limit=10_000):
+    from evidence_atlas.http_body import read_payload
+
+    async def drive():
+        return await read_payload(_ByteChunks(data), encoding, limit)
+
+    return asyncio.run(drive())
+
+
+def test_review_raw_deflate_split_across_one_byte_chunks_decodes() -> None:
+    payload = b"synthetic raw deflate observations " * 4
+    compressor = zlib.compressobj(wbits=-zlib.MAX_WBITS)
+    raw = compressor.compress(payload) + compressor.flush()
+    assert _read_bytewise(raw, "deflate") == (payload, False)
+
+
+def test_review_zlib_deflate_in_one_byte_chunks_still_decodes() -> None:
+    payload = b"synthetic zlib deflate observations " * 4
+    assert _read_bytewise(zlib.compress(payload), "deflate") == (payload, False)
+
+
+def test_review_gzip_in_one_byte_chunks_still_decodes() -> None:
+    payload = b"synthetic gzip observations " * 4
+    assert _read_bytewise(gzip.compress(payload, mtime=0), "gzip") == (payload, False)
+
+
+def test_review_invalid_deflate_still_raises() -> None:
+    with pytest.raises(zlib.error):
+        _read_bytewise(b"\xff" * 64, "deflate")
