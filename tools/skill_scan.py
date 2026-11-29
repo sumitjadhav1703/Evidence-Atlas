@@ -184,6 +184,28 @@ EVAL_SHELL = re.compile(
     r"(?:[ \t]+(?:[\"'$`(\\-]|[A-Za-z_][A-Za-z0-9_]*=)|[\"$`(\\]|'(?!s\b))",
     FLAGS,
 )
+# `eval WORD ...` followed later on the line by shell syntax, as in
+# `eval echo $(curl ...)` or `eval set -- $ARGS`. Checked in linear time by
+# comparing the first such `eval` with the last shell character on the line.
+# Backticks are left out because prose cites commands in inline code, and an
+# apostrophe inside a word ("doesn't") is prose, not a quote.
+EVAL_WORD = re.compile(r"(?<![^\s;&|({`'\"])eval[ \t]+\S", FLAGS)
+SHELL_LATER = re.compile(r"[$\"\\|]|(?<![A-Za-z])'|'(?![A-Za-z])")
+
+
+def _eval_shell(line: str):
+    match = EVAL_SHELL.search(line)
+    if match:
+        return match
+    word = EVAL_WORD.search(line)
+    if word is None:
+        return None
+    last = -1
+    for later in SHELL_LATER.finditer(line, word.end()):
+        last = later.start()
+    return word if last >= word.end() else None
+
+
 INLINE_CODE = re.compile(r"`([^`\n]+)`")
 # For the `eval` rule, Markdown code is matched loosely so nested code is not
 # missed: blockquote markers (`>`, possibly nested) are stripped first, a fence
@@ -766,7 +788,7 @@ def _eval_match(line: str, code: bool):
     """
     if code:
         return EVAL.search(line)
-    match = EVAL_SHELL.search(line)
+    match = _eval_shell(line)
     if match:
         return match
     for span in INLINE_CODE.finditer(line):
