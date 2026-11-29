@@ -362,6 +362,10 @@ class Fetcher:
                 ",".join(headers.getall("Content-Encoding", ())).lower().strip()
                 or "identity"
             )
+            # Normalize the legacy aliases before validating (RFC 7230, 4.2.2).
+            encoding = {"x-gzip": "gzip", "x-deflate": "deflate"}.get(
+                encoding, encoding
+            )
             if encoding not in ENCODINGS:
                 return replace(reply, unsupported_encoding=True)
             limit = ROBOTS_LIMIT if robots else self.limits.max_bytes

@@ -74,10 +74,127 @@ _BOILERPLATE_LABEL = re.compile(
 _HIDDEN_LABEL = re.compile(
     r"(?:^|\s)(?:hidden|sr-only|visually-hidden)(?:$|\s)", re.IGNORECASE
 )
-_HIDDEN_STYLE = re.compile(
-    r"(?:display:none|visibility:hidden|opacity:0(?:[;!]|$)|font-size:0(?:[a-z%;!]|$)|"
-    r"(?:left|top):-[1-9][0-9]{2,})"
-)
+_CSS_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
+_CSS_NUMBER = re.compile(r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)")
+_RGBA = re.compile(r"rgba?\(([^)]*)\)", re.IGNORECASE)
+_STYLE_RULE = re.compile(r"([^{}]+)\{([^{}]*)\}", re.DOTALL)
+_SIMPLE_SELECTOR = re.compile(r"([.#])([\w-]+)")
+_UNSAFE_SCHEME = re.compile(r"^(?:javascript|data|vbscript):", re.IGNORECASE)
+# A large negative offset (text-indent / off-screen positioning) hides content.
+# -100px (a common layout nudge) must not trip this threshold.
+_OFFSCREEN = -1000.0
+
+
+def _leading_number(value: str | None) -> float | None:
+    match = _CSS_NUMBER.match((value or "").strip())
+    return float(match[0]) if match else None
+
+
+def _is_zero_length(value: str | None) -> bool:
+    number = _leading_number(value)
+    return number is not None and number == 0
+
+
+def _is_large_negative(value: str | None) -> bool:
+    number = _leading_number(value)
+    return number is not None and number <= _OFFSCREEN
+
+
+def _is_transparent(value: str | None) -> bool:
+    if not value:
+        return False
+    if value.strip() == "transparent":
+        return True
+    match = _RGBA.search(value)
+    if not match:
+        return False
+    parts = [part.strip() for part in match[1].split(",")]
+    if len(parts) == 4:
+        alpha = _leading_number(parts[3])
+        return alpha is not None and alpha == 0
+    return False
+
+
+def _is_zero_scale(value: str | None) -> bool:
+    if not value:
+        return False
+    for call in re.finditer(r"scale[xy]?\(([^)]*)\)", value, re.IGNORECASE):
+        numbers = [float(item) for item in _CSS_NUMBER.findall(call[1])]
+        if numbers and all(number == 0 for number in numbers):
+            return True
+    return False
+
+
+def _is_zero_clip(value: str | None) -> bool:
+    if not value:
+        return False
+    match = re.match(r"\s*rect\(([^)]*)\)", value, re.IGNORECASE)
+    if not match:
+        return False
+    numbers = _CSS_NUMBER.findall(match[1])
+    return len(numbers) >= 4 and all(float(item) == 0 for item in numbers[:4])
+
+
+def _declarations(style: str) -> dict[str, str]:
+    """Parse an inline style into exact ``(property, value)`` pairs."""
+    pairs: dict[str, str] = {}
+    for declaration in _CSS_COMMENT.sub("", style).split(";"):
+        name, separator, value = declaration.partition(":")
+        if separator:
+            pairs[name.strip().lower()] = value.strip().lower()
+    return pairs
+
+
+def _style_hidden(declarations: dict[str, str]) -> bool:
+    if declarations.get("display") == "none":
+        return True
+    if declarations.get("visibility") in {"hidden", "collapse"}:
+        return True
+    if "opacity" in declarations and _is_zero_length(declarations["opacity"]):
+        return True
+    if "font-size" in declarations and _is_zero_length(declarations["font-size"]):
+        return True
+    if _is_transparent(declarations.get("color")):
+        return True
+    if "text-indent" in declarations and _is_large_negative(
+        declarations["text-indent"]
+    ):
+        return True
+    if declarations.get("clip-path", "").replace(" ", "") == "inset(100%)":
+        return True
+    if _is_zero_clip(declarations.get("clip")):
+        return True
+    if _is_zero_scale(declarations.get("transform")):
+        return True
+    if declarations.get("position") in {"absolute", "fixed"} and any(
+        _is_large_negative(declarations.get(side))
+        for side in ("left", "right", "top", "bottom")
+    ):
+        return True
+    return (
+        declarations.get("overflow") == "hidden"
+        and _is_zero_length(declarations.get("width"))
+        and _is_zero_length(declarations.get("height"))
+    )
+
+
+def _hidden_selectors(root: HtmlElement) -> tuple[set[str], set[str]]:
+    """Collect simple class/id selectors that <style> rules hide."""
+    classes: set[str] = set()
+    ids: set[str] = set()
+    for style in root.iter("style"):
+        for selector, body in _STYLE_RULE.findall(style.text_content() or ""):
+            if not _style_hidden(_declarations(body)):
+                continue
+            for group in selector.split(","):
+                group = group.strip()
+                simple = _SIMPLE_SELECTOR.fullmatch(group)
+                if simple is None:
+                    continue
+                (classes if simple[1] == "." else ids).add(simple[2])
+    return classes, ids
+
+
 _MARKS: dict[str, InlineType] = {
     "a": "link",
     "b": "strong",
@@ -108,17 +225,24 @@ def _is_boilerplate(node: HtmlElement) -> bool:
 
 
 def _is_hidden(node: HtmlElement) -> bool:
-    return (
-        "hidden" in node.attrib
-        or node.get("aria-hidden", "").strip().lower() == "true"
-        or bool(_HIDDEN_LABEL.search(node.get("class", "")))
-        or bool(_HIDDEN_STYLE.search(re.sub(r"\s+", "", node.get("style", "").lower())))
-    )
+    if "hidden" in node.attrib:
+        return True
+    if node.get("aria-hidden", "").strip().lower() == "true":
+        return True
+    if _HIDDEN_LABEL.search(node.get("class", "")):
+        return True
+    style = node.get("style")
+    return bool(style) and _style_hidden(_declarations(style.lower()))
 
 
 def _target(node: HtmlElement, base_url: str | None) -> str | None:
-    href = node.get("href", "").strip()
-    if not href:
+    # Match the WHATWG URL parser: strip tab/newline/CR anywhere, then trim any
+    # leading or trailing C0 controls and spaces. This stops scheme obfuscation
+    # such as "\x00javascript:" or "\tvbscript:" from evading the deny check.
+    href = re.sub(r"[\t\r\n]", "", node.get("href", ""))
+    # libxml2 rewrites a raw NUL in an attribute to U+FFFD, so trim that too.
+    href = re.sub(r"^[\x00-\x20\ufffd]+|[\x00-\x20\ufffd]+$", "", href)
+    if not href or _UNSAFE_SCHEME.match(href):
         return None
     try:
         return urljoin(base_url, href) if base_url else href
@@ -190,14 +314,28 @@ class Draft:
 
 
 class DomBlocks:
-    def __init__(self, base_url: str | None) -> None:
+    def __init__(
+        self,
+        base_url: str | None,
+        hidden_selectors: tuple[set[str], set[str]] = (set(), set()),
+    ) -> None:
         self.base_url = base_url
+        self.hidden_classes, self.hidden_ids = hidden_selectors
         self.blocks: list[Draft] = []
         self.excluded = Counter()
         self.table_count = 0
         self.table_layout_remaining = _TABLE_LAYOUT_BUDGET
         self.table_cells_without_layout = 0
         self.hidden = False
+
+    def _hidden(self, node: HtmlElement) -> bool:
+        if _is_hidden(node):
+            return True
+        if self.hidden_classes and any(
+            token in self.hidden_classes for token in node.get("class", "").split()
+        ):
+            return True
+        return bool(self.hidden_ids) and node.get("id") in self.hidden_ids
 
     def emit(
         self,
@@ -221,8 +359,17 @@ class DomBlocks:
     def skip(self, node: HtmlElement, primary: bool) -> bool:
         if not isinstance(node.tag, str) or node.tag in _DISCARD:
             return True
-        if _is_hidden(node) and node.text_content().strip():
-            self.hidden = True
+        if self._hidden(node):
+            # Exclude hidden subtrees by default so injected or fabricated text
+            # cannot reach the evidence pack, but record that it was present.
+            if node.text_content().strip():
+                self.hidden = True
+                count = sum(
+                    child.tag in _BLOCKS or child.tag in {"th", "td"}
+                    for child in node.iterdescendants()
+                )
+                self.excluded["excluded_hidden"] += max(1, count)
+            return True
         if _is_boilerplate(node) or (node.tag == "header" and not primary):
             count = sum(
                 child.tag in _BLOCKS or child.tag in {"th", "td"}
@@ -241,38 +388,39 @@ class DomBlocks:
         inherited: BlockType = "paragraph",
         list_depth: int = 0,
         active: tuple[Mark, ...] = (),
-    ) -> None:
+    ) -> int | None:
         primary = primary or node in main or node.tag == "article"
         if self.skip(node, primary):
-            return
+            return None
         if node.tag == "table":
             self.table(node, parent, primary, main)
-            return
+            return None
         block_type = _BLOCKS.get(node.tag, inherited)
+        # A <p> directly inside a list item or blockquote keeps that structural
+        # type instead of degrading to a bare paragraph.
+        if node.tag == "p" and inherited in {"list_item", "quote"}:
+            block_type = inherited
         list_depth += node.tag in {"ul", "ol", "dl"}
         level = _HEADINGS.get(node.tag)
         if block_type == "list_item":
             level = max(1, list_depth)
         buffer = TextBuffer()
-        first = None
+        first: int | None = None
 
         def flush() -> None:
             nonlocal first
             index = self.emit(node, buffer, block_type, level, parent)
-            if first is None:
+            if first is None and index is not None:
                 first = index
 
         def visit(element: HtmlElement, marks: tuple[Mark, ...]) -> None:
+            nonlocal first
             buffer.add(element.text, marks)
             for child in element:
                 if not isinstance(child.tag, str) or child.tag in _DISCARD:
                     buffer.add(child.tail, marks)
                     continue
-                if (
-                    child.tag in _BLOCKS
-                    or child.tag in _CONTAINERS
-                    or _is_boilerplate(child)
-                ):
+                if child.tag in _BLOCKS or child.tag in _CONTAINERS:
                     flush()
                     group_parent = (
                         first
@@ -286,7 +434,7 @@ class DomBlocks:
                     )
                     if child.tag in {"ul", "ol", "dl"}:
                         child_type = "paragraph"
-                    self.flow(
+                    emitted = self.flow(
                         child,
                         primary,
                         main,
@@ -295,21 +443,25 @@ class DomBlocks:
                         list_depth,
                         marks,
                     )
-                elif not self.skip(child, primary):
-                    if child.tag == "br":
-                        buffer.add("\n" if block_type == "code" else " ", marks)
-                    else:
-                        mark_type = _MARKS.get(child.tag)
-                        child_marks = marks
-                        if mark_type:
-                            child_marks += (
-                                Mark(mark_type, _target(child, self.base_url)),
-                            )
-                        visit(child, child_marks)
+                    if first is None:
+                        first = emitted
+                elif self.skip(child, primary):
+                    # Hidden or boilerplate inline content (e.g. <span class="ad">)
+                    # is dropped without flushing, so the sentence stays one block.
+                    pass
+                elif child.tag == "br":
+                    buffer.add("\n" if block_type == "code" else " ", marks)
+                else:
+                    mark_type = _MARKS.get(child.tag)
+                    child_marks = marks
+                    if mark_type:
+                        child_marks += (Mark(mark_type, _target(child, self.base_url)),)
+                    visit(child, child_marks)
                 buffer.add(child.tail, marks)
 
         visit(node, active)
         flush()
+        return first
 
     def table(
         self,
@@ -324,12 +476,17 @@ class DomBlocks:
         layout_capped = False
         groups: list[list[HtmlElement]] = []
         for child in node:
+            if not isinstance(child.tag, str):
+                continue
             if child.tag == "caption":
                 self.flow(child, primary, main, parent)
             elif child.tag in {"thead", "tbody", "tfoot"}:
                 groups.append(list(child.iterchildren("tr")))
             elif child.tag == "tr":
-                if child.getprevious() is None or child.getprevious().tag != "tr":
+                previous = child.getprevious()
+                while previous is not None and not isinstance(previous.tag, str):
+                    previous = previous.getprevious()
+                if previous is None or previous.tag != "tr":
                     groups.append([])
                 groups[-1].append(child)
 
@@ -356,6 +513,9 @@ class DomBlocks:
                         rowspan = _html_span(cell.get("rowspan"), 65534)
                         if rowspan == 0:
                             rowspan = len(rows) - group_row
+                        # Clamp an oversized rowspan to the rows that remain so
+                        # it cannot overstate coordinates in exported tables.
+                        rowspan = min(rowspan, len(rows) - group_row)
                         colspan = max(1, _html_span(cell.get("colspan"), 1000))
                         while segment is not None and segment[0] < col + colspan:
                             col = max(col, segment[1])
@@ -438,38 +598,62 @@ def _semantic_roots(body: HtmlElement) -> set[HtmlElement]:
     return set()
 
 
+_TRAFILATURA_MAX_BYTES = 1_500_000
+_CONTENT_ROOTS = {"div", "main", "section", "article"}
+
+
 def _trafilatura_roots(
-    source_html: str, drafts: list[Draft], body: HtmlElement
-) -> set[HtmlElement]:
-    if not drafts:
-        return set()
-    selected = extract(
-        source_html, fast=True, include_comments=False, deduplicate=False
-    )
+    source_html: str, drafts: list[Draft]
+) -> tuple[set[HtmlElement], list[Diagnostic]]:
+    """Pick a dense content root from readability output, guarded and bounded.
+
+    Returns an empty set (so the caller keeps every DOM block and emits
+    ``primary_selection_fallback``) when extraction fails, matches nothing, or
+    would collapse to the whole body on weak evidence.
+    """
+    if not drafts or len(source_html) > _TRAFILATURA_MAX_BYTES:
+        return set(), []
+    try:
+        selected = extract(
+            source_html, fast=True, include_comments=False, deduplicate=False
+        )
+    except Exception:  # noqa: BLE001 - third-party extractor; degrade, never crash
+        return set(), [
+            Diagnostic(
+                code="trafilatura_fallback",
+                message="Readability extraction failed; used the DOM blocks",
+            )
+        ]
     if not selected:
-        return set()
+        return set(), []
     selected = normalize_text(selected)
-    matches = [
-        draft.node
+    matched = [
+        draft
         for draft in drafts
         if len(draft.text) >= 20 and normalize_text(draft.text[:160]) in selected
     ]
-    if not matches:
-        return set()
-    shared = {matches[0], *matches[0].iterancestors()}
-    for match in matches[1:]:
-        shared.intersection_update((match, *match.iterancestors()))
-    first = matches[0]
-    for candidate in (first, *first.iterancestors()):
-        if candidate in shared and candidate.tag in {
-            "body",
-            "div",
-            "main",
-            "section",
-            "article",
-        }:
-            return {candidate}
-    return {body}
+    if not matched:
+        return set(), []
+    # Choose the content container holding a majority of all block text, rather
+    # than the strict common ancestor of every match (a single tiny sidebar hit
+    # used to drag that ancestor up to <body> and collapse the whole document).
+    total = sum(len(draft.text) for draft in drafts)
+    weight: Counter[HtmlElement] = Counter()
+    depth: dict[HtmlElement, int] = {}
+    for draft in matched:
+        for rank, candidate in enumerate((draft.node, *draft.node.iterancestors())):
+            if candidate.tag in _CONTENT_ROOTS:
+                weight[candidate] += len(draft.text)
+                depth.setdefault(candidate, rank)
+    best: tuple[int, int] | None = None
+    chosen: HtmlElement | None = None
+    for candidate, covered in weight.items():
+        if covered * 2 < total:
+            continue
+        key = (covered, -depth[candidate])
+        if best is None or key > best:
+            best, chosen = key, candidate
+    return ({chosen}, []) if chosen is not None else (set(), [])
 
 
 def _finalize(drafts: list[Draft], keep: list[bool]) -> list[Block]:
@@ -550,6 +734,33 @@ def _parser_diagnostics(
     return []
 
 
+_TAG = re.compile(r"<[^>]+>")
+
+
+def _plaintext_result(
+    source_html: str,
+) -> tuple[str, list[Block], list[CapturedLink], list[Diagnostic], int, bool]:
+    """Tier 4b: tree parsing failed entirely; recover readable text only."""
+    import html as html_module
+
+    text = " ".join(html_module.unescape(_TAG.sub(" ", source_html)).split())
+    diagnostics = [
+        Diagnostic(
+            code="html_plaintext_fallback",
+            message="Parsed unstructured HTML as plain text",
+        )
+    ]
+    if not text:
+        return "", [], [], diagnostics, 0, False
+    block = Block(
+        id="B1",
+        type="paragraph",
+        text=text,
+        normalized_text_sha256=text_sha256(text),
+    )
+    return "", [block], [], diagnostics, 0, injection_text(text)
+
+
 def extract_html(
     source_html: str,
     base_url: str | None,
@@ -566,11 +777,22 @@ def extract_html(
             parser=parser,
         )
     except etree.ParserError:
-        return "", [], [], _parser_diagnostics(parser), 0, False
+        # Tier 4a: retry as a fragment, then fall back to a tag-stripped,
+        # entity-unescaped plain-text block so content is never silently lost.
+        try:
+            root = html.fragment_fromstring(
+                source_html, create_parent="body", parser=parser
+            )
+        except (etree.ParserError, etree.XMLSyntaxError, ValueError):
+            return _plaintext_result(source_html)
     depth_capped = _cap_dom_depth(root)
     body = root.find("body")
     head = root.find("head")
-    if head is not None:
+    if body is None:
+        # A <frameset> (or other body-less) document has no <body>; keep the
+        # root so its text is still available instead of raising.
+        body = root
+    elif head is not None:
         # libxml2 can place fragment content after a title/meta tag into the implicit head.
         metadata = {"base", "link", "meta", "title", *_DISCARD}
         for index, child in enumerate(
@@ -579,15 +801,22 @@ def extract_html(
             if isinstance(child.tag, str) and child.tag not in metadata
         ):
             body.insert(index, child)
+    base_href = root.find(".//base[@href]")
+    if base_href is not None:
+        href = re.sub(r"[\t\r\n]", "", base_href.get("href", "")).strip()
+        if href:
+            base_url = urljoin(base_url, href) if base_url else href
     title = root.find("head/title")
     document_title = _plain_text(title) if title is not None else ""
     main = _semantic_roots(body)
-    dom = DomBlocks(base_url)
+    dom = DomBlocks(base_url, _hidden_selectors(root))
     dom.flow(body, False, main)
-    if not main and not depth_capped:
-        main = _trafilatura_roots(source_html, dom.blocks, body)
-    keep = [not main or _in_roots(draft.node, main) for draft in dom.blocks]
     diagnostics = _parser_diagnostics(parser, depth_capped=depth_capped)
+    if not main and not depth_capped:
+        main, trafilatura_diagnostics = _trafilatura_roots(source_html, dom.blocks)
+        diagnostics += trafilatura_diagnostics
+    keep = [not main or _in_roots(draft.node, main) for draft in dom.blocks]
+    fallback = False
     if dom.table_cells_without_layout:
         diagnostics.append(
             Diagnostic(
@@ -605,6 +834,7 @@ def extract_html(
         )
         main.clear()
         keep = [True] * len(dom.blocks)
+        fallback = True
     if high_recall:
         diagnostics.append(
             Diagnostic(code="high_recall", message="Included nonprimary DOM blocks")
@@ -614,6 +844,7 @@ def extract_html(
     diagnostics += [
         Diagnostic(code=code, message=message, count=dom.excluded[code])
         for code, message in (
+            ("excluded_hidden", "Excluded hidden blocks"),
             ("excluded_boilerplate", "Excluded boilerplate blocks"),
             ("excluded_nonprimary", "Excluded nonprimary blocks"),
         )
@@ -627,8 +858,8 @@ def extract_html(
             if any(node.tag in _DISCARD for node in ancestors):
                 continue
             in_main = (
-                bool(main)
-                and _in_roots(link, main)
+                (fallback or (bool(main) and _in_roots(link, main)))
+                and not _is_boilerplate(link)
                 and not any(_is_boilerplate(node) for node in ancestors)
             )
             links.append(

@@ -48,7 +48,7 @@ def capture_source(
 
         document_title, blocks, links, additional, excluded, injection = extract_html(
             decoded,
-            final_url,
+            final_url or requested_url,
             high_recall=high_recall,
         )
         title = document_title or title
@@ -65,6 +65,10 @@ def capture_source(
             for index, paragraph in enumerate(filter(None, paragraphs), 1)
         ]
         injection = any(injection_text(block.text) for block in blocks)
+    # Detect injection phrases that straddle a block boundary (e.g. a payload
+    # split across two paragraphs) by also scanning the joined block text.
+    if not injection and blocks:
+        injection = injection_text("\n".join(block.text for block in blocks))
     if capped:
         diagnostics.append(
             Diagnostic(

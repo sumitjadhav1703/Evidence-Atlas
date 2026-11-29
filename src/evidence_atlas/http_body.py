@@ -21,6 +21,7 @@ async def read_payload(
     wire_remaining = limit + _WIRE_OVERHEAD
     window = 16 + zlib.MAX_WBITS if encoding == "gzip" else zlib.MAX_WBITS
     decoder = None if encoding == "identity" else zlib.decompressobj(window)
+    raw_deflate_tried = False
     async for chunk in content.iter_chunked(READ_CHUNK):
         wire_capped = len(chunk) > wire_remaining
         if wire_capped:
@@ -34,7 +35,17 @@ async def read_payload(
                     raise zlib.error("Bytes follow the end of the deflate stream")
                 # RFC 1952 permits one or more concatenated gzip members.
                 decoder = zlib.decompressobj(window)
-            data.extend(decoder.decompress(chunk, limit + 1 - len(data)))
+            try:
+                data.extend(decoder.decompress(chunk, limit + 1 - len(data)))
+            except zlib.error:
+                # Some origins label a raw RFC 1951 stream as "deflate". Retry
+                # once with a raw window if the zlib wrapper failed before any
+                # output byte was produced (RFC 7230, section 4.2.2).
+                if encoding == "deflate" and not data and not raw_deflate_tried:
+                    raw_deflate_tried = True
+                    decoder = zlib.decompressobj(-zlib.MAX_WBITS)
+                    continue
+                raise
             if len(data) > limit:
                 break
             chunk = decoder.unused_data
