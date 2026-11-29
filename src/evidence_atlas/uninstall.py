@@ -12,6 +12,7 @@ and any failure puts every staged file back.
 from __future__ import annotations
 
 import errno
+import json
 import os
 import re
 import stat
@@ -36,7 +37,7 @@ from .setup import (
     read_manifest,
     save_manifest,
 )
-from .storage import directory_path, file_exists
+from .storage import atomic_write, directory_path, file_exists
 
 LAST_STEP = "uv tool uninstall evidence-atlas"
 PLUGIN_STEP = (
@@ -62,7 +63,14 @@ INVALID_RUN = "not a valid evidence pack"
 LINKED = "symbolic or hard link; not followed"
 NOT_EMPTY = "folder still holds files"
 STAGING_KEPT = "uninstall staging folder; delete it by hand"
+STAGING_FOUND = "left by an interrupted uninstall; index.json inside lists each file's original path"
 STAGING_PREFIX = ".eatlas-uninstall-"
+STAGING_INDEX = "index.json"
+_STAGING_NOTE = (
+    "Files moved aside by eatlas uninstall. Each entry names a file in this "
+    "folder and the path it came from. To restore one, move it back to that path."
+)
+_MAX_INDEX_BYTES = 1024 * 1024
 
 
 @dataclass
@@ -142,6 +150,45 @@ def _valid_run(path: Path) -> bool:
         return False
 
 
+def staging_roots(profile: Profile) -> list[Path]:
+    """Folders that can hold an uninstall staging folder: agent skill roots and state roots."""
+    roots = [profile.home / target for _, _, _, target in _AGENT_ROOTS]
+    roots += [profile.data, profile.config, profile.cache]
+    return list(dict.fromkeys(roots))
+
+
+def staging_folders(profile: Profile) -> list[Path]:
+    """Every leftover ``.eatlas-uninstall-*`` folder, never following links."""
+    found = []
+    for root in staging_roots(profile):
+        if not _real_dir(root):
+            continue
+        for entry in sorted(root.iterdir()):
+            if entry.name.startswith(STAGING_PREFIX) and _real_dir(entry):
+                found.append(entry)
+    return found
+
+
+def read_staging_index(folder: Path) -> list[tuple[str, str]] | None:
+    """The (staged name, original path) pairs in a staging folder, or None if unreadable."""
+    try:
+        if not file_exists(folder / STAGING_INDEX):
+            return None
+        with (folder / STAGING_INDEX).open("rb") as stream:
+            raw = stream.read(_MAX_INDEX_BYTES + 1)
+        if len(raw) > _MAX_INDEX_BYTES:
+            return None
+        data = json.loads(raw)
+        return [
+            (entry["name"], entry["original"])
+            for entry in data["files"]
+            if isinstance(entry.get("name"), str)
+            and isinstance(entry.get("original"), str)
+        ]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
 def _remove(plan: Plan, removed: set[Path], path: Path, kind: str) -> None:
     plan.files.append((path, kind))
     removed.add(path)
@@ -153,11 +200,9 @@ def _plan_skills(profile: Profile, plan: Plan, removed: set[Path]) -> None:
     tracked: set[Path] = set()
     for key, ownership in manifest.files.items():
         if key not in allowed:
-            raise Problem(
-                "ENV_STATE_CORRUPT",
-                "Install manifest references an unknown skill file.",
-                "Run eatlas doctor --fix, then retry.",
-            )
+            # A stale entry, for example from an older release. Its file is not
+            # tracked, so a copy inside a skill folder is kept as not ours.
+            continue
         path, _ = allowed[key]
         tracked.add(path)
         current = read_file(path)  # raises UNSAFE_PATH for links
@@ -171,6 +216,11 @@ def _plan_skills(profile: Profile, plan: Plan, removed: set[Path]) -> None:
             _remove(plan, removed, path, "skill")
             plan.skill_owners[path] = (key, ownership.sha256)
     for _, _, _, target in _AGENT_ROOTS:
+        root = profile.home / target
+        if _real_dir(root):
+            for entry in sorted(root.iterdir()):
+                if entry.name.startswith(STAGING_PREFIX) and _real_dir(entry):
+                    plan.keep.append((entry, STAGING_FOUND))
         for skill in _SKILLS:
             folder = profile.home / target / skill
             if not os.path.lexists(folder):
@@ -224,6 +274,11 @@ def _plan_state(profile: Profile, plan: Plan, removed: set[Path]) -> None:
         if file_exists(path):  # raises UNSAFE_PATH for links
             _remove(plan, removed, path, kind)
     claimed: set[Path] = set(removed)
+    for root in roots:
+        for entry in sorted(root.iterdir()):
+            if entry.name.startswith(STAGING_PREFIX) and _real_dir(entry):
+                claimed.add(entry)
+                plan.keep.append((entry, STAGING_FOUND))
 
     if _real_dir(runs):
         for entry in sorted(runs.iterdir()):
@@ -329,6 +384,7 @@ class _Staging:
     def __init__(self) -> None:
         self.folders: dict[Path, Path] = {}
         self.moved: list[tuple[Path, Path]] = []
+        self.index: dict[Path, list[dict[str, str]]] = {}
 
     def _folder(self, anchor: Path) -> Path:
         if anchor not in self.folders:
@@ -348,9 +404,23 @@ class _Staging:
                 errno.EXDEV, "Uninstall staging is on another volume", str(path)
             )
         staged = folder / str(len(self.moved))
+        # The index is written before the move, so it always lists every file
+        # that may be in the folder, even after a crash.
+        entries = self.index.setdefault(folder, [])
+        entries.append({"name": staged.name, "original": str(path)})
+        index = {"schema_version": 1, "note": _STAGING_NOTE, "files": entries}
+        atomic_write(
+            folder / STAGING_INDEX,
+            (json.dumps(index, ensure_ascii=False, indent=2) + "\n").encode("utf-8"),
+        )
         os.rename(path, staged)
         self.moved.append((path, staged))
         return staged
+
+    def _drop_index(self, folder: Path) -> None:
+        index = folder / STAGING_INDEX
+        if os.path.lexists(index) and file_exists(index):
+            index.unlink()
 
     def restore(self) -> bool:
         """Put every staged file back. False if any could not be restored."""
@@ -366,7 +436,8 @@ class _Staging:
                 complete = False
         if complete:
             for folder in self.folders.values():
-                with suppress(OSError):
+                with suppress(OSError, ValueError):
+                    self._drop_index(folder)
                     folder.rmdir()
         return complete
 
@@ -377,8 +448,9 @@ class _Staging:
                 for _, staged in self.moved:
                     if staged.parent == folder:
                         staged.unlink(missing_ok=True)
+                self._drop_index(folder)
                 folder.rmdir()
-            except OSError:
+            except (OSError, ValueError):
                 plan.keep.append((folder, STAGING_KEPT))
 
 
@@ -461,8 +533,10 @@ def apply_uninstall(profile: Profile, plan: Plan) -> None:
                     raise Problem(
                         "UNINSTALL_INCOMPLETE",
                         "Uninstall stopped and could not put every file back. "
-                        f"They are in: {folders}",
-                        "Move those files back by hand, then rerun eatlas uninstall.",
+                        f"They are in: {folders}. Each folder's {STAGING_INDEX} "
+                        "lists the original path of every file in it.",
+                        f"Move each file back to the path listed in {STAGING_INDEX}, "
+                        "then rerun eatlas uninstall.",
                     ) from exc
                 raise
             staging.discard(plan)

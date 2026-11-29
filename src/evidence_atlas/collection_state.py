@@ -7,10 +7,9 @@ import shutil
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 from .pack import json_bytes
-from .storage import atomic_write, directory_path, file_exists, replace_path
+from .storage import OutputExists, atomic_write, directory_path, file_exists
 
 
 def stage_path(run: Path) -> Path:
@@ -19,20 +18,28 @@ def stage_path(run: Path) -> Path:
 
 
 def initialize(stage: Path, state: object) -> None:
-    directory_path(stage, fresh=True)
+    """Claim the stage with one exclusive mkdir, then fill it, run.json last.
+
+    ``os.mkdir`` fails if anything already sits at the stage, so a folder that
+    appears after the freshness check is never replaced. If filling the stage
+    fails, the folder this call created is removed again. ``run.json`` is the
+    commit marker: a stage without it was never initialized.
+    """
+    stage = directory_path(stage, fresh=True)
     stage.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with TemporaryDirectory(dir=stage.parent, prefix=".eatlas-init-") as temporary:
-        prepared = Path(temporary) / "collection"
-        prepared.mkdir(mode=0o700)
-        (prepared / "observations").mkdir(mode=0o700)
-        atomic_write(prepared / "lock", b"\0")
-        atomic_write(prepared / "run.json", json_bytes(state))
-        directory_path(stage, fresh=True)
-        try:
-            replace_path(prepared, stage)
-        except OSError:
-            directory_path(stage, fresh=True)
-            raise
+    directory_path(stage.parent)
+    try:
+        os.mkdir(stage, 0o700)
+    except FileExistsError as exc:
+        raise OutputExists(f"Output path already exists: {stage}") from exc
+    try:
+        directory_path(stage)
+        (stage / "observations").mkdir(mode=0o700)
+        atomic_write(stage / "lock", b"\0")
+        atomic_write(stage / "run.json", json_bytes(state))
+    except BaseException:
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
 
 
 @contextmanager

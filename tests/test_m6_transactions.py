@@ -533,7 +533,8 @@ def test_staged_restore_never_overwrites_a_file_that_took_the_original_place(
     assert caught.value.code == "UNINSTALL_INCOMPLETE"
     assert first.read_bytes() == b"new user file\n"
     [staging] = current.home.rglob(".eatlas-uninstall-*")
-    assert [p.read_bytes() for p in staging.iterdir()] == [original]
+    staged = [p for p in staging.iterdir() if p.name != "index.json"]
+    assert [p.read_bytes() for p in staged] == [original]
     for path in targets[1:]:
         assert path.is_file()
 
