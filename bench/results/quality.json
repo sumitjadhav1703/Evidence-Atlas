@@ -11,12 +11,11 @@
     "units": "evidence blocks for evidence_atlas; non-blank Markdown lines for the baseline"
   },
   "environment": {
-    "commit": "c11ae9456d9614c75937d3aafa8503edf02a611a",
+    "commit": "cd6d0e78b6a16869737c9f776ac71e5dc2438097",
     "evidence_atlas": "0.1.0",
     "fixed_clock": "2025-05-11T12:30:00Z",
     "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
     "python": "3.13.14",
-    "tiktoken": "0.14.0",
     "trafilatura": "2.3.1",
     "tree_clean": true
   },
@@ -31,11 +30,6 @@
       },
       "file": "article-01.html",
       "kind": "article",
-      "tokens": {
-        "evidence_md": 328,
-        "raw_html": 543,
-        "trafilatura_markdown": 202
-      },
       "trafilatura_baseline": {
         "clean_units": 8,
         "leaks": [],
@@ -54,11 +48,6 @@
       },
       "file": "article-02.html",
       "kind": "article",
-      "tokens": {
-        "evidence_md": 331,
-        "raw_html": 479,
-        "trafilatura_markdown": 206
-      },
       "trafilatura_baseline": {
         "clean_units": 8,
         "leaks": [],
@@ -77,11 +66,6 @@
       },
       "file": "article-03.html",
       "kind": "article",
-      "tokens": {
-        "evidence_md": 326,
-        "raw_html": 559,
-        "trafilatura_markdown": 201
-      },
       "trafilatura_baseline": {
         "clean_units": 8,
         "leaks": [],
@@ -100,11 +84,6 @@
       },
       "file": "article-04.html",
       "kind": "article",
-      "tokens": {
-        "evidence_md": 331,
-        "raw_html": 481,
-        "trafilatura_markdown": 206
-      },
       "trafilatura_baseline": {
         "clean_units": 8,
         "leaks": [],
@@ -123,11 +102,6 @@
       },
       "file": "article-05.html",
       "kind": "article",
-      "tokens": {
-        "evidence_md": 328,
-        "raw_html": 547,
-        "trafilatura_markdown": 203
-      },
       "trafilatura_baseline": {
         "clean_units": 8,
         "leaks": [],
@@ -146,11 +120,6 @@
       },
       "file": "article-06.html",
       "kind": "article",
-      "tokens": {
-        "evidence_md": 331,
-        "raw_html": 492,
-        "trafilatura_markdown": 206
-      },
       "trafilatura_baseline": {
         "clean_units": 8,
         "leaks": [],
@@ -169,11 +138,6 @@
       },
       "file": "article-07.html",
       "kind": "article",
-      "tokens": {
-        "evidence_md": 335,
-        "raw_html": 557,
-        "trafilatura_markdown": 211
-      },
       "trafilatura_baseline": {
         "clean_units": 8,
         "leaks": [],
@@ -192,11 +156,6 @@
       },
       "file": "article-08.html",
       "kind": "article",
-      "tokens": {
-        "evidence_md": 329,
-        "raw_html": 476,
-        "trafilatura_markdown": 203
-      },
       "trafilatura_baseline": {
         "clean_units": 8,
         "leaks": [],
@@ -215,11 +174,6 @@
       },
       "file": "article-09.html",
       "kind": "article",
-      "tokens": {
-        "evidence_md": 335,
-        "raw_html": 574,
-        "trafilatura_markdown": 209
-      },
       "trafilatura_baseline": {
         "clean_units": 8,
         "leaks": [],
@@ -238,11 +192,6 @@
       },
       "file": "article-10.html",
       "kind": "article",
-      "tokens": {
-        "evidence_md": 325,
-        "raw_html": 474,
-        "trafilatura_markdown": 200
-      },
       "trafilatura_baseline": {
         "clean_units": 8,
         "leaks": [],
@@ -261,11 +210,6 @@
       },
       "file": "article-11.html",
       "kind": "article",
-      "tokens": {
-        "evidence_md": 330,
-        "raw_html": 554,
-        "trafilatura_markdown": 205
-      },
       "trafilatura_baseline": {
         "clean_units": 8,
         "leaks": [],
@@ -289,11 +233,6 @@
       },
       "file": "card-01.html",
       "kind": "card",
-      "tokens": {
-        "evidence_md": 542,
-        "raw_html": 934,
-        "trafilatura_markdown": 252
-      },
       "trafilatura_baseline": {
         "clean_units": 1,
         "leaks": [
@@ -321,11 +260,6 @@
       },
       "file": "card-02.html",
       "kind": "card",
-      "tokens": {
-        "evidence_md": 536,
-        "raw_html": 850,
-        "trafilatura_markdown": 247
-      },
       "trafilatura_baseline": {
         "clean_units": 1,
         "leaks": [
@@ -353,11 +287,6 @@
       },
       "file": "card-03.html",
       "kind": "card",
-      "tokens": {
-        "evidence_md": 530,
-        "raw_html": 927,
-        "trafilatura_markdown": 240
-      },
       "trafilatura_baseline": {
         "clean_units": 1,
         "leaks": [
@@ -385,11 +314,6 @@
       },
       "file": "card-04.html",
       "kind": "card",
-      "tokens": {
-        "evidence_md": 530,
-        "raw_html": 847,
-        "trafilatura_markdown": 241
-      },
       "trafilatura_baseline": {
         "clean_units": 1,
         "leaks": [
@@ -417,11 +341,6 @@
       },
       "file": "card-05.html",
       "kind": "card",
-      "tokens": {
-        "evidence_md": 540,
-        "raw_html": 922,
-        "trafilatura_markdown": 248
-      },
       "trafilatura_baseline": {
         "clean_units": 1,
         "leaks": [
@@ -449,11 +368,6 @@
       },
       "file": "card-06.html",
       "kind": "card",
-      "tokens": {
-        "evidence_md": 528,
-        "raw_html": 852,
-        "trafilatura_markdown": 240
-      },
       "trafilatura_baseline": {
         "clean_units": 1,
         "leaks": [
@@ -481,11 +395,6 @@
       },
       "file": "card-07.html",
       "kind": "card",
-      "tokens": {
-        "evidence_md": 528,
-        "raw_html": 903,
-        "trafilatura_markdown": 239
-      },
       "trafilatura_baseline": {
         "clean_units": 1,
         "leaks": [
@@ -513,11 +422,6 @@
       },
       "file": "card-08.html",
       "kind": "card",
-      "tokens": {
-        "evidence_md": 522,
-        "raw_html": 833,
-        "trafilatura_markdown": 237
-      },
       "trafilatura_baseline": {
         "clean_units": 1,
         "leaks": [
@@ -545,11 +449,6 @@
       },
       "file": "card-09.html",
       "kind": "card",
-      "tokens": {
-        "evidence_md": 524,
-        "raw_html": 919,
-        "trafilatura_markdown": 237
-      },
       "trafilatura_baseline": {
         "clean_units": 1,
         "leaks": [
@@ -577,11 +476,6 @@
       },
       "file": "card-10.html",
       "kind": "card",
-      "tokens": {
-        "evidence_md": 524,
-        "raw_html": 841,
-        "trafilatura_markdown": 238
-      },
       "trafilatura_baseline": {
         "clean_units": 1,
         "leaks": [
@@ -609,11 +503,6 @@
       },
       "file": "card-11.html",
       "kind": "card",
-      "tokens": {
-        "evidence_md": 532,
-        "raw_html": 916,
-        "trafilatura_markdown": 244
-      },
       "trafilatura_baseline": {
         "clean_units": 1,
         "leaks": [
@@ -636,11 +525,6 @@
       },
       "file": "docs-01.html",
       "kind": "docs",
-      "tokens": {
-        "evidence_md": 326,
-        "raw_html": 783,
-        "trafilatura_markdown": 184
-      },
       "trafilatura_baseline": {
         "clean_units": 16,
         "leaks": [],
@@ -659,11 +543,6 @@
       },
       "file": "docs-02.html",
       "kind": "docs",
-      "tokens": {
-        "evidence_md": 316,
-        "raw_html": 649,
-        "trafilatura_markdown": 178
-      },
       "trafilatura_baseline": {
         "clean_units": 16,
         "leaks": [],
@@ -682,11 +561,6 @@
       },
       "file": "docs-03.html",
       "kind": "docs",
-      "tokens": {
-        "evidence_md": 329,
-        "raw_html": 820,
-        "trafilatura_markdown": 187
-      },
       "trafilatura_baseline": {
         "clean_units": 16,
         "leaks": [],
@@ -705,11 +579,6 @@
       },
       "file": "docs-04.html",
       "kind": "docs",
-      "tokens": {
-        "evidence_md": 326,
-        "raw_html": 655,
-        "trafilatura_markdown": 181
-      },
       "trafilatura_baseline": {
         "clean_units": 16,
         "leaks": [],
@@ -728,11 +597,6 @@
       },
       "file": "docs-05.html",
       "kind": "docs",
-      "tokens": {
-        "evidence_md": 314,
-        "raw_html": 771,
-        "trafilatura_markdown": 173
-      },
       "trafilatura_baseline": {
         "clean_units": 16,
         "leaks": [],
@@ -751,11 +615,6 @@
       },
       "file": "docs-06.html",
       "kind": "docs",
-      "tokens": {
-        "evidence_md": 312,
-        "raw_html": 661,
-        "trafilatura_markdown": 168
-      },
       "trafilatura_baseline": {
         "clean_units": 16,
         "leaks": [],
@@ -774,11 +633,6 @@
       },
       "file": "docs-07.html",
       "kind": "docs",
-      "tokens": {
-        "evidence_md": 319,
-        "raw_html": 776,
-        "trafilatura_markdown": 177
-      },
       "trafilatura_baseline": {
         "clean_units": 16,
         "leaks": [],
@@ -797,11 +651,6 @@
       },
       "file": "docs-08.html",
       "kind": "docs",
-      "tokens": {
-        "evidence_md": 314,
-        "raw_html": 654,
-        "trafilatura_markdown": 173
-      },
       "trafilatura_baseline": {
         "clean_units": 16,
         "leaks": [],
@@ -820,11 +669,6 @@
       },
       "file": "docs-09.html",
       "kind": "docs",
-      "tokens": {
-        "evidence_md": 313,
-        "raw_html": 776,
-        "trafilatura_markdown": 172
-      },
       "trafilatura_baseline": {
         "clean_units": 16,
         "leaks": [],
@@ -843,11 +687,6 @@
       },
       "file": "docs-10.html",
       "kind": "docs",
-      "tokens": {
-        "evidence_md": 326,
-        "raw_html": 678,
-        "trafilatura_markdown": 183
-      },
       "trafilatura_baseline": {
         "clean_units": 16,
         "leaks": [],
@@ -866,11 +705,6 @@
       },
       "file": "docs-11.html",
       "kind": "docs",
-      "tokens": {
-        "evidence_md": 319,
-        "raw_html": 763,
-        "trafilatura_markdown": 175
-      },
       "trafilatura_baseline": {
         "clean_units": 16,
         "leaks": [],
@@ -893,12 +727,8 @@
         "cells_expected": 24,
         "cells_matched": 24,
         "tables_exact": 1,
-        "tables_expected": 1
-      },
-      "tokens": {
-        "evidence_md": 631,
-        "raw_html": 609,
-        "trafilatura_markdown": 194
+        "tables_expected": 1,
+        "tables_extra": 0
       },
       "trafilatura_baseline": {
         "clean_units": 10,
@@ -922,12 +752,8 @@
         "cells_expected": 21,
         "cells_matched": 21,
         "tables_exact": 1,
-        "tables_expected": 1
-      },
-      "tokens": {
-        "evidence_md": 499,
-        "raw_html": 538,
-        "trafilatura_markdown": 199
+        "tables_expected": 1,
+        "tables_extra": 0
       },
       "trafilatura_baseline": {
         "clean_units": 10,
@@ -951,12 +777,8 @@
         "cells_expected": 24,
         "cells_matched": 24,
         "tables_exact": 1,
-        "tables_expected": 1
-      },
-      "tokens": {
-        "evidence_md": 631,
-        "raw_html": 626,
-        "trafilatura_markdown": 194
+        "tables_expected": 1,
+        "tables_extra": 0
       },
       "trafilatura_baseline": {
         "clean_units": 10,
@@ -980,12 +802,8 @@
         "cells_expected": 18,
         "cells_matched": 18,
         "tables_exact": 1,
-        "tables_expected": 1
-      },
-      "tokens": {
-        "evidence_md": 431,
-        "raw_html": 492,
-        "trafilatura_markdown": 166
+        "tables_expected": 1,
+        "tables_extra": 0
       },
       "trafilatura_baseline": {
         "clean_units": 9,
@@ -1009,12 +827,8 @@
         "cells_expected": 24,
         "cells_matched": 24,
         "tables_exact": 1,
-        "tables_expected": 1
-      },
-      "tokens": {
-        "evidence_md": 631,
-        "raw_html": 611,
-        "trafilatura_markdown": 194
+        "tables_expected": 1,
+        "tables_extra": 0
       },
       "trafilatura_baseline": {
         "clean_units": 10,
@@ -1038,12 +852,8 @@
         "cells_expected": 18,
         "cells_matched": 18,
         "tables_exact": 1,
-        "tables_expected": 1
-      },
-      "tokens": {
-        "evidence_md": 428,
-        "raw_html": 504,
-        "trafilatura_markdown": 168
+        "tables_expected": 1,
+        "tables_extra": 0
       },
       "trafilatura_baseline": {
         "clean_units": 9,
@@ -1067,12 +877,8 @@
         "cells_expected": 24,
         "cells_matched": 24,
         "tables_exact": 1,
-        "tables_expected": 1
-      },
-      "tokens": {
-        "evidence_md": 634,
-        "raw_html": 607,
-        "trafilatura_markdown": 196
+        "tables_expected": 1,
+        "tables_extra": 0
       },
       "trafilatura_baseline": {
         "clean_units": 10,
@@ -1096,12 +902,8 @@
         "cells_expected": 21,
         "cells_matched": 21,
         "tables_exact": 1,
-        "tables_expected": 1
-      },
-      "tokens": {
-        "evidence_md": 485,
-        "raw_html": 522,
-        "trafilatura_markdown": 186
+        "tables_expected": 1,
+        "tables_extra": 0
       },
       "trafilatura_baseline": {
         "clean_units": 10,
@@ -1125,12 +927,8 @@
         "cells_expected": 24,
         "cells_matched": 24,
         "tables_exact": 1,
-        "tables_expected": 1
-      },
-      "tokens": {
-        "evidence_md": 635,
-        "raw_html": 627,
-        "trafilatura_markdown": 196
+        "tables_expected": 1,
+        "tables_extra": 0
       },
       "trafilatura_baseline": {
         "clean_units": 10,
@@ -1154,12 +952,8 @@
         "cells_expected": 18,
         "cells_matched": 18,
         "tables_exact": 1,
-        "tables_expected": 1
-      },
-      "tokens": {
-        "evidence_md": 426,
-        "raw_html": 490,
-        "trafilatura_markdown": 161
+        "tables_expected": 1,
+        "tables_extra": 0
       },
       "trafilatura_baseline": {
         "clean_units": 9,
@@ -1183,12 +977,8 @@
         "cells_expected": 24,
         "cells_matched": 24,
         "tables_exact": 1,
-        "tables_expected": 1
-      },
-      "tokens": {
-        "evidence_md": 626,
-        "raw_html": 611,
-        "trafilatura_markdown": 193
+        "tables_expected": 1,
+        "tables_extra": 0
       },
       "trafilatura_baseline": {
         "clean_units": 10,
@@ -1274,40 +1064,11 @@
     "cells_expected": 240,
     "cells_matched": 240,
     "tables_exact": 11,
-    "tables_expected": 11
+    "tables_expected": 11,
+    "tables_extra": 0
   },
   "tokens": {
-    "by_kind": {
-      "article": {
-        "evidence_md": 3629,
-        "raw_html": 5736,
-        "trafilatura_markdown": 2252
-      },
-      "card": {
-        "evidence_md": 5836,
-        "raw_html": 9744,
-        "trafilatura_markdown": 2663
-      },
-      "docs": {
-        "evidence_md": 3514,
-        "raw_html": 7986,
-        "trafilatura_markdown": 1951
-      },
-      "table": {
-        "evidence_md": 6057,
-        "raw_html": 6237,
-        "trafilatura_markdown": 2047
-      }
-    },
-    "evidence_md_per_raw_html": 0.6409,
     "label": "indicative: cl100k_base counts of raw HTML, evidence.md and a Trafilatura Markdown baseline on synthetic pages; other tokenizers will differ",
-    "status": "measured",
-    "tokenizer": "cl100k_base",
-    "totals": {
-      "evidence_md": 19036,
-      "raw_html": 29703,
-      "trafilatura_markdown": 8913
-    },
-    "trafilatura_markdown_per_raw_html": 0.3001
+    "status": "not measured: disabled with --no-tokens"
   }
 }

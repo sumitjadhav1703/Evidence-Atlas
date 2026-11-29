@@ -1,6 +1,6 @@
 {
   "environment": {
-    "commit": "c11ae9456d9614c75937d3aafa8503edf02a611a",
+    "commit": "cd6d0e78b6a16869737c9f776ac71e5dc2438097",
     "evidence_atlas": "0.1.0",
     "fixed_clock": "2025-05-11T12:30:00Z",
     "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
@@ -14,6 +14,7 @@
     "errors_detected": 100,
     "false_alarms": 0,
     "false_verifications": 0,
+    "misclassified": 0,
     "precision_percent": 100.0,
     "recall_percent": 100.0,
     "reports": 100

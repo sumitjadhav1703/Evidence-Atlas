@@ -33,6 +33,14 @@ uv run --script bench/render_gif.py
 
 ## Results
 
+Changes in the audit fix run (task 5.2, see [docs/evidence/wave-5-task-2.md](../docs/evidence/wave-5-task-2.md)):
+
+- The research report that `eatlas check` reads is now written outside the run directory, so pack tokens count only the evidence pack. Earlier pack token figures included that report.
+- On every docs page the four sidebar links are now labeled as chrome, and even-numbered docs pages no longer repeat them in a related-stories aside. Block recall, boilerplate precision and units kept did not change for either system.
+- The seeded citation summary now also counts injected errors reported with the wrong status.
+- Peak memory and CLI wall time are now read from a file the measuring wrapper writes, and the wall time covers only the CLI process.
+- Token counts were not measured in this run because the `cl100k_base` data file was not cached and the run had no network access. Rerun `quality` and `research` with tokens enabled to restore them.
+
 <!-- results:begin -->
 ### Extraction quality and token cost
 
@@ -53,11 +61,11 @@ Source: [results/quality.json](results/quality.json). 44 synthetic pages, `trafi
 
 Golden tables: 11 of 11 exact, 240 of 240 cells matched (row, column, spans, header flag, text).
 
-Tokens (cl100k_base, indicative): raw HTML 29,703; `evidence.md` 19,036 (0.641 of raw); Trafilatura Markdown 8,913 (0.300 of raw).
+Tokens: not measured: disabled with --no-tokens.
 
 ### Seeded citation errors
 
-Source: [results/citations.json](results/citations.json). 100 seeded reports: 100 injected errors detected, 0 invalid claims marked verified, 100 valid controls verified, 0 false alarms, precision 100.0%, recall 100.0%.
+Source: [results/citations.json](results/citations.json). 100 seeded reports: 100 injected errors detected, 0 reported with the wrong status, 0 invalid claims marked verified, 100 valid controls verified, 0 false alarms, precision 100.0%, recall 100.0%.
 
 ### Performance
 
@@ -65,11 +73,11 @@ Source: [results/perf.json](results/perf.json). timings vary by machine and load
 
 | Measure | Result | Target | Met |
 | --- | --- | --- | --- |
-| `eatlas --version` (20 runs after one warm-up) | median 60.4 ms, p95 63.3 ms | under 300 ms | True |
-| Offline capture of 512,135 bytes, in process | 0.148 s (median of 5) | under 1.5 s | True |
-| The same capture through the CLI | 0.335 s, peak 67.1 MiB | n/a | n/a |
-| 20 URLs on 5 controlled origins (150 ms per response) | 1.288 s, 25 requests, peak 6 in flight overall and 2 per origin | limits 6 and 2 | n/a |
-| Peak memory of that collection | 63.7 MiB | under 300 MiB | True |
+| `eatlas --version` (20 runs after one warm-up) | median 62.1 ms, p95 64.4 ms | under 300 ms | True |
+| Offline capture of 512,135 bytes, in process | 0.185 s (median of 5) | under 1.5 s | True |
+| The same capture through the CLI | 0.357 s, peak 67.7 MiB | n/a | n/a |
+| 20 URLs on 5 controlled origins (150 ms per response) | 1.243 s, 25 requests, peak 6 in flight overall and 2 per origin | limits 6 and 2 | n/a |
+| Peak memory of that collection | 64.6 MiB | under 300 MiB | True |
 
 ### Research flow
 
@@ -77,11 +85,11 @@ Source: [results/research.json](results/research.json). synthetic: ten generated
 
 | Depth | Topics | Sources collected | Relevance | Fact coverage | Claims verified | Mean seconds | Mean requests | INDEX tokens | Pack tokens |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| quick | 10 | 8.0 | 1.000 | 0.143 | 1.000 | 0.255 | 9.0 | 322 | 21157 |
-| standard | 10 | 20.0 | 1.000 | 0.357 | 1.000 | 0.278 | 21.0 | 743 | 48386 |
-| deep | 10 | 40.0 | 1.000 | 0.714 | 1.000 | 0.314 | 41.0 | 1477 | 76871 |
+| quick | 10 | 8.0 | 1.000 | 0.143 | 1.000 | 0.290 | 9.0 | n/a | n/a |
+| standard | 10 | 20.0 | 1.000 | 0.357 | 1.000 | 0.301 | 21.0 | n/a | n/a |
+| deep | 10 | 40.0 | 1.000 | 0.714 | 1.000 | 0.340 | 41.0 | n/a | n/a |
 
-Tokens: measured.
+Tokens: not measured: disabled with --no-tokens.
 
 ### Clean-profile install timing
 
