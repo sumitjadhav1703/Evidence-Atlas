@@ -10,7 +10,31 @@ on:
 permissions:
   contents: read
 
+# A newer commit on a pull request cancels the run it replaces. Pushes and the
+# weekly schedule always run to completion.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  lint:
+    # Ruff gives the same answer on every OS and Python, so it runs once.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: '0.12.5'
+          enable-cache: true
+          cache-dependency-glob: 'uv.lock'
+      - name: Lint and format check
+        run: |
+          uv run --locked ruff check .
+          uv run --locked ruff format --check .
+
   release-lock:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -21,7 +45,8 @@ jobs:
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           version: '0.12.5'
-          enable-cache: false
+          enable-cache: true
+          cache-dependency-glob: 'uv.lock'
       - name: Check the lock and the release requirements export
         run: |
           uv lock --check
@@ -37,7 +62,15 @@ jobs:
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           version: '0.12.5'
-          enable-cache: false
+          enable-cache: true
+          cache-dependency-glob: 'uv.lock'
+      - name: Install hash-locked build dependencies
+        shell: bash
+        run: |
+          # Outside the checkout, so the sdist cannot pick these files up.
+          uv venv "$RUNNER_TEMP/build-venv"
+          uv export --locked --no-emit-project --quiet --output-file "$RUNNER_TEMP/build-requirements.txt"
+          uv pip install --python "$RUNNER_TEMP/build-venv" --only-binary :all: --require-hashes -r "$RUNNER_TEMP/build-requirements.txt"
       - name: Build the wheel and sdist twice with a fixed epoch and inspect them
         shell: bash
         env:
@@ -45,8 +78,8 @@ jobs:
         run: |
           # Build outside the checkout so the second sdist cannot pick up the first build.
           out="$RUNNER_TEMP/artifacts"
-          uv build --out-dir "$out/first"
-          uv build --out-dir "$out/second"
+          uv build --python "$RUNNER_TEMP/build-venv" --no-build-isolation --out-dir "$out/first"
+          uv build --python "$RUNNER_TEMP/build-venv" --no-build-isolation --out-dir "$out/second"
           python3 tools/check_artifacts.py "$out/first" --checksums "$out/first.sha256"
           python3 tools/check_artifacts.py "$out/second" --checksums "$out/second.sha256"
           diff "$out/first.sha256" "$out/second.sha256"
@@ -69,13 +102,26 @@ jobs:
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           version: '0.12.5'
-          enable-cache: false
+          enable-cache: true
+          cache-dependency-glob: 'uv.lock'
+      - name: Install hash-locked build dependencies
+        shell: bash
+        run: |
+          uv venv "$RUNNER_TEMP/build-venv"
+          uv export --locked --no-emit-project --quiet --output-file "$RUNNER_TEMP/build-requirements.txt"
+          uv pip install --python "$RUNNER_TEMP/build-venv" --only-binary :all: --require-hashes -r "$RUNNER_TEMP/build-requirements.txt"
       - name: Build the wheel and run the install smoke
         shell: bash
         run: |
-          uv build --wheel --out-dir "$RUNNER_TEMP/dist"
-          uv run --no-project --python 3.12 python tools/install_smoke.py \
-            "$RUNNER_TEMP/dist/evidence_atlas-0.1.0-py3-none-any.whl" \
+          uv build --python "$RUNNER_TEMP/build-venv" --wheel --no-build-isolation --out-dir "$RUNNER_TEMP/dist"
+          # The wheel name carries the version from pyproject.toml; find it, never spell it.
+          shopt -s nullglob
+          wheels=("$RUNNER_TEMP"/dist/evidence_atlas-*.whl)
+          if [ "${#wheels[@]}" -ne 1 ]; then
+            echo "expected one evidence_atlas wheel, found ${#wheels[@]}"
+            exit 1
+          fi
+          uv run --no-project --python 3.12 python tools/install_smoke.py "${wheels[0]}" \
             --constraints requirements-release.txt --out install-smoke.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -96,7 +142,7 @@ jobs:
 
   audit:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -104,22 +150,38 @@ jobs:
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           version: '0.12.5'
-          enable-cache: false
+          enable-cache: true
+          cache-dependency-glob: 'uv.lock'
       - name: Audit the hash-locked runtime requirements
         shell: bash
         run: |
           version="$(uv run --locked --only-group audit pip-audit --version)"
-          # A fresh HTTP cache keeps stale advisory data out of the result.
-          # pip-audit exits non-zero for findings and for errors. The report
-          # tool decides: a missing or malformed report is "audit unavailable".
-          rm -f audit.json
-          uv run --locked --only-group audit pip-audit \
-            -r requirements-release.txt --require-hashes --no-deps --disable-pip \
-            --progress-spinner off --cache-dir "$RUNNER_TEMP/pip-audit-cache" \
-            --format json -o audit.json || echo "pip-audit exited with status $?"
-          python3 tools/audit_report.py --report audit.json \
-            --requirements requirements-release.txt \
-            --tool-version "$version" --source "PyPI JSON API" | tee audit-report.txt
+          # pip-audit exits non-zero for findings and for errors. The report tool
+          # decides: exit 2 means the audit was unavailable (no report, a
+          # malformed one, or incomplete coverage), which is usually a network
+          # failure, so only that result is retried. Findings (exit 1) are not.
+          status=2
+          for attempt in 1 2 3; do
+            # A fresh HTTP cache keeps stale advisory data out of the result.
+            rm -rf audit.json "$RUNNER_TEMP/pip-audit-cache"
+            uv run --locked --only-group audit pip-audit \
+              -r requirements-release.txt --require-hashes --no-deps --disable-pip \
+              --progress-spinner off --cache-dir "$RUNNER_TEMP/pip-audit-cache" \
+              --format json -o audit.json || echo "pip-audit exited with status $?"
+            status=0
+            python3 tools/audit_report.py --report audit.json \
+              --requirements requirements-release.txt \
+              --tool-version "$version" --source "PyPI JSON API" > audit-report.txt || status=$?
+            cat audit-report.txt
+            if [ "$status" -ne 2 ]; then
+              break
+            fi
+            echo "audit unavailable on attempt $attempt of 3"
+            if [ "$attempt" -lt 3 ]; then
+              sleep $((attempt * 20))
+            fi
+          done
+          exit "$status"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -146,7 +208,8 @@ jobs:
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           version: '0.12.5'
-          enable-cache: false
+          enable-cache: true
+          cache-dependency-glob: 'uv.lock'
       - name: Install locked dependency wheels
         run: |
           uv venv
@@ -155,13 +218,12 @@ jobs:
       - name: Build and install the package wheel
         run: |
           uv build --python .venv --wheel --no-build-isolation
-          uv pip install --python .venv --only-binary :all: --no-index --no-deps --find-links dist evidence-atlas
+          uv pip install --python .venv --only-binary :all: --no-index --no-deps --reinstall --no-cache --find-links dist evidence-atlas
           uv pip check --python .venv
       - name: Check and test the installed package
         run: |
-          uv run --no-sync ruff check .
-          uv run --no-sync ruff format --check .
           uv run --no-sync python -c "from pathlib import Path; from evidence_atlas import __file__; canonical = Path('plugins/evidence-atlas/skills'); bundled = Path(__file__).parent / '_bundled_skill'; contents = lambda root: {p.relative_to(root): p.read_bytes() for p in root.rglob('*') if p.is_file()}; expected = contents(canonical); assert expected and contents(bundled) == expected, 'Installed wheel skill assets differ from the plugin'"
+          uv run --no-sync python -c "from pathlib import Path; import evidence_atlas; installed = Path(evidence_atlas.__file__).parent; source = Path('src/evidence_atlas'); differ = sorted(p.name for p in source.glob('*.py') if (installed / p.name).read_bytes() != p.read_bytes()); assert not differ, f'Installed package modules differ from src: {differ}'"
           uv run --no-sync pytest -q
       - name: Scan the skill bundle inside the installed wheel
         run: uv run --no-sync python tools/skill_scan.py --installed --format text

@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import re
+import tomllib
 from pathlib import Path
 
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
+    "project"
+]["version"]
 # One line per open alert, counted after pagination, so several pages still give one number.
 ALERTS = (
     'gh api "repos/sumitjadhav1703/Evidence-Atlas/dependabot/alerts?state=open&per_page=100" '
@@ -75,12 +79,12 @@ def test_order_merge_alerts_testpypi_tag_approve_release():
         DOC.index("Merge the pull request"),
         DOC.index(ALERTS),
         DOC.index("--repository testpypi"),
-        DOC.index("git tag -a v0.1.0"),
+        DOC.index(f"git tag -a v{VERSION}"),
         DOC.index("Review deployments"),
-        DOC.index("gh release create v0.1.0 dist/* --generate-notes"),
+        DOC.index(f"gh release create v{VERSION} dist/* --generate-notes"),
     ]
     assert steps == sorted(steps)
-    assert "gh release view v0.1.0" in DOC
+    assert f"gh release view v{VERSION}" in DOC
     # TestPyPI is built from the merged main, the same commit that gets the tag.
     upload = DOC.index("--repository testpypi")
     switch = DOC.rfind('git switch --detach "$RELEASE_SHA"', 0, upload)
@@ -90,7 +94,7 @@ def test_order_merge_alerts_testpypi_tag_approve_release():
 def test_one_recorded_commit_is_watched_built_and_tagged():
     pinned = DOC.index(PIN)
     assert DOC.index("git fetch origin main") < pinned
-    tag = DOC.index('git tag -a v0.1.0 "$RELEASE_SHA"')
+    tag = DOC.index(f'git tag -a v{VERSION} "$RELEASE_SHA"')
     assert 'gh run list --commit "$RELEASE_SHA" --workflow ci.yml' in DOC
     assert 'test "$(git rev-parse HEAD)" = "$RELEASE_SHA"' in DOC[pinned:tag]
     assert 'git merge-base --is-ancestor "$RELEASE_SHA" origin/main' in DOC[pinned:tag]
@@ -127,5 +131,5 @@ def test_token_is_not_exported_and_testpypi_cannot_supply_builds():
 def test_ci_is_checked_before_the_tag_is_created():
     watch = DOC.index("gh run watch")
     assert "--workflow ci.yml" in DOC
-    assert watch < DOC.index("git tag -a v0.1.0")
-    assert DOC.index("--repository testpypi") < DOC.index("git tag -a v0.1.0")
+    assert watch < DOC.index(f"git tag -a v{VERSION}")
+    assert DOC.index("--repository testpypi") < DOC.index(f"git tag -a v{VERSION}")

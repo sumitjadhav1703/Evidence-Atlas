@@ -11,11 +11,15 @@ import json
 import os
 import shutil
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
+    "project"
+]["version"]
 SCRIPTS = ROOT / "plugins" / "evidence-atlas" / "skills" / "evidence-atlas" / "scripts"
 POSIX = pytest.mark.skipif(os.name == "nt", reason="POSIX launcher")
 POWERSHELL = shutil.which("pwsh") or shutil.which("powershell")
@@ -102,7 +106,7 @@ def test_a_non_executable_candidate_is_skipped(tmp_path):
     assert error["code"] == "CLI_MISSING"
     assert (
         error["next_action"]
-        == "Install the CLI with uv tool install evidence-atlas==0.1.0, then retry."
+        == f"Install the CLI with uv tool install evidence-atlas=={VERSION}, then retry."
     )
 
 

@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import json
 import subprocess
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
+    "project"
+]["version"]
 CLAUDE = json.loads(
     (ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8")
 )
@@ -14,7 +18,7 @@ CODEX = json.loads(
     (ROOT / ".agents" / "plugins" / "marketplace.json").read_text(encoding="utf-8")
 )
 SCRIPTS = ROOT / "plugins" / "evidence-atlas" / "skills" / "evidence-atlas" / "scripts"
-INSTALL = "uv tool install evidence-atlas==0.1.0"
+INSTALL = f"uv tool install evidence-atlas=={VERSION}"
 
 
 def test_claude_marketplace_name_owner_and_plugin():

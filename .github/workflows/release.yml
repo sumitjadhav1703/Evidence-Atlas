@@ -18,11 +18,12 @@ concurrency:
 jobs:
   gates:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The release never restores a shared cache: every input is fetched fresh.
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           version: '0.12.5'
@@ -32,24 +33,40 @@ jobs:
         run: |
           version="$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")"
           test "$GITHUB_REF_NAME" = "v$version" || { echo "tag $GITHUB_REF_NAME does not match version $version"; exit 1; }
-      - name: Lock, release export and skill scan
+      - name: Lock, release export, lint, format and skill scan
         shell: bash
         run: |
           uv lock --check
           python3 tools/check_release_lock.py
+          uv run --locked ruff check .
+          uv run --locked ruff format --check .
           python3 tools/skill_scan.py --format text
       - name: Dependency audit
         shell: bash
         run: |
           version="$(uv run --locked --only-group audit pip-audit --version)"
-          rm -f audit.json
-          uv run --locked --only-group audit pip-audit \
-            -r requirements-release.txt --require-hashes --no-deps --disable-pip \
-            --progress-spinner off --cache-dir "$RUNNER_TEMP/pip-audit-cache" \
-            --format json -o audit.json || echo "pip-audit exited with status $?"
-          python3 tools/audit_report.py --report audit.json \
-            --requirements requirements-release.txt \
-            --tool-version "$version" --source "PyPI JSON API"
+          # Exit 2 from the report tool means the audit was unavailable (usually
+          # a network failure), so only that result is retried. Findings are not.
+          status=2
+          for attempt in 1 2 3; do
+            rm -rf audit.json "$RUNNER_TEMP/pip-audit-cache"
+            uv run --locked --only-group audit pip-audit \
+              -r requirements-release.txt --require-hashes --no-deps --disable-pip \
+              --progress-spinner off --cache-dir "$RUNNER_TEMP/pip-audit-cache" \
+              --format json -o audit.json || echo "pip-audit exited with status $?"
+            status=0
+            python3 tools/audit_report.py --report audit.json \
+              --requirements requirements-release.txt \
+              --tool-version "$version" --source "PyPI JSON API" || status=$?
+            if [ "$status" -ne 2 ]; then
+              break
+            fi
+            echo "audit unavailable on attempt $attempt of 3"
+            if [ "$attempt" -lt 3 ]; then
+              sleep $((attempt * 20))
+            fi
+          done
+          exit "$status"
       - name: Test suite
         shell: bash
         run: uv run --locked pytest -q -W error
@@ -57,7 +74,7 @@ jobs:
   build:
     needs: gates
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -66,18 +83,31 @@ jobs:
         with:
           version: '0.12.5'
           enable-cache: false
+      - name: Install hash-locked build dependencies
+        shell: bash
+        run: |
+          # Build isolation would fetch the backend's dependencies unpinned and
+          # unhashed. Install the locked set instead, outside the checkout so the
+          # sdist cannot pick these files up.
+          uv venv --python 3.12 "$RUNNER_TEMP/build-venv"
+          uv export --locked --no-emit-project --quiet --output-file "$RUNNER_TEMP/build-requirements.txt"
+          uv pip install --python "$RUNNER_TEMP/build-venv" --only-binary :all: --require-hashes -r "$RUNNER_TEMP/build-requirements.txt"
       - name: Build, inspect and check the artifacts
         shell: bash
         run: |
           # The tagged commit's time makes the build reproducible from the tag.
           export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
-          uv build --out-dir dist
+          uv build --python "$RUNNER_TEMP/build-venv" --no-build-isolation --out-dir dist
           python3 tools/check_artifacts.py dist --checksums "$RUNNER_TEMP/SHA256SUMS"
           uv run --locked --only-group release twine check --strict dist/*
+          # Scan the skill bundle inside the exact wheel that will be uploaded.
+          uv pip install --python "$RUNNER_TEMP/build-venv" --only-binary :all: --no-index --no-deps --reinstall --no-cache --find-links dist evidence-atlas
+          "$RUNNER_TEMP/build-venv/bin/python" tools/skill_scan.py --installed --format text
           # Install and exercise the exact wheel that will be uploaded, off PATH.
           uv run --no-project --python 3.12 python tools/install_smoke.py dist/evidence_atlas-*.whl \
             --constraints requirements-release.txt
           mkdir -p checksums && cp "$RUNNER_TEMP/SHA256SUMS" checksums/
+          (cd dist && sha256sum -c --strict ../checksums/SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
@@ -102,6 +132,17 @@ jobs:
         with:
           name: dist
           path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: checksums
+          path: checksums
+      - name: Verify the downloaded artifacts against the build checksums
+        shell: bash
+        run: |
+          # Every file that dist/* (attest and publish) consumes must be listed, and
+          # every listed file must match. uv build also writes dist/.gitignore.
+          test "$(find dist -type f ! -name '.*' | wc -l)" -eq "$(wc -l < checksums/SHA256SUMS)"
+          (cd dist && sha256sum -c --strict ../checksums/SHA256SUMS)
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: 'dist/*'
@@ -120,4 +161,14 @@ jobs:
         with:
           name: dist
           path: dist
+      # Downloaded beside dist/, never into it: the publish step uploads dist/ only.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: checksums
+          path: checksums
+      - name: Verify the downloaded artifacts against the build checksums
+        shell: bash
+        run: |
+          test "$(find dist -type f ! -name '.*' | wc -l)" -eq "$(wc -l < checksums/SHA256SUMS)"
+          (cd dist && sha256sum -c --strict ../checksums/SHA256SUMS)
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

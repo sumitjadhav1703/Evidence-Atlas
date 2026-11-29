@@ -19,12 +19,15 @@ import argparse
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from email.parser import HeaderParser
 from pathlib import Path
 
 DROP = {
@@ -37,7 +40,60 @@ DROP = {
     "CLAUDE_CONFIG_DIR",
     "EATLAS_FIXED_CLOCK",
 }
-SKILL_FILES = 9
+BUNDLED_SKILL = "evidence_atlas/_bundled_skill/"
+
+
+class WheelError(ValueError):
+    """The wheel's metadata cannot be read."""
+
+
+def wheel_version(wheel: Path) -> str:
+    """The Version field of the wheel's *.dist-info/METADATA."""
+    try:
+        with zipfile.ZipFile(wheel) as archive:
+            names = [
+                n
+                for n in archive.namelist()
+                if re.fullmatch(r"[^/]+\.dist-info/METADATA", n)
+            ]
+            if len(names) != 1:
+                raise WheelError(f"expected one dist-info METADATA, found {names}")
+            text = archive.read(names[0]).decode("utf-8")
+    except (OSError, zipfile.BadZipFile, UnicodeDecodeError) as error:
+        raise WheelError(f"cannot read {wheel.name}: {error}") from error
+    version = HeaderParser().parsestr(text).get("Version", "").strip()
+    if not version:
+        raise WheelError(f"{wheel.name} METADATA has no Version")
+    return version
+
+
+def bundled_skill_count(wheel: Path) -> int:
+    """How many skill files the wheel bundles. Setup copies each one per agent."""
+    try:
+        with zipfile.ZipFile(wheel) as archive:
+            return sum(
+                1
+                for name in set(archive.namelist())
+                if name.startswith(BUNDLED_SKILL) and not name.endswith("/")
+            )
+    except (OSError, zipfile.BadZipFile) as error:
+        raise WheelError(f"cannot read {wheel.name}: {error}") from error
+
+
+def reports_version(output: str, version: str) -> bool:
+    """True when the output names exactly this version, not a longer one."""
+    return re.search(rf"(?<![\w.]){re.escape(version)}(?![\w.])", output) is not None
+
+
+def inside(path: Path, root: Path) -> str | None:
+    """Path relative to root after resolving both, or None when it lies outside.
+
+    Resolving both sides keeps /var and /private/var (macOS) comparable.
+    """
+    try:
+        return path.resolve().relative_to(root.resolve()).as_posix()
+    except (OSError, ValueError):
+        return None
 
 
 @dataclass
@@ -157,6 +213,13 @@ def launcher_command(home: Path) -> list[str] | None:
 
 
 def smoke(wheel: Path, constraints: Path | None, report: Report) -> None:
+    version = wheel_version(wheel)
+    skill_count = bundled_skill_count(wheel)
+    report.step(
+        "wheel metadata",
+        bool(version) and skill_count > 0,
+        f"version {version}, {skill_count} bundled skill files",
+    )
     uv_found = shutil.which("uv")
     if uv_found is None:
         raise FileNotFoundError("uv is not on PATH")
@@ -180,21 +243,30 @@ def smoke(wheel: Path, constraints: Path | None, report: Report) -> None:
         result = run([*install, str(wheel)], env, profile)
         if not report.step("uv tool install", result.returncode == 0, tail(result)):
             return
-        bin_dir = Path(
-            run([str(uv), "tool", "dir", "--bin"], env, profile).stdout.strip()
-        )
+        result = run([str(uv), "tool", "dir", "--bin"], env, profile)
+        reported = result.stdout.strip()
+        if result.returncode != 0 or not reported:
+            report.step(
+                "entry point",
+                False,
+                f"uv tool dir --bin exit {result.returncode}: {tail(result) or 'no output'}",
+            )
+            return
+        bin_dir = Path(reported)
         exe = bin_dir / ("eatlas.exe" if os.name == "nt" else "eatlas")
+        where = inside(bin_dir, profile)
+        shown = f"{where}/{exe.name}" if where else f"outside the profile: {exe}"
         report.step(
             "entry point",
-            exe.exists() and bin_dir == profile / "bin",
-            f"{exe.relative_to(profile).as_posix()} exists={exe.exists()} symlink={exe.is_symlink()}",
+            exe.exists() and where == "bin",
+            f"{shown} exists={exe.exists()} symlink={exe.is_symlink()}",
         )
 
         result = run([str(exe), "--version"], env, profile)
         report.step(
             "--version",
-            result.returncode == 0 and "0.1.0" in result.stdout,
-            result.stdout.strip(),
+            result.returncode == 0 and reports_version(result.stdout, version),
+            f"expected {version}: {result.stdout.strip()}",
         )
 
         def skill_files() -> list[Path]:
@@ -217,8 +289,9 @@ def smoke(wheel: Path, constraints: Path | None, report: Report) -> None:
             result.returncode == 0
             and data.get("status") == "ok"
             and data.get("demo") == {"capture": "ok", "check": "verified"}
-            and len(skill_files()) == 2 * SKILL_FILES,
-            f"status={data.get('status')} demo={data.get('demo')} skill files={len(skill_files())}",
+            and len(skill_files()) == 2 * skill_count,
+            f"status={data.get('status')} demo={data.get('demo')}"
+            f" skill files={len(skill_files())} expected={2 * skill_count}",
         )
         result = run([str(exe), "doctor", "--json"], env, profile)
         data = payload(result)
@@ -238,27 +311,32 @@ def smoke(wheel: Path, constraints: Path | None, report: Report) -> None:
             report.step("skill launcher", False, "no PowerShell found")
         else:
             result = run([*command, "--version"], env, profile)
-            ok = result.returncode == 0 and "0.1.0" in result.stdout
+            ok = result.returncode == 0 and reports_version(result.stdout, version)
             detail = f"{Path(command[-1]).name}: exit {result.returncode} {result.stdout.strip() or tail(result)}"
             if not ok:
                 detail += f" | shell={Path(command[0]).name} uv tool dir --bin={bin_dir} entry exists={exe.exists()}"
             report.step("skill launcher", ok, detail)
 
         skill = home / ".agents" / "skills" / "evidence-atlas" / "SKILL.md"
-        original = skill.read_bytes()
-        skill.write_bytes(original + b"\nlocal edit\n")
-        result = run([str(exe), "doctor", "--json"], env, profile)
-        drift = any(
-            c.get("code") == "SKILL_DRIFT" for c in payload(result).get("checks", [])
-        )
-        result = run([str(exe), "doctor", "--fix", "--json"], env, profile)
-        report.step(
-            "edited skill repaired",
-            drift
-            and skill.read_bytes() == original
-            and payload(result).get("status") == "ok",
-            f"drift reported={drift} restored={skill.read_bytes() == original}",
-        )
+        if not skill.is_file():
+            report.step(
+                "edited skill repaired", False, f"{skill.name} was not installed"
+            )
+        else:
+            original = skill.read_bytes()
+            skill.write_bytes(original + b"\nlocal edit\n")
+            result = run([str(exe), "doctor", "--json"], env, profile)
+            drift = any(
+                c.get("code") == "SKILL_DRIFT"
+                for c in payload(result).get("checks", [])
+            )
+            result = run([str(exe), "doctor", "--fix", "--json"], env, profile)
+            restored = skill.is_file() and skill.read_bytes() == original
+            report.step(
+                "edited skill repaired",
+                drift and restored and payload(result).get("status") == "ok",
+                f"drift reported={drift} restored={restored}",
+            )
 
         result = run([*install, "--reinstall", str(wheel)], env, profile)
         after = run([str(exe), "doctor", "--json"], env, profile)
@@ -281,8 +359,9 @@ def smoke(wheel: Path, constraints: Path | None, report: Report) -> None:
         result = run([str(exe), "uninstall", "--yes", "--json"], env, profile)
         left = leftover_files(home)
         kept = {
-            Path(entry["path"]).resolve().relative_to(home.resolve()).as_posix()
+            inside(Path(entry["path"]), home) or f"outside the profile: {entry['path']}"
             for entry in payload(result).get("keep", [])
+            if isinstance(entry, dict) and isinstance(entry.get("path"), str)
         }
         report.step(
             "uninstall --yes",
@@ -316,15 +395,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--out", type=Path)
     args = parser.parse_args(argv)
     report = Report()
+    code = None
     try:
         smoke(
             args.wheel.resolve(),
             args.constraints.resolve() if args.constraints else None,
             report,
         )
-    except (OSError, subprocess.SubprocessError) as error:
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        # Record the reason in the report too, so --out always explains a failure.
         print(f"install smoke could not run: {error}", file=sys.stderr)
-        return 2
+        report.step(
+            "install smoke could run", False, f"{type(error).__name__}: {error}"
+        )
+        code = 2
     result = {
         "platform": platform.platform(),
         "python": platform.python_version(),
@@ -333,10 +417,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         "steps": report.steps,
     }
     if args.out:
-        args.out.write_text(
-            json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-        )
+        try:
+            args.out.write_text(
+                json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+            )
+        except OSError as error:
+            print(f"cannot write {args.out}: {error}", file=sys.stderr)
+            code = 2
     print("result: PASS" if report.ok else "result: FAIL")
+    if code is not None:
+        return code
     return 0 if report.ok else 1
 
 

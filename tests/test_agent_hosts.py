@@ -13,11 +13,15 @@ import os
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
+    "project"
+]["version"]
 PLUGIN = ROOT / "plugins" / "evidence-atlas"
 SKILLS = ("evidence-atlas", "eatlas-research")
 
@@ -103,7 +107,7 @@ def test_claude_code_validates_installs_and_removes(tmp_path):
     host.run(claude, "plugin", "marketplace", "add", str(ROOT))
     host.run(claude, "plugin", "install", "evidence-atlas@evidence-atlas")
     listing = host.run(claude, "plugin", "list")
-    assert "evidence-atlas@evidence-atlas" in listing and "0.1.0" in listing
+    assert "evidence-atlas@evidence-atlas" in listing and VERSION in listing
     host.run(claude, "plugin", "uninstall", "evidence-atlas@evidence-atlas")
     assert "evidence-atlas@" not in host.run(claude, "plugin", "list")
 

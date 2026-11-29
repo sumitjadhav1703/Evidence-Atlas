@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from collections import defaultdict
 from collections.abc import Sequence
@@ -21,6 +22,7 @@ from pathlib import Path
 MANIFEST = "determinism.json"
 PREFIX = "determinism-"
 ABSENT = "(absent)"
+SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
 class ManifestError(Exception):
@@ -29,6 +31,7 @@ class ManifestError(Exception):
 
 def load_lanes(root: Path) -> dict[str, dict]:
     lanes: dict[str, dict] = {}
+    sources: dict[str, str] = {}
     for directory in sorted(p for p in root.iterdir() if p.is_dir()):
         path = directory / MANIFEST
         if not path.is_file():
@@ -37,12 +40,48 @@ def load_lanes(root: Path) -> dict[str, dict]:
             manifest = json.loads(path.read_bytes())
         except (OSError, ValueError) as error:
             raise ManifestError(f"cannot read {path}: {error}") from error
-        if not isinstance(manifest, dict) or not isinstance(
-            manifest.get("cases"), dict
-        ):
-            raise ManifestError(f"{path} is not a determinism manifest")
-        lanes[directory.name.removeprefix(PREFIX)] = manifest
+        problem = manifest_problem(manifest)
+        if problem:
+            raise ManifestError(f"{path} is not a determinism manifest: {problem}")
+        name = directory.name.removeprefix(PREFIX)
+        if name in sources:
+            raise ManifestError(
+                f"lane name {name!r} comes from both {sources[name]} and {directory.name}"
+            )
+        sources[name] = directory.name
+        lanes[name] = manifest
     return lanes
+
+
+def manifest_problem(manifest: object) -> str | None:
+    """Why the manifest does not have the determinism-manifest/1 shape, or None."""
+    if not isinstance(manifest, dict):
+        return "not an object"
+    if not isinstance(manifest.get("schema"), str):
+        return "schema must be a string"
+    if not isinstance(manifest.get("clock"), str):
+        return "clock must be a string"
+    cases = manifest.get("cases")
+    if not isinstance(cases, dict):
+        return "cases must be an object"
+    for case, entry in cases.items():
+        if not isinstance(entry, dict):
+            return f"case {case!r} must be an object"
+        code = entry.get("exit_code")
+        if not isinstance(code, int) or isinstance(code, bool):
+            return f"case {case!r} exit_code must be an integer"
+        files = entry.get("files")
+        if not isinstance(files, dict):
+            return f"case {case!r} files must be an object"
+        for name, item in files.items():
+            if not isinstance(item, dict):
+                return f"case {case!r} file {name!r} must be an object"
+            digest, size = item.get("sha256"), item.get("bytes")
+            if not isinstance(digest, str) or not SHA256.fullmatch(digest):
+                return f"case {case!r} file {name!r} needs a sha256 hex digest"
+            if not isinstance(size, int) or isinstance(size, bool) or size < 0:
+                return f"case {case!r} file {name!r} needs a byte count"
+    return None
 
 
 def _groups(values: dict[str, str]) -> dict[str, list[str]]:

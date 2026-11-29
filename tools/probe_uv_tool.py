@@ -54,28 +54,57 @@ def run(command: list[str], env: dict) -> subprocess.CompletedProcess:
     )
 
 
+class ProbeError(RuntimeError):
+    """uv could not report its tool directories."""
+
+
+# Variables that would change which directories or interpreter uv picks: an
+# active virtual environment (SCRUB), uv's tool directory settings (UV_TOOL*),
+# uv's interpreter selection (UV_PYTHON, UV_PYTHON_PREFERENCE and the other
+# UV_PYTHON* settings) and the interpreter's own PYTHON* variables.
+SCRUB = frozenset({"VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT", "CONDA_PREFIX"})
+SCRUB_PREFIXES = ("UV_TOOL", "UV_PYTHON", "PYTHON")
+
+
+def probe_env(environ: dict, home: Path, base: Path, explicit: bool) -> dict:
+    env = {
+        key: value
+        for key, value in environ.items()
+        if not key.startswith(SCRUB_PREFIXES) and key not in SCRUB
+    }
+    env.pop("XDG_BIN_HOME", None)
+    env.pop("XDG_DATA_HOME", None)
+    env["HOME"] = str(home)
+    if os.name == "nt":
+        env["USERPROFILE"] = str(home)
+        env["APPDATA"] = str(home / "AppData" / "Roaming")
+        env["LOCALAPPDATA"] = str(home / "AppData" / "Local")
+    if explicit:
+        env["UV_TOOL_DIR"] = str(base / "tools")
+        env["UV_TOOL_BIN_DIR"] = str(base / "bin")
+    return env
+
+
+def uv_dir(uv: str, env: dict, *extra: str) -> Path:
+    """The directory `uv tool dir [extra]` prints. Empty output never becomes '.'."""
+    command = [uv, "tool", "dir", *extra]
+    result = run(command, env)
+    reported = result.stdout.strip()
+    if result.returncode != 0 or not reported:
+        detail = (result.stderr or "").strip()[-300:] or "no output"
+        label = " ".join(["uv", "tool", "dir", *extra])
+        raise ProbeError(f"`{label}` exited {result.returncode}: {detail}")
+    return Path(reported)
+
+
 def probe(wheel: Path, explicit: bool, uv: str) -> dict:
     with tempfile.TemporaryDirectory(prefix="eatlas-probe-") as directory:
         base = Path(directory)
         home = base / "home"
         home.mkdir()
-        env = {
-            key: value
-            for key, value in os.environ.items()
-            if not key.startswith("UV_TOOL")
-        }
-        env.pop("XDG_BIN_HOME", None)
-        env.pop("XDG_DATA_HOME", None)
-        env["HOME"] = str(home)
-        if os.name == "nt":
-            env["USERPROFILE"] = str(home)
-            env["APPDATA"] = str(home / "AppData" / "Roaming")
-            env["LOCALAPPDATA"] = str(home / "AppData" / "Local")
-        if explicit:
-            env["UV_TOOL_DIR"] = str(base / "tools")
-            env["UV_TOOL_BIN_DIR"] = str(base / "bin")
-        tool_dir = Path(run([uv, "tool", "dir"], env).stdout.strip())
-        bin_dir = Path(run([uv, "tool", "dir", "--bin"], env).stdout.strip())
+        env = probe_env(dict(os.environ), home, base, explicit)
+        tool_dir = uv_dir(uv, env)
+        bin_dir = uv_dir(uv, env, "--bin")
         installed = run(
             [uv, "tool", "install", "--python", sys.executable, str(wheel)], env
         )
@@ -141,15 +170,19 @@ def main() -> int:
     if uv is None:
         print("uv is not on PATH", file=sys.stderr)
         return 2
-    report = {
-        "platform": platform.platform(),
-        "python": platform.python_version(),
-        "uv": run([uv, "--version"], dict(os.environ)).stdout.strip(),
-        "probes": [
-            probe(args.wheel.resolve(), False, uv),
-            probe(args.wheel.resolve(), True, uv),
-        ],
-    }
+    try:
+        report = {
+            "platform": platform.platform(),
+            "python": platform.python_version(),
+            "uv": run([uv, "--version"], dict(os.environ)).stdout.strip(),
+            "probes": [
+                probe(args.wheel.resolve(), False, uv),
+                probe(args.wheel.resolve(), True, uv),
+            ],
+        }
+    except (ProbeError, OSError, subprocess.SubprocessError) as error:
+        print(f"probe failed: {error}", file=sys.stderr)
+        return 2
     text = json.dumps(report, indent=2, sort_keys=True) + "\n"
     if args.out:
         args.out.write_text(text, encoding="utf-8")

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 import unicodedata
@@ -72,13 +73,30 @@ HIDDEN_CATEGORIES = frozenset({"Cf", "Co", "Cs", "Zl", "Zp"})
 DOWNLOAD = r"\b(?:curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm)\b"
 FLAGS = re.IGNORECASE
 PATH_PREFIX = r"/?(?:[\w.-]+/)*"
-ASSIGNMENT = r"[A-Za-z_]\w*=(?:\"[^\"]*\"|'[^']*'|\S*)"
-LAUNCHERS = r"(?:env|xargs|sudo|exec|time|nohup|command)"
-PIPE_TARGET = (
-    rf"\|\s*(?:(?:{ASSIGNMENT}\s+)|(?:{PATH_PREFIX}{LAUNCHERS}\s+(?:-\S+\s+)*))*"
-    rf"{PATH_PREFIX}(?:(?:ba|z|da|k|c|fi)?sh|python[0-9.]*|perl|ruby|node|php|iex"
-    r"|Invoke-Expression|pwsh|powershell(?:\.exe)?)\b"
+SHELLS = r"(?:ba|z|da|k|c|fi)?sh"
+# Programs that run text piped into them. Matched against a whole token's base name.
+PIPE_INTERPRETER = re.compile(
+    rf"{SHELLS}|python[0-9.]*|perl|ruby|node|php|iex|invoke-expression|pwsh|powershell"
 )
+# Programs that run the next command on the line: `| sudo -u root sh`.
+PIPE_WRAPPERS = frozenset(
+    {"env", "xargs", "sudo", "doas", "exec", "eval", "time", "nohup", "command"}
+)
+ASSIGNMENT_TOKEN = re.compile(r"[A-Za-z_]\w*=")
+# A shell word: quoted runs and bare characters, or one stray quote.
+TOKEN = re.compile(r"(?:\"[^\"]*\"|'[^']*'|[^\s\"'])+|\S")
+PIPE = re.compile(r"(?<!\|)\|(?!\|)")
+STAGE_END = re.compile(r"[|;&]")
+
+
+class _Hit:
+    """A match position for rules implemented without one regular expression."""
+
+    def __init__(self, start: int):
+        self._start = start
+
+    def start(self) -> int:
+        return self._start
 
 
 def _single(pattern: re.Pattern[str]):
@@ -95,11 +113,122 @@ def _ordered(first: re.Pattern[str], second: re.Pattern[str]):
     return match
 
 
+def _program(token: str) -> str:
+    """A command's base name: no directory, no `.exe`, lower case."""
+    base = token.rsplit("/", 1)[-1].rsplit("\\", 1)[-1].lower()
+    return base.removesuffix(".exe")
+
+
+def _stage_program(tokens: Sequence[str], wanted) -> tuple[int, str] | None:
+    """The (index, base name) of the program a pipeline stage runs.
+
+    Skips environment assignments, wrappers such as sudo or env, their flags and
+    the values of those flags, and strips quotes and parentheses from each word.
+    A word for which `wanted(base)` is true is returned even where it could be
+    a flag value, so `sudo -E bash` still names bash.
+    """
+    wrapped = after_flag = False
+    for index, raw in enumerate(tokens):
+        token = raw.strip("\"'()")
+        if not token:
+            continue
+        base = _program(token)
+        if wanted(base):
+            return index, base
+        if base in PIPE_WRAPPERS:
+            wrapped, after_flag = True, False
+        elif token.startswith("-"):
+            after_flag = True
+        elif ASSIGNMENT_TOKEN.match(raw):
+            after_flag = False
+        elif wrapped and after_flag:
+            after_flag = False  # the value of a wrapper option, as in `sudo -u root`
+        else:
+            return index, base
+    return None
+
+
+def _stage_runs_input(stage: str) -> bool:
+    """True when a pipeline stage hands its input to an interpreter."""
+    found = _stage_program(TOKEN.findall(stage), PIPE_INTERPRETER.fullmatch)
+    return found is not None and bool(PIPE_INTERPRETER.fullmatch(found[1]))
+
+
+def _download_pipe(line: str):
+    """Find a pipe into an interpreter after a download. Linear in the line length."""
+    download = re.search(DOWNLOAD, line, FLAGS)
+    if download is None:
+        return None
+    for pipe in PIPE.finditer(line, download.end()):
+        end = STAGE_END.search(line, pipe.end())
+        stage = line[pipe.end() : end.start() if end else len(line)]
+        if _stage_runs_input(stage):
+            return _Hit(pipe.start())
+    return None
+
+
+# `bash -lc "$(curl ...)"`, `eval "$(curl ...)"` and the backtick form.
+SUBSTITUTION = re.compile(
+    rf"\b(?:eval|source|{SHELLS}|python[0-9.]*|perl|ruby|node|php)\b"
+    rf"(?:\s+-\S+){{0,8}}\s+[\"']?(?:\$\(|`)\s*{PATH_PREFIX}(?:curl|wget)\b",
+    FLAGS,
+)
+EVAL = re.compile(r"\beval\b", FLAGS)
+# `eval` used as a shell command with an argument, found on any line whatever
+# the Markdown structure around it: `eval` as a word (line start, or after
+# whitespace or one of ;&|({`'") then a quote, `$`, a backtick, `(` or a
+# backslash, or whitespace then one of those, a `-` option or `NAME=`. Plain
+# English ("uses eval to parse", "avoid eval.", "eval's") does not match.
+EVAL_SHELL = re.compile(
+    r"(?<![^\s;&|({`'\"])eval"
+    r"(?:[ \t]+(?:[\"'$`(\\-]|[A-Za-z_][A-Za-z0-9_]*=)|[\"$`(\\]|'(?!s\b))",
+    FLAGS,
+)
+# `eval WORD ...` followed later on the line by shell syntax, as in
+# `eval echo $(curl ...)` or `eval set -- $ARGS`. Checked in linear time by
+# comparing the first such `eval` with the last shell character on the line.
+# Backticks are left out because prose cites commands in inline code, and an
+# apostrophe inside a word ("doesn't") is prose, not a quote.
+EVAL_WORD = re.compile(r"(?<![^\s;&|({`'\"])eval[ \t]+\S", FLAGS)
+SHELL_LATER = re.compile(
+    rf"[$\"\\|]|(?<![A-Za-z])'|'(?![A-Za-z])|`\s*{PATH_PREFIX}(?:curl|wget)\b",
+    FLAGS,
+)
+
+
+def _eval_shell(line: str):
+    match = EVAL_SHELL.search(line)
+    if match:
+        return match
+    word = EVAL_WORD.search(line)
+    if word is None:
+        return None
+    last = -1
+    for later in SHELL_LATER.finditer(line, word.end()):
+        last = later.start()
+    return word if last >= word.end() else None
+
+
+INLINE_CODE = re.compile(r"`([^`\n]+)`")
+# For the `eval` rule, Markdown code is matched loosely so nested code is not
+# missed: blockquote markers (`>`, possibly nested) are stripped first, a fence
+# line may have any indentation (list items), any line indented by four spaces
+# or a tab counts as an indented code block, and <pre> blocks count as code.
+# Over-detecting is the safe side. This is not a Markdown parser, so EVAL_SHELL
+# above is checked on every line as well.
+QUOTE_PREFIX = re.compile(r"(?:[ \t]*>[ \t]?)*")
+FENCE = re.compile(r"[ \t]*(`{3,}|~{3,})")
+INDENTED_CODE = re.compile(r"(?: {4}| {0,3}\t)")
+PRE_OPEN = re.compile(r"<pre\b[^>]*>", re.IGNORECASE)
+PRE_CLOSE = re.compile(r"</pre\s*>", re.IGNORECASE)
+MARKDOWN_SUFFIXES = frozenset({".md", ".markdown"})
+# Every unambiguous prefix of -EncodedCommand, plus the documented -ec alias.
+ENCODED_COMMAND = "|".join(
+    ["ec", *("encodedcommand"[:size] for size in range(1, len("encodedcommand") + 1))]
+)
+
 DOWNLOAD_EXECUTE = [
-    (
-        "pipes a download into a shell or interpreter",
-        _ordered(re.compile(DOWNLOAD, FLAGS), re.compile(PIPE_TARGET, FLAGS)),
-    ),
+    ("pipes a download into a shell or interpreter", _download_pipe),
     (
         "pipes into Invoke-Expression",
         _single(re.compile(r"\|\s*(?:iex|Invoke-Expression)\b", FLAGS)),
@@ -115,24 +244,18 @@ DOWNLOAD_EXECUTE = [
             ),
         ),
     ),
-    (
-        "runs a downloaded command substitution",
-        _single(
-            re.compile(r"\b(?:ba|z)?sh\s+-c\s+[\"']?\$\(\s*(?:curl|wget)\b", FLAGS)
-        ),
-    ),
+    ("runs a downloaded command substitution", _single(SUBSTITUTION)),
     (
         "runs a downloaded process substitution",
-        _single(re.compile(r"<\(\s*(?:curl|wget)\b", FLAGS)),
+        _single(re.compile(rf"<\(\s*{PATH_PREFIX}(?:curl|wget)\b", FLAGS)),
     ),
-    ("uses eval", _single(re.compile(r"\beval\b", FLAGS))),
 ]
 ENCODED_PAYLOAD = [
     (
         "PowerShell encoded command",
         _ordered(
             re.compile(r"(?:powershell|pwsh)(?:\.exe)?\b", FLAGS),
-            re.compile(r"\s-(?:e|ec|enc|encodedcommand)\b", FLAGS),
+            re.compile(rf"\s(?:--?|/)(?:{ENCODED_COMMAND})\b", FLAGS),
         ),
     ),
     ("PowerShell encoded command", _single(re.compile(r"\s-EncodedCommand\b", FLAGS))),
@@ -140,7 +263,8 @@ ENCODED_PAYLOAD = [
         "base64 decoding",
         _ordered(
             re.compile(r"\bbase64\b", FLAGS),
-            re.compile(r"\s(?:-d|-D|--decode)\b", FLAGS),
+            # -d, -D, --decode and combined short flags such as -di.
+            re.compile(r"\s(?:-[A-Za-z]*[dD][A-Za-z]*|--decode)\b"),
         ),
     ),
     ("base64 decoding", _single(re.compile(r"\bFromBase64String\b", FLAGS))),
@@ -159,8 +283,35 @@ RUNNER = re.compile(
     r"(?![\w-])(?P<rest>[^`\n]*)"
 )
 COMMAND_SEPARATOR = re.compile(r"&&|\|\||[;|]")
-PINNED = re.compile(r"==|\.whl\b|@\d")
-SEGMENT_SPLIT = re.compile(r"&&|\|\||[;|&(]")
+# Runners whose first positional argument is the package; later ones are its arguments.
+EXEC_RUNNERS = ("uvx", "bunx", "pipx run", "uv tool run", "npx", "npm exec")
+EXEC_RUNNERS += ("pnpm dlx", "yarn dlx", "bun x")
+NPM_RUNNERS = ("npx", "npm", "pnpm", "yarn", "bun", "bunx")
+# Options whose value is a package (or a source that cannot carry an exact pin).
+PACKAGE_OPTIONS = frozenset(
+    {"--from", "--with", "--spec", "--package", "-r", "--requirement"}
+    | {"--requirements", "-e", "--editable", "--with-requirements", "--with-editable"}
+)
+# Options whose value is not a package. Unknown options take no value, so a
+# value they might have is checked as a package: a miss reports, never passes.
+VALUE_OPTIONS = frozenset(
+    {"--python", "-p", "-i", "--index-url", "--extra-index-url", "--index"}
+    | {"--default-index", "-c", "--constraint", "--constraints", "--override"}
+    | {"--overrides", "-t", "--target", "--prefix", "--root", "--cache-dir"}
+    | {"--python-version", "--platform", "--python-platform", "--abi"}
+    | {"--implementation", "--registry", "--cwd", "--dir", "-C", "--directory"}
+    | {"--project", "--resolution", "--prerelease", "--exclude-newer"}
+    | {"--find-links", "-f", "--build-constraint", "--build-constraints"}
+    | {"--trusted-host", "--proxy", "--timeout", "--retries", "--src", "--log"}
+    | {"--keyring-provider", "--index-strategy", "--link-mode", "--color"}
+)
+PIP_PINNED = re.compile(
+    r"[A-Za-z0-9][A-Za-z0-9._-]*(?:\[[A-Za-z0-9._,-]*\])?"
+    r"(?:===?[A-Za-z0-9][A-Za-z0-9.+!_-]*|@\d[A-Za-z0-9.+!_-]*)"
+)
+NPM_PINNED = re.compile(r"(?:@[\w.-]+/)?[\w.-]+@v?\d+\.\d+\.\d+(?:[-+][\w.-]+)?")
+END_PUNCTUATION = ",;:)"
+COMMAND_SPLIT = re.compile(r"&&|\|\||[;&(]")
 DOWNLOADERS = frozenset(
     {"curl", "wget", "invoke-webrequest", "iwr", "invoke-restmethod", "irm"}
 )
@@ -181,7 +332,7 @@ INTERPRETERS = frozenset(
     | {"php", "source", ".", "powershell", "pwsh"}
 )
 WRAPPERS = frozenset(
-    {"sudo", "env", "nohup", "time", "exec", "command", "call", "start"}
+    {"sudo", "env", "nohup", "time", "exec", "eval", "command", "call", "start"}
 )
 POWERSHELL_VALUE_OPTIONS = frozenset(
     {"-executionpolicy", "-ep", "-windowstyle", "-w", "-version", "-configurationname"}
@@ -198,7 +349,10 @@ LAUNCHER_NETWORK = re.compile(
     FLAGS,
 )
 BASE64_CANDIDATE = re.compile(r"[A-Za-z0-9+/_-]{" + str(BASE64_RUN) + r",}={0,2}")
-MARKUP = re.compile(r"[<>]|&lt;|&gt;|&#x?0*3[ce];", FLAGS)
+MARKUP = re.compile(r"[<>]|&lt;|&gt;|&#x0*3[ce];|&#0*6[02];", FLAGS)
+# Anything outside printable ASCII, tab, CR and LF. Only these characters need
+# the Unicode category lookup, so plain ASCII lines skip the per-character loop.
+_SUSPECT_CHAR = re.compile(r"[^\x20-\x7e\t\r\n]")
 NAME_FORMAT = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 KEY_VALUE = re.compile(r"^([A-Za-z0-9_-]+):[ \t]*(.*)$")
 
@@ -262,12 +416,15 @@ def _character_findings(
                     "carriage return in canonical text",
                 )
             )
-        for column, char in enumerate(line, 1):
+        for suspect in _SUSPECT_CHAR.finditer(line):
+            column, char = suspect.start() + 1, suspect.group()
             if skip_first and number == 1 and column == 1:
                 continue
             rule = _classify(char)
             if rule:
                 found.append(Finding(label, number, column, rule, _describe(char)))
+        if "\\u" not in line and "\\U" not in line:
+            continue
         for match in ESCAPE.finditer(line):
             code = int(match.group(1) or match.group(2), 16)
             if code > 0x10FFFF or 0xD800 <= code <= 0xDFFF:
@@ -303,28 +460,52 @@ def _name_findings(label: str, relative: Path) -> list[Finding]:
     return found
 
 
-def _continues(line: str) -> bool:
-    """A trailing backslash or pipe continues the command on the next line."""
+def _continuation(line: str) -> tuple[str, str] | None:
+    """How a line continues onto the next one: (text to keep, joiner), or None.
+
+    A shell backslash-newline disappears, so "cu" + backslash-newline + "rl"
+    is "curl". A trailing pipe, and a PowerShell backtick that follows
+    whitespace, continue the command with a space. A backtick right after a
+    word closes Markdown inline code, so it does not continue the line.
+    """
+    if line.endswith("\\"):
+        return line[:-1], ""
     stripped = line.rstrip()
-    return line.endswith("\\") or (
-        stripped.endswith("|") and not stripped.endswith("||")
-    )
+    if stripped.endswith("|") and not stripped.endswith("||"):
+        return line, " "
+    if (
+        stripped.endswith("`")
+        and stripped[-2:-1] in {" ", "\t"}
+        and not stripped.lstrip().startswith("```")
+    ):
+        return stripped[:-1], " "
+    return None
+
+
+def logical_spans(lines: list[str]) -> list[tuple[int, int, str]]:
+    """Join continued lines into (first line, last line, text)."""
+    joined: list[tuple[int, int, str]] = []
+    index = 0
+    while index < len(lines):
+        first = index + 1
+        parts: list[str] = []
+        current = lines[index].rstrip("\r")
+        while index + 1 < len(lines):
+            rule = _continuation(current)
+            if rule is None:
+                break
+            parts += [rule[0], rule[1]]
+            index += 1
+            current = lines[index].rstrip("\r")
+        parts.append(current)
+        joined.append((first, index + 1, "".join(parts)))
+        index += 1
+    return joined
 
 
 def logical_lines(lines: list[str]) -> list[tuple[int, str]]:
-    """Join backslash continuations. Each entry keeps its first physical line number."""
-    joined: list[tuple[int, str]] = []
-    index = 0
-    while index < len(lines):
-        number = index + 1
-        parts = [lines[index].rstrip("\r")]
-        while index + 1 < len(lines) and _continues(parts[-1]):
-            parts[-1] = parts[-1].removesuffix("\\")
-            index += 1
-            parts.append(lines[index].rstrip("\r"))
-        joined.append((number, " ".join(parts)))
-        index += 1
-    return joined
+    """Join continuations. Each entry keeps its first physical line number."""
+    return [(first, text) for first, _, text in logical_spans(lines)]
 
 
 def _name(token: str) -> str:
@@ -345,11 +526,41 @@ def _is_url(token: str) -> bool:
     return token.strip("\"'").lower().startswith(("http://", "https://"))
 
 
+def is_download(segment: str) -> bool:
+    return any(_program(token.strip("\"'")) in DOWNLOADERS for token in segment.split())
+
+
+def piped_names(stage: str) -> list[str]:
+    """Files a later pipeline stage writes from a download: `| tee f` or `| cat > f`."""
+    tokens = stage.split()
+    names: list[str] = []
+    found = _stage_program(tokens, lambda base: base == "tee")
+    if found is not None and found[1] == "tee":
+        names += [
+            _name(token)
+            for token in tokens[found[0] + 1 :]
+            if not token.startswith(("-", ">", "<"))
+        ]
+    for index, token in enumerate(tokens):
+        if token in {">", ">>"} and index + 1 < len(tokens):
+            names.append(_name(tokens[index + 1]))
+        elif token.startswith(">") and len(token.lstrip(">")) > 0:
+            names.append(_name(token.lstrip(">")))
+    return [name for name in names if _usable(name)]
+
+
 def downloaded_names(segment: str) -> list[str]:
     """File names a download command in this segment writes."""
     tokens = segment.split()
     lowered = [token.lower() for token in tokens]
-    program = next((word for word in lowered if word in DOWNLOADERS), None)
+    program = next(
+        (
+            _program(word.strip("\"'"))
+            for word in tokens
+            if _program(word.strip("\"'")) in DOWNLOADERS
+        ),
+        None,
+    )
     if program is None:
         return []
     names: list[str] = []
@@ -392,18 +603,28 @@ def run_targets(segment: str) -> list[str]:
     """File names an interpreter or a path in this segment executes."""
     tokens = segment.split()
     index = 0
-    while index < len(tokens) and (
-        tokens[index].lower() in WRAPPERS
-        or (index and tokens[index].startswith("-"))
-        or ("=" in tokens[index] and not tokens[index].startswith((".", "/", "~", "$")))
-    ):
+    wrapped = after_flag = False
+    while index < len(tokens):
+        token = tokens[index]
+        if _interpreter(token) in INTERPRETERS:
+            break
+        if token.lower() in WRAPPERS:
+            wrapped, after_flag = True, False
+        elif index and token.startswith("-"):
+            after_flag = True
+        elif "=" in token and not token.startswith((".", "/", "~", "$")):
+            after_flag = False
+        elif "/" in token or "\\" in token:
+            break
+        elif wrapped and after_flag:
+            after_flag = False  # an option value such as `root` in `sudo -u root`
+        else:
+            break
         index += 1
     if index >= len(tokens):
         return []
     program = tokens[index]
-    base = program.rsplit("/", 1)[-1].rsplit("\\", 1)[-1].lower().removesuffix(".exe")
-    if base.startswith("python"):
-        base = "python"
+    base = _interpreter(program)
     if base in INTERPRETERS:
         rest = tokens[index + 1 :]
         if base in {"powershell", "pwsh"}:
@@ -419,35 +640,213 @@ def run_targets(segment: str) -> list[str]:
                 elif not token.startswith("-"):
                     return [_name(token)]
             return []
-        for token in rest:
-            if not token.startswith("-"):
-                return [_name(token)]
-        return []
+        # Every word that is not a flag, so a flag value (`python3 -W ignore p.py`)
+        # cannot hide the script that follows it.
+        return [_name(token) for token in rest if not token.startswith("-")]
     if "/" in program or "\\" in program:
         return [_name(program)]
     return []
 
 
-def _pattern_findings(label: str, lines: list[str]) -> list[Finding]:
+def _interpreter(token: str) -> str:
+    base = _program(token.strip("\"'"))
+    return "python" if base.startswith("python") else base
+
+
+def _runner_tokens(rest: str) -> list[str]:
+    """The words of one runner command, ending at a redirect, comment or sentence end."""
+    words: list[str] = []
+    for raw in TOKEN.findall(COMMAND_SEPARATOR.split(rest)[0]):
+        if raw[0] in "<>#" or re.match(r"\d+>", raw):
+            break
+        token = raw.replace('"', "").replace("'", "")
+        last = False
+        if token[-1:] in tuple(END_PUNCTUATION):
+            last, token = True, token.rstrip(END_PUNCTUATION)
+        if len(token) > 1 and token.endswith("."):
+            last, token = (
+                True,
+                token.rstrip("."),
+            )  # `pip install x==1.0.` ends a sentence
+        if token:
+            words.append(token)
+        if last:
+            break
+    return words
+
+
+def unpinned_runner(head: str, rest: str) -> bool:
+    """True unless every package the runner command names has an exact version.
+
+    `head` is the runner (`pip install`, `uvx`, `uv run ... --with`), `rest`
+    the text after it. Install runners treat every positional word as a
+    package. Exec runners (uvx, npx, ...) take the package from --from, --spec
+    or -p, or else from the first positional word. A command naming no package
+    at all, such as `pip install -r file`, is not pinned.
+    """
+    head = " ".join(head.lower().split())
+    npm = head.split(" ", 1)[0] in NPM_RUNNERS
+    executes = head.startswith(EXEC_RUNNERS)
+    with_value = head.startswith("uv run")
+    pinned = NPM_PINNED.fullmatch if npm else PIP_PINNED.fullmatch
+
+    def exact(package: str) -> bool:
+        return bool(pinned(package)) or (not npm and package.endswith(".whl"))
+
+    words = _runner_tokens(rest.removeprefix("="))
+    packages: list[str] = []
+    package_option = False
+    index = 0
+    if with_value:
+        # The text after `--with` starts with that option's value.
+        if not words:
+            return True
+        packages.append(words[0])
+        package_option = True
+        index = 1
+    while index < len(words):
+        word = words[index]
+        option, _, inline = word.partition("=")
+        if word.startswith("-"):
+            takes_package = option in PACKAGE_OPTIONS or (npm and option == "-p")
+            takes_value = option in VALUE_OPTIONS and not takes_package
+            if takes_package or takes_value:
+                value = inline if inline else None
+                if value is None and index + 1 < len(words):
+                    index += 1
+                    value = words[index]
+                if takes_package:
+                    package_option = True
+                    packages.append(value or "")
+            index += 1
+            continue
+        if executes or with_value:
+            if not package_option:
+                packages.append(word)
+            break  # later words are the command and its arguments
+        packages.append(word)
+        index += 1
+    return not packages or not all(exact(package) for package in packages)
+
+
+def _code_lines(lines: list[str]) -> set[int]:
+    """Physical line numbers treated as Markdown code for the `eval` rule.
+
+    Lines between fence lines (a fence line may have any indentation or
+    blockquote depth), any line (inside a blockquote or not) indented by four
+    spaces or a tab, and every line of a <pre> block. Fence tracking is line
+    based, so input CommonMark reads differently can put it out of step;
+    EVAL_SHELL covers that case.
+    """
+    inside = _pre_lines(lines)
+    fence = None
+    for number, raw in enumerate(lines, 1):
+        line = raw.rstrip("\r")
+        content = line[QUOTE_PREFIX.match(line).end() :]
+        match = FENCE.match(content)
+        if fence is None:
+            if match:
+                fence = match.group(1)
+            elif INDENTED_CODE.match(line) or INDENTED_CODE.match(content):
+                inside.add(number)
+            continue
+        if (
+            match
+            and match.group(1)[0] == fence[0]
+            and len(match.group(1)) >= len(fence)
+            and not content[match.end() :].strip()
+        ):
+            fence = None
+        else:
+            inside.add(number)
+    return inside
+
+
+def _pre_lines(lines: list[str]) -> set[int]:
+    """Lines from a <pre> tag through its </pre>, case-insensitive.
+
+    An unclosed <pre> runs to the end of the file.
+    """
+    inside: set[int] = set()
+    open_pre = False
+    for number, line in enumerate(lines, 1):
+        touched = open_pre
+        position = 0
+        while True:
+            tag = (PRE_CLOSE if open_pre else PRE_OPEN).search(line, position)
+            if tag is None:
+                break
+            touched = True
+            open_pre = not open_pre
+            position = tag.end()
+        if touched:
+            inside.add(number)
+    return inside
+
+
+def _eval_match(line: str, code: bool):
+    """`eval` in code, or `eval` with a shell argument anywhere.
+
+    In Markdown prose, `eval` inside an inline code span counts too.
+    """
+    if code:
+        return EVAL.search(line)
+    match = _eval_shell(line)
+    if match:
+        return match
+    for span in INLINE_CODE.finditer(line):
+        match = EVAL.search(span.group(1))
+        if match:
+            return _Hit(span.start(1) + match.start())
+    return None
+
+
+def _eval_hit(
+    lines: list[str], first: int, last: int, joined: str, code: set[int] | None
+) -> tuple[int, int] | None:
+    """(line, 0-based column) of `eval` in a logical span, or None.
+
+    `code` is the set of Markdown code lines, or None for a file that is all
+    code. Each physical line is checked first so the finding names the line
+    the `eval` is on. The joined text is checked last, as code when any of
+    its physical lines is code.
+    """
+    for number in range(first, last + 1):
+        match = _eval_match(
+            lines[number - 1].rstrip("\r"), code is None or number in code
+        )
+        if match:
+            return number, match.start()
+    span_code = code is None or any(n in code for n in range(first, last + 1))
+    match = _eval_match(joined, span_code)
+    return (first, match.start()) if match else None
+
+
+def _pattern_findings(
+    label: str, lines: list[str], markdown: bool = False
+) -> list[Finding]:
     found: dict[tuple[int, str], Finding] = {}
 
     def add(number: int, column: int, rule: str, detail: str) -> None:
         found.setdefault((number, rule), Finding(label, number, column, rule, detail))
 
-    logical = logical_lines(lines)
+    code_lines = _code_lines(lines) if markdown else None
     downloads = False
     chmods: list[tuple[int, int]] = []
     saved: dict[str, int] = {}
-    for number, line in logical:
+    for number, last, line in logical_spans(lines):
         for detail, matcher in DOWNLOAD_EXECUTE:
             match = matcher(line)
             if match:
                 add(number, match.start() + 1, "download_execute", detail)
+        hit = _eval_hit(lines, number, last, line, code_lines)
+        if hit:
+            add(hit[0], hit[1] + 1, "download_execute", "uses eval")
         for detail, matcher in ENCODED_PAYLOAD:
             match = matcher(line)
             if match:
                 add(number, match.start() + 1, "encoded_payload", detail)
-        match = BASE64_CANDIDATE.search(line)
+        match = BASE64_CANDIDATE.search(line) if len(line) >= BASE64_RUN else None
         while match:
             if len(set(match.group())) >= BASE64_MIN_DISTINCT:
                 add(
@@ -459,8 +858,9 @@ def _pattern_findings(label: str, lines: list[str]) -> list[Finding]:
                 break
             match = BASE64_CANDIDATE.search(line, match.end())
         for runner in RUNNER.finditer(line):
-            command = COMMAND_SEPARATOR.split(runner.group("rest"))[0]
-            if not PINNED.search(command):
+            rest = runner.group("rest")
+            head = runner.group()[: len(runner.group()) - len(rest)]
+            if unpinned_runner(head, rest):
                 add(
                     number,
                     runner.start() + 1,
@@ -472,17 +872,23 @@ def _pattern_findings(label: str, lines: list[str]) -> list[Finding]:
             add(number, match.start() + 1, "unpinned_runner", "@latest is not a pin")
         if DOWNLOAD_ANY.search(line):
             downloads = True
-        for segment in SEGMENT_SPLIT.split(line):
-            for name in run_targets(segment):
-                if name in saved and saved[name] <= number:
-                    add(
-                        number,
-                        1,
-                        "download_execute",
-                        f"runs {name}, which the file downloads",
-                    )
-            for name in downloaded_names(segment):
-                saved.setdefault(name, number)
+        for command in COMMAND_SPLIT.split(line):
+            piped = False  # an earlier stage of this pipeline downloads
+            for stage in command.split("|"):
+                for name in run_targets(stage):
+                    if name in saved and saved[name] <= number:
+                        add(
+                            number,
+                            1,
+                            "download_execute",
+                            f"runs {name}, which the file downloads",
+                        )
+                names = downloaded_names(stage)
+                if piped:
+                    names += piped_names(stage)
+                for name in names:
+                    saved.setdefault(name, number)
+                piped = piped or is_download(stage)
         match = CHMOD_EXEC.search(line)
         if match:
             chmods.append((number, match.start() + 1))
@@ -498,20 +904,49 @@ def _pattern_findings(label: str, lines: list[str]) -> list[Finding]:
 
 
 def _launcher_findings(label: str, lines: list[str]) -> list[Finding]:
-    found = []
+    """Network use in a launcher, on physical lines and on joined logical lines."""
+    found: dict[int, Finding] = {}
     for number, line in enumerate(lines, 1):
         match = LAUNCHER_NETWORK.search(line)
         if match:
-            found.append(
-                Finding(
-                    label,
-                    number,
-                    match.start() + 1,
-                    "launcher_network",
-                    f"launcher uses '{match.group()}'",
-                )
+            found[number] = Finding(
+                label,
+                number,
+                match.start() + 1,
+                "launcher_network",
+                f"launcher uses '{match.group()}'",
             )
-    return found
+    for first, last, line in logical_spans(lines):
+        if any(number in found for number in range(first, last + 1)):
+            continue
+        match = LAUNCHER_NETWORK.search(line)
+        if match:
+            found[first] = Finding(
+                label,
+                first,
+                match.start() + 1,
+                "launcher_network",
+                f"launcher uses '{match.group()}' across a line continuation",
+            )
+    return list(found.values())
+
+
+def _in_scripts(path: Path, relative: Path) -> bool:
+    """True for files in a skill's scripts/ folder, however the scan was started.
+
+    A scan of the file itself or of the scripts/ folder has no `scripts` part in
+    its relative path, so the resolved path is checked too: the file's own
+    folder, or a `scripts` folder below a `skills` folder.
+    """
+    if "scripts" in relative.parts[:-1]:
+        return True
+    parts = path.resolve().parts[:-1]
+    if parts and parts[-1] == "scripts":
+        return True
+    if "skills" in parts:
+        below = parts[len(parts) - parts[::-1].index("skills") :]
+        return "scripts" in below
+    return False
 
 
 def _parse_frontmatter(lines: list[str]) -> tuple[dict[str, str] | None, int, str]:
@@ -604,12 +1039,23 @@ def scan_file(path: Path, label: str, relative: Path) -> list[Finding]:
         return findings
     lines = text.split("\n")
     findings += _character_findings(label, lines, skip_first=has_bom)
-    findings += _pattern_findings(label, lines)
-    if "scripts" in relative.parts[:-1]:
+    markdown = path.suffix.lower() in MARKDOWN_SUFFIXES
+    findings += _pattern_findings(label, lines, markdown=markdown)
+    if _in_scripts(path, relative):
         findings += _launcher_findings(label, lines)
     if path.name == "SKILL.md":
         findings += _frontmatter_findings(label, path.parent.name, lines)
     return findings
+
+
+def _walk(root: Path) -> list[Path]:
+    """Files and symbolic links under root. Linked directories are listed, not entered."""
+    found: list[Path] = []
+    for directory, folders, files in os.walk(root, followlinks=False):
+        here = Path(directory)
+        found += [here / name for name in files]
+        found += [here / name for name in folders if (here / name).is_symlink()]
+    return found
 
 
 def scan(roots: Sequence[Path]) -> dict[str, object]:
@@ -617,9 +1063,7 @@ def scan(roots: Sequence[Path]) -> dict[str, object]:
     files = 0
     for root in roots:
         if root.is_dir():
-            candidates = sorted(
-                p for p in root.rglob("*") if p.is_file() or p.is_symlink()
-            )
+            candidates = sorted(_walk(root))
             base = root
         else:
             candidates, base = [root], root.parent

@@ -20,11 +20,11 @@ The owner stated that all 67 findings were verified against `main` at `8e81b30`.
 | H11 | 2.2 | | | OPEN | |
 | H12 | 4.1 | | | OPEN | |
 | H13 | 2.2 | | | OPEN | |
-| H14 | 5.1 | | | OPEN | |
-| H15 | 5.1 | | | OPEN | |
-| H16 | 5.1 | | | OPEN | |
-| H17 | 5.1 | | | OPEN | |
-| H18 | 5.1 | | | OPEN | |
+| H14 | 5.1 | `test_m7_tools.py::test_install_smoke_*`, `test_m7_versioning.py::*` | `0.1.0` was hardcoded in `install_smoke.py`, `ci.yml` and tests, and a 0.1.1 wheel failed the smoke check | FIXED | wave 5.1 |
+| H15 | 5.1 | `test_m5_release_workflow.py::test_the_release_build_uses_hash_locked_build_dependencies`, `::test_checksums_are_verified_*` | The release build had no `--require-hashes`, no `--no-build-isolation` and no `sha256sum -c` | FIXED | wave 5.1 |
+| H16 | 5.1 | `test_m7_skill_scan.py::test_backslash_continuation_*`, `::test_powershell_backtick_*`, `::test_launcher_checks_run_on_logical_lines` | Split commands returned exit 0 with no findings | FIXED | wave 5.1 |
+| H17 | 5.1 | `test_m7_skill_scan.py::test_pipe_and_substitution_bypasses_*`, `::test_encoded_payload_*`, `::test_every_runner_package_*` | Every listed bypass returned no findings | FIXED | wave 5.1 |
+| H18 | 5.1 | `test_m7_skill_scan.py::test_more_two_step_download_*` | Path-prefixed and `.exe` downloaders, interpreter flags, `sudo -u` and `tee` returned no findings | FIXED | wave 5.1 |
 | H19 | 5.2 | | | OPEN | |
 | H20 | 5.2 | | | OPEN | |
 | H21 | 5.2 | | Coverage only, per the owner | OPEN (COVERAGE_ADDED expected) | |
@@ -50,12 +50,12 @@ The owner stated that all 67 findings were verified against `main` at `8e81b30`.
 | M20 | 2.1 | `test_m6_transactions.py::test_m20_*` | `setup --dry-run` exited 0 with a backup plan where `setup` exits 5 with `SKILL_CONFLICT`, and listed an `adopt` that setup does not do. The CLI rejected `--dry-run --yes`. `setup --uninstall` listed only skill entries | FIXED | 4 |
 | M21 | 2.2 | | | OPEN | |
 | M22 | 4.1 | | | OPEN | |
-| M23 | 5.1 | | | OPEN | |
-| M24 | 5.1 | | | OPEN | |
-| M25 | 5.1 | | | OPEN | |
-| M26 | 5.1 | | | OPEN | |
-| M27 | 5.1 | | | OPEN | |
-| M28 | 5.1 / 5.2 | | | OPEN | |
+| M23 | 5.1 | `test_distribution_metadata.py::test_runtime_dependencies_are_next_breaking_ranges_not_pins` | All direct runtime dependencies were pinned with `==`. Now `>=locked,<next major` (next minor for 0.x), with hashes unchanged in `uv.lock` and `requirements-release.txt`. None were transitive-only | FIXED | wave 5.1 |
+| M24 | 5.1 | `test_m7_skill_scan.py::test_a_launcher_file_scanned_directly_*`, `::test_frontmatter_description_rejects_decimal_and_hex_entities` | A direct script scan skipped the launcher check, and `&#60;`/`&#62;` were missed | FIXED | wave 5.1 |
+| M25 | 5.1 | `test_m7_tools.py::test_a_dot_member_*`, `::test_duplicate_wheel_members_*`, `::test_checksums_are_written_only_*` | A `.` tar member raised `IndexError`, duplicate ZIP entries were not reported, and `SHA256SUMS` was written on FAIL | FIXED | wave 5.1 |
+| M26 | 5.1 | `test_m7_tools.py::test_a_failed_bin_dir_*`, `::test_a_bin_dir_reported_through_a_symlinked_alias_*`, `::test_marker_*`, `::test_non_utf8_*` | `/private/var` raised `ValueError` and `--out` was missing. PEP 508 markers were ignored, and non-UTF-8 files raised `UnicodeDecodeError` | FIXED | wave 5.1 |
+| M27 | 5.1 | `test_m5_release_workflow.py::test_the_release_gates_lint_format_and_scan_the_installed_bundle` | Release had no ruff gate and no installed-bundle scan | FIXED. The multi-OS matrix still relies on `ci.yml` passing for the tagged commit | wave 5.1 |
+| M28 | 5.1 / 5.2 | `test_m7_versioning.py::*` (version items) | Test files hardcoded `0.1.0` | PARTIAL: version items FIXED in wave 5.1; bench and test items OPEN for 5.2 | wave 5.1 |
 | L1 | 1.2 | `test_m2_fetch.py::test_l1_*` | `https://192.88.99.1/` was requested; `create_guarded_connector()` with no resolver never closed the resolver it created | FIXED | 2 |
 | L2 | 1.3 | `test_m2_fetch.py::test_l2_*`, `::test_review_raw_deflate_*` | Raw deflate raised `zlib.error`, and `x-gzip`/`x-deflate` gave `unsupported_type` | FIXED | wave 1.3 |
 | L3 | 2.2 | | | OPEN | |
@@ -67,11 +67,11 @@ The owner stated that all 67 findings were verified against `main` at `8e81b30`.
 | L9 | 4.2 | | | OPEN | |
 | L10 | 4.1 | | | OPEN | |
 | L11 | 4.1 | | | OPEN | |
-| L12 | 5.1 | | | OPEN | |
-| L13 | 5.1 | | | OPEN | |
-| L14 | 5.1 | | | OPEN | |
-| L15 | 5.1 | | | OPEN | |
-| L16 | 5.1 | | | OPEN | |
+| L12 | 5.1 | `test_m7_skill_scan.py::test_eval_in_markdown_prose_*` and review-round `eval` tests | `eval` in plain prose was reported. Five review rounds made sure shell-style `eval` stays caught in any Markdown layout | FIXED | wave 5.1 |
+| L13 | 5.1 | `test_m7_tools.py::test_export_timeouts_and_os_errors_exit_two` | `TimeoutExpired` and `PermissionError` propagated | FIXED | wave 5.1 |
+| L14 | 5.1 | `test_m7_tools.py::test_rerunning_*`, `::test_an_unwritable_out_path_*`, `::test_a_failing_capture_reports_its_stderr` | A second `--packs` run exited 2, `--out` raised `IsADirectoryError`, and stderr was empty | FIXED | wave 5.1 |
+| L15 | 5.1 | `test_m7_tools.py::test_colliding_lane_names_*`, `::test_malformed_inner_manifest_*` | Lanes were silently merged, and malformed entries raised `AttributeError` | FIXED | wave 5.1 |
+| L16 | 5.1 | `test_m7_tools.py::test_probe_fails_when_uv_tool_dir_fails`, `::test_probe_scrubs_*`, `::test_probe_env_clears_*` | Empty `uv tool dir` output became `.`, and `VIRTUAL_ENV` and `UV_PYTHON` leaked | FIXED | wave 5.1 |
 | L17 | 5.2 | | | OPEN | |
 
 ## Findings raised in review
