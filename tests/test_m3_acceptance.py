@@ -228,7 +228,14 @@ def test_doctor_repairs_owned_state_and_uninstall_preserves_user_files(
         for path in tmp_path.rglob("*")
     )
     assert cache.is_dir()
-    assert not corrupt_run.exists() and not truncated_run.exists()
+    assert not corrupt_run.exists()
+    # A truncated rendered file is derived drift: rebuilt in place, never quarantined.
+    from evidence_atlas.pack import load
+    from evidence_atlas.render import source_markdown
+
+    [source] = load(truncated_run)[1].sources
+    healed = (truncated_run / "sources" / "S1.md").read_bytes()
+    assert healed == source_markdown(source).encode("utf-8")
     assert (healthy_run / "sources" / "S1.md").is_file()
     assert (explicit / "sources" / "S1.md").is_file()
     assert {corrupt, cut_source} <= {
@@ -297,7 +304,9 @@ def test_setup_recovers_tracking_without_claiming_files_for_uninstall(profile):
     manifest.write_bytes(damaged)
 
     assert cli("doctor", "--fix")["status"] == "ok"
-    assert not manifest.exists()
+    # Rebuilt from the files that match the bundle, none confirmed as created.
+    rebuilt = json.loads(manifest.read_bytes())["files"]
+    assert rebuilt and not any(owned["created"] for owned in rebuilt.values())
     assert any(
         path.is_file() and path.read_bytes() == damaged
         for path in Path(managed["quarantine"]).rglob("*")

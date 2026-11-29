@@ -1,8 +1,16 @@
 """Schema version 1 evidence records, shared by offline and future URL capture."""
 
+from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
 from .anchors import BLOCK_ID, SOURCE_ID
 
@@ -11,6 +19,25 @@ MAX_SOURCES = 40
 SourceId = Annotated[str, StringConstraints(pattern=SOURCE_ID)]
 BlockId = Annotated[str, StringConstraints(pattern=BLOCK_ID)]
 Digest = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+# RFC 3339 date-time with a time zone, as captured_at() writes it.
+TIMESTAMP = (
+    r"^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])"
+    r"T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\.[0-9]{1,6})?"
+    r"(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$"
+)
+
+
+def _real_date(value: str) -> str:
+    try:
+        datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise ValueError(f"Not a valid date and time: {value}") from exc
+    return value
+
+
+Timestamp = Annotated[
+    str, StringConstraints(pattern=TIMESTAMP), AfterValidator(_real_date)
+]
 Outcome = Literal[
     "ok",
     "blocked_robots",
@@ -82,6 +109,14 @@ class Block(Record):
             self.spans is None and self.table_id is not None
         ):
             raise ValueError("Only table cells have table spans")
+        if self.type == "table_cell" and self.table_id is None:
+            raise ValueError("Table cells need a table id")
+        if self.type == "heading":
+            if self.level is None or self.level > 6:
+                raise ValueError("Headings need a level from 1 to 6")
+        elif self.type != "list_item" and self.level is not None:
+            # List items keep their nesting depth in level.
+            raise ValueError("Only headings and list items have a level")
         return self
 
 
@@ -90,7 +125,7 @@ class Source(Record):
     title: str
     requested_url: str | None = None
     final_url: str | None = None
-    fetched_at: str
+    fetched_at: Timestamp
     http_status: int | None = Field(default=None, ge=100, le=599)
     content_type: str | None = None
     charset: str | None = None
@@ -132,7 +167,7 @@ class Evidence(Record):
     schema_version: Literal[1] = 1
     untrusted: Literal[True] = True
     topic: str = ""
-    created_at: str
+    created_at: Timestamp
     limits: Limits = Field(default_factory=Limits)
     sources: list[Source] = Field(max_length=MAX_SOURCES)
 
@@ -143,4 +178,12 @@ class Evidence(Record):
             raise ValueError("Source IDs must be unique")
         if len(ids) > self.limits.max_urls:
             raise ValueError("Evidence exceeds the recorded source limit")
+        for source in self.sources:
+            if source.reached_from is not None and (
+                source.reached_from == source.id or source.reached_from not in ids
+            ):
+                raise ValueError(
+                    f"{source.id} is reached from {source.reached_from}, "
+                    "which is not another source in this pack"
+                )
         return self

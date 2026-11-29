@@ -33,6 +33,13 @@ def filesystem_problem(exc: OSError) -> Problem:
         )
     if exc.errno == errno.ENAMETOOLONG or getattr(exc, "winerror", None) == 206:
         return Problem("PATH_TOO_LONG", str(exc), "Use a shorter path in your profile.")
+    if exc.errno == errno.EROFS:
+        return Problem(
+            "READ_ONLY_FILESYSTEM",
+            str(exc),
+            "The folder is on a read-only volume. Choose a writable location and retry.",
+        )
+    # EACCES and EPERM arrive as PermissionError.
     if isinstance(exc, PermissionError):
         return Problem(
             "PATH_UNAVAILABLE",
