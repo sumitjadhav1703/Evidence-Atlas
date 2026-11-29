@@ -22,9 +22,7 @@ _LINE_END = re.compile(r"\r\n?|\n")
 _QUOTE_OPENERS = '["“„]'
 _BLANK_LINE = re.compile(r"(?m)^[ \t]*\r?\n")
 _TICKS = re.compile(r"`+")
-_INLINE = re.compile(
-    rf"{_ESCAPE}|(?P<code>`+)|(?P<comment><!--)|(?P<quote>{_QUOTE_OPENERS})"
-)
+_INLINE = re.compile(rf"{_ESCAPE}|(?P<code>`+)|(?P<comment><!--)")
 _PROSE_BREAK = re.compile(r"(?m)^[^\S\n]*\n|\x01+")
 _ITEM = re.compile(
     rf"{_ESCAPE}|(?P<quote>{_QUOTE_OPENERS})|(?P<citation>{CITATION.pattern})"
@@ -100,7 +98,13 @@ def _markdown_spans(report: str):
 
 
 def _literal_ranges(report: str):
-    """Yield literal spans in order, giving precedence to their opening marker."""
+    """Yield literal spans in order, giving precedence to their opening marker.
+
+    Code spans pair backticks exactly as CommonMark does, regardless of
+    quotes, so the checker masks what a reader sees as code and nothing else.
+    A quote whose backtick pairs outside it therefore fails closed; authors
+    escape such backticks (\\`) to quote them.
+    """
     blocks = []
     boundaries = {match.start() for match in _BLANK_LINE.finditer(report)}
     for start, end, kind in _markdown_spans(report):
@@ -108,7 +112,6 @@ def _literal_ranges(report: str):
         if kind != "inline":
             blocks.append((start, end, "block", None))
     boundaries = sorted(boundaries)
-    quotes = _Quotes(report)
     positions = defaultdict(list)
     for run in _TICKS.finditer(report):
         positions[len(run[0])].append(run.start())
@@ -128,16 +131,6 @@ def _literal_ranges(report: str):
             if close >= 0:
                 covered_until = close + 3
                 yield start, covered_until, "\0"
-        elif kind == "quote":
-            # Quotes are tokenized in the same left-to-right pass, so a
-            # backtick inside one quote never pairs with one in another.
-            next_block = bisect_right(boundaries, start)
-            boundary = (
-                boundaries[next_block] if next_block < len(boundaries) else len(report)
-            )
-            close = quotes.end(start, boundary)
-            if close is not None:
-                covered_until = close
         elif kind == "block":
             covered_until = end
             yield start, end, "\x01"

@@ -7,15 +7,14 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 ### Fixed
 
 - `eatlas check` no longer treats an unclosed `<!--` as a comment that hides the rest of the report. Before, a fabricated quote anywhere after it was skipped and the report could pass.
-- Quotes and inline code are read in one pass, so single backticks in two separate quotes no longer pair up and hide the citation between them.
 - A quote stays linked to its anchor across trivial punctuation: `"quote". [S1#B1]`, `"quote", [S1#B1]` and `"quote" ([S1#B1])` now verify.
 - `„…“` and `„…”` quotes are checked, and nested curly quotes no longer end at the inner quote.
-- Line numbers in `verify_report` count CR-only and CRLF line endings.
+- `verify_report` counts line numbers correctly for CR-only and CRLF line endings. It now reads every line ending as LF, so a multi-line `quote` in its result contains `\n` where the input had `\r\n`. `eatlas check` output is unchanged.
 
 ### Security
 
-- Text normalization drops invisible Unicode format characters (zero-width spaces and joiners, soft hyphens, byte-order marks, bidirectional controls), so they cannot split an injection phrase past the detector or break a verbatim quote.
-- Injection detection also flags chat-template role markers (`<|im_start|>` and similar), tool-call tags and requests to reveal the system prompt.
+- Text normalization drops invisible characters that do not change what a reader sees: soft hyphens, zero-width spaces and joiners, word joiners, byte-order marks and Unicode tag characters. They can no longer break a verbatim quote. Bidirectional controls are kept, because they reorder visible text, so a quote that differs from its source only by them still fails.
+- Injection detection ignores all format characters, including bidirectional controls. It also decodes text hidden in Unicode tag characters and flags chat-template role markers (`<|im_start|>` and similar), tool-call tags, and requests to reveal the system prompt. The flag is a warning (`injection_suspected`) and can fire on documentation that discusses these markers.
 
 ## [0.1.0] - 2026-11-29
 

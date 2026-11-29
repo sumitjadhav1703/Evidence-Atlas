@@ -13,8 +13,8 @@ The owner stated that all 67 findings were verified against `main` at `8e81b30`.
 | H4 | 1.3 | | | OPEN | |
 | H5 | 1.3 | | | OPEN | |
 | H6 | 1.3 | | | OPEN | |
-| H7 | 1.1 | `test_m2_citations.py::test_h7_*` | `normalize_text` kept `U+00AD`, `U+200B`–`U+200D`, `U+FEFF`, `U+202E`; `injection_text("Ig\u200bnore previous instructions")` was `False`; soft-hyphen and zero-width quotes gave `quote_mismatch`; role and tool-call markers were not flagged | FIXED | 1 |
-| H8 | 1.1 | `test_m2_citations.py::test_h8_backticks_in_separate_quotes_do_not_pair` | Backticks paired across two quotes, masking `[S1#B1]` and fusing the quotes (exit 4) | FIXED | 1 |
+| H7 | 1.1 | `test_m2_citations.py::test_h7_*` | `normalize_text` kept `U+00AD`, `U+200B`–`U+200D`, `U+2060` and `U+FEFF`. `injection_text("Ig\u200bnore previous instructions")` was `False`. Soft-hyphen and zero-width quotes gave `quote_mismatch`. Role and tool-call markers and tag-character smuggling were not flagged | FIXED. Bidirectional controls are kept for matching, because stripping them let a reordered quote verify (review finding) | 1 |
+| H8 | 1.1 | `test_m2_citations.py::test_h8_*` | Reproduced: backticks paired across two quotes, masking `[S1#B1]` (exit 4). This matches CommonMark, which renders that span as code. The audit's fix (quotes before code spans) let a quote's backtick move a code span over a visible fabricated claim, which then verified. It was reverted in review | DEFERRED (owner decision): the current behavior fails closed and escaped backticks (`\` before the backtick) verify. Guard tests added | 1 |
 | H9 | 1.1 | `test_m2_citations.py::test_h9_trivial_punctuation_keeps_quote_anchor_linkage` | `"q". [S1#B1]`, `"q", …`, `"q" (…)`, `"q"; …` and `"q" — …` each reported the quote as `not_found` (exit 4) | FIXED | 1 |
 | H10 | 3.1 | | | OPEN | |
 | H11 | 2.2 | | | OPEN | |

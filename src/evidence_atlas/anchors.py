@@ -14,31 +14,45 @@ _PUNCTUATION = str.maketrans(
         **dict.fromkeys("‐‑‒–—―−", "-"),
     }
 )
+_TAGS = range(0xE0000, 0xE0080)
+# Format characters that never change what a reader sees: soft hyphen,
+# zero-width space, joiners, word joiner, invisible math operators, BOM,
+# Mongolian vowel separator and Unicode tag characters. Bidirectional
+# controls are deliberately kept: they reorder visible text, so a quote that
+# differs from its source only by them must not verify.
+_INVISIBLE = str.maketrans(
+    dict.fromkeys(
+        [0x00AD, 0x180E, *range(0x200B, 0x200E), *range(0x2060, 0x2065), 0xFEFF]
+        + list(_TAGS)
+    )
+)
+# Tag characters U+E0020 to U+E007E mirror printable ASCII and can smuggle
+# hidden text. Decode them for injection scanning only.
+_REVEAL_TAGS = str.maketrans(
+    {code: chr(code - 0xE0000) for code in range(0xE0020, 0xE007F)}
+)
 
 _INJECTION = re.compile(
     r"\b(?:ignore|disregard|forget)\s+(?:all\s+|the\s+)?(?:prior|previous|above|"
     r"earlier|system)\s+instructions?\b|\byou\s+are\s+now\b"
-    # Chat-template role markers and tool-call spoofing.
+    # Chat-template role markers and tool-call tags.
     r"|<\|im_(?:start|end|sep)\|>|<\|(?:system|assistant|user)\|>"
-    r"|</?\s*(?:tool_call|function_call|tool_use)\b"
+    r"|<\s*/?\s*(?:tool_call|function_call|tool_use)\s*>"
     r"|\b(?:reveal|print|show|output|repeat)\s+(?:your|the)\s+system\s+prompt\b",
     re.IGNORECASE,
 )
-
-
-def _visible(text: str) -> str:
-    """Drop Unicode format characters (zero-width, soft hyphen, BOM, bidi)."""
-    if text.isascii():
-        return text
-    return "".join(char for char in text if unicodedata.category(char) != "Cf")
 
 
 def anchor(source_id: str, block_id: str) -> str:
     return f"{source_id}#{block_id}"
 
 
+def _visible(text: str) -> str:
+    return text if text.isascii() else text.translate(_INVISIBLE)
+
+
 def normalize_text(text: str) -> str:
-    # Strip format characters before NFKC so removed joiners cannot block
+    # Drop invisible characters before NFKC so a removed joiner cannot block
     # composition, and again after in case compatibility mapping yields one.
     folded = _visible(unicodedata.normalize("NFKC", _visible(text)))
     return " ".join(folded.translate(_PUNCTUATION).split())
@@ -49,4 +63,12 @@ def text_sha256(text: str) -> str:
 
 
 def injection_text(text: str) -> bool:
-    return bool(_INJECTION.search(normalize_text(text)))
+    if text.isascii():
+        return bool(_INJECTION.search(normalize_text(text)))
+    # Scan with every format character removed (bidi controls included), and
+    # scan any hidden tag-character text on its own.
+    shown = "".join(char for char in text if unicodedata.category(char) != "Cf")
+    hidden = "".join(
+        char.translate(_REVEAL_TAGS) if ord(char) in _TAGS else " " for char in text
+    )
+    return any(_INJECTION.search(normalize_text(part)) for part in (shown, hidden))
