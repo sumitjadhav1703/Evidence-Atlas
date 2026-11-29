@@ -46,8 +46,8 @@ The owner stated that all 67 findings were verified against `main` at `8e81b30`.
 | M16 | 4.1 | | | OPEN | |
 | M17 | 4.1 | | | OPEN | |
 | M18 | 4.1 | | | OPEN | |
-| M19 | 2.1 | | | OPEN | |
-| M20 | 2.1 | | | OPEN | |
+| M19 | 2.1 | `test_m6_transactions.py::test_m19_*` | A simulated junction was removed by `rmdir()`. A folder swapped for a symlink, or one that gained a file, appeared in both `remove` and `keep`, also through the CLI | FIXED | 4 |
+| M20 | 2.1 | `test_m6_transactions.py::test_m20_*` | `setup --dry-run` exited 0 with a backup plan where `setup` exits 5 with `SKILL_CONFLICT`, and listed an `adopt` that setup does not do. The CLI rejected `--dry-run --yes`. `setup --uninstall` listed only skill entries | FIXED | 4 |
 | M21 | 2.2 | | | OPEN | |
 | M22 | 4.1 | | | OPEN | |
 | M23 | 5.1 | | | OPEN | |

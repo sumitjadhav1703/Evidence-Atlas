@@ -164,7 +164,11 @@ def uninstall(yes: bool, purge: bool, machine: bool) -> None:
 
 
 @main.command()
-@click.option("--dry-run", is_flag=True, help="Preview all installation changes.")
+@click.option(
+    "--dry-run",
+    is_flag=True,
+    help="Preview all installation changes; add --yes to preview replacing edits.",
+)
 @click.option(
     "--yes", is_flag=True, help="Back up and replace existing files with local edits."
 )
@@ -175,11 +179,13 @@ def setup(dry_run: bool, yes: bool, uninstall: bool, machine: bool) -> None:
     from .errors import Problem
     from .setup import setup_profile
 
-    if sum((dry_run, yes, uninstall)) > 1:
+    # --dry-run --yes previews the backup-and-replace path of --yes.
+    if uninstall and (dry_run or yes):
         problem = Problem(
             "INVALID_OPTIONS",
-            "Setup options cannot be combined.",
-            "Choose one of --dry-run, --yes, or --uninstall.",
+            "--uninstall cannot be combined with --dry-run or --yes.",
+            "Run eatlas setup --uninstall on its own, or preview with "
+            "eatlas uninstall.",
         )
         if _as_json(machine):
             _write_json(problem.as_dict(), err=True)
