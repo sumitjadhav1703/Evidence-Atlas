@@ -45,7 +45,7 @@ Stored `normalized_text_sha256` values change only for text that contains the dr
 | `uv lock --check` | pass |
 | `uv run --locked ruff check .` | pass |
 | `uv run --locked ruff format --check .` | pass |
-| `uv run --locked pytest -q -W error --ignore=tests/test_m2_collect.py` | 653 passed, 11 skipped (same 11 skips as baseline) |
+| `uv run --locked pytest -q -W error --ignore=tests/test_m2_collect.py` | 656 passed, 11 skipped (same 11 skips as baseline) |
 | `uv run --locked pytest -q -W error tests/test_m2_collect.py` | 5 passed, 0 skipped |
 | `python3 tools/check_release_lock.py` | OK, 36 pins |
 | `python3 tools/skill_scan.py --format text` | PASS |
@@ -76,7 +76,6 @@ The non-blocking suggestions were also applied:
 The second read-only review returned REQUEST_CHANGES with two more blocking findings. Both were confirmed and fixed.
 
 1. **A German closing quote stole the outer curly closer.** A `“` that closed a `„` was also pushed as a curly opener. The report `“Fabricated „real fact“ [S1#B3] stuff” [S1#B3]` then verified, while `main` returned `quote_mismatch`.
-   - A high quote that closes a pending `„` now takes no further part in curly nesting.
    - The quote index is built per prose section, so a stray `„` cannot use up a quote in a later paragraph.
    - Covered by `test_m9_german_closer_does_not_steal_an_outer_curly_quote` and `test_m9_unclosed_low_quote_does_not_hide_a_later_paragraph_quote`.
 2. **Unclosed `<!--` openers were quadratic.** Each one searched to the end of the report: `"<!--" * 250000` took 25 s, against 0.1 s on `main`.
@@ -84,6 +83,16 @@ The second read-only review returned REQUEST_CHANGES with two more blocking find
    - Covered by `test_c1_many_unclosed_comments_stay_linear`.
 
 A randomized check of 30,000 strings compared the straight and low-quote closings with a forward scan and found them identical. It also confirmed that every curly closing lands on a later `”`.
+
+### Third review
+
+The third read-only review found that `“Fabricated „real fact” [S1#B3]` verified. In that report the pending `„` took the `”`, and the outer `“` was read as prose. `main` returned `quote_mismatch`.
+
+`„` and `“` openers now share one stack, and the most recent opener decides how a high quote is read:
+- A high quote that closes a `„` also closes the innermost open `“` at the same character. Mixed styles are ambiguous, so the outer text is checked and fails rather than being skipped.
+- Otherwise `“` opens a curly quote and `”` closes the most recent one.
+
+Closed entries are dropped lazily, which keeps the pass linear: 0.05 s on 300,000 mixed quote characters. Both closers are covered by `test_m9_low_quote_inside_an_open_curly_quote_fails_closed`, and `test_mixed_quote_runs_stay_linear` guards the timing. A legitimate English quote that contains a complete Polish `„…”` quote now fails closed. This is a known false alarm and is accepted.
 
 ## Untested
 

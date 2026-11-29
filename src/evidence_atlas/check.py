@@ -49,7 +49,10 @@ class _Quotes:
     def __init__(self, text: str, start: int, end: int) -> None:
         self.close: dict[int, int] = {}
         straight: list[int] = []
-        low: list[int] = []
+        # One stack for „ and “ openers, so the most recent opener decides how
+        # a high quote is read; ``curly`` lists the “ openers among them.
+        # Closed entries are dropped lazily, which keeps the pass linear.
+        stack: list[int] = []
         curly: list[int] = []
         index = start
         while index < end:
@@ -60,16 +63,24 @@ class _Quotes:
             if char == '"':
                 straight.append(index)
             elif char == "„":
-                low.append(index)
+                stack.append(index)
             elif char in "“”":
-                if low:
-                    for opener in low:
-                        self.close[opener] = index + 1
-                    low.clear()
+                while stack and stack[-1] in self.close:
+                    stack.pop()
+                if stack and text[stack[-1]] == "„":
+                    self.close[stack.pop()] = index + 1
+                    # Mixed styles are ambiguous. Fail closed: the innermost
+                    # open curly quote ends here too, so its text is checked
+                    # instead of being read as prose.
+                    while curly and curly[-1] in self.close:
+                        curly.pop()
+                    if curly:
+                        self.close[curly.pop()] = index + 1
                 elif char == "“":
+                    stack.append(index)
                     curly.append(index)
-                elif curly:
-                    self.close[curly.pop()] = index + 1
+                elif stack:
+                    self.close[stack.pop()] = index + 1
             index += 1
         for opener, closer in pairwise(straight):
             self.close[opener] = closer + 1

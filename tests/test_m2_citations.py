@@ -601,3 +601,34 @@ def test_c1_many_unclosed_comments_stay_linear(citation_run: Path) -> None:
 
     assert time.perf_counter() - started < 5
     assert result["checks"] == []
+
+
+@pytest.mark.parametrize("closer", ["\u201c", "\u201d"])
+def test_m9_low_quote_inside_an_open_curly_quote_fails_closed(
+    tmp_path: Path, closer: str
+) -> None:
+    # Third review finding: with ” as the closer, the pending „ took it and the
+    # outer fabricated “ quote was read as unchecked prose.
+    run = capture_text(tmp_path, "Intro.\n\nMore.\n\nThe real fact is here.\n")
+
+    result = check_report(
+        run,
+        f"\u201cFabricated \u201ereal fact{closer} [S1#B3]\n",
+        expected_exit=4,
+    )
+
+    assert result["status"] == "not_found"
+    assert not any(
+        item["status"] == "verified" and item["quote"] == "real fact"
+        for item in result["checks"]
+    )
+
+
+def test_mixed_quote_runs_stay_linear(citation_run: Path) -> None:
+    _, evidence, _ = load(citation_run)
+    started = time.perf_counter()
+
+    verify_report(evidence, "\u201e" * 30_000 + "\u201c" * 30_000)
+    verify_report(evidence, ("\u201c" + "\u201e") * 30_000 + "\u201d" * 30_000)
+
+    assert time.perf_counter() - started < 5
