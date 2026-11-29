@@ -5,23 +5,30 @@ files that setup installed and that are still byte-identical, plus the
 program's own settings, lock and cache. Saved runs, backups and quarantine hold
 user data and are removed only with ``purge``. Anything unrecognised is kept and
 reported. A folder is removed only when every file inside it was removed.
+Applying is all or nothing for files: every file is checked first, then staged,
+and any failure puts every staged file back.
 """
 
 from __future__ import annotations
 
+import errno
 import os
 import re
 import stat
-from contextlib import nullcontext
+from contextlib import suppress
 from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path
+from uuid import uuid4
 
 from .errors import Problem
 from .setup import (
     _AGENT_ROOTS,
     _SKILLS,
     Profile,
+    _drop_new_lock,
+    _missing_folders,
+    _remove_folders,
     allowed_files,
     bundle_files,
     install_lock,
@@ -54,6 +61,8 @@ QUARANTINE_KEPT = "quarantined data; use --purge"
 INVALID_RUN = "not a valid evidence pack"
 LINKED = "symbolic or hard link; not followed"
 NOT_EMPTY = "folder still holds files"
+STAGING_KEPT = "uninstall staging folder; delete it by hand"
+STAGING_PREFIX = ".eatlas-uninstall-"
 
 
 @dataclass
@@ -284,53 +293,187 @@ def plan_uninstall(*, purge: bool) -> tuple[Profile, Plan]:
     return profile, plan
 
 
-def _delete(path: Path, kind: str, profile: Profile, plan: Plan, manifest) -> None:
-    # Refuse (UNSAFE_PATH) if any folder above the file became a link after planning.
+def _verify(path: Path, kind: str, digest: str | None, *, shown: Path) -> None:
+    """Refuse a link, a hard link, or a skill whose bytes changed since planning."""
+    # Raises UNSAFE_PATH if any folder above the file became a link after planning.
     directory_path(path.parent)
-    if kind == "skill":
-        key, digest = plan.skill_owners[path]
-        current = read_file(path)
-        if current is None:
-            return
-        if sha256(current).hexdigest() != digest:
-            raise Problem(
-                "SKILL_CONFLICT",
-                f"Skill changed during uninstall: {path}",
-                "Review the current file, then rerun eatlas uninstall.",
-                retryable=True,
+    if kind != "skill":
+        file_exists(path)
+        return
+    current = read_file(path)
+    if current is not None and sha256(current).hexdigest() != digest:
+        raise Problem(
+            "SKILL_CONFLICT",
+            f"Skill changed during uninstall: {shown}",
+            "Review the current file, then rerun eatlas uninstall.",
+            retryable=True,
+        )
+
+
+def _anchor(profile: Profile, path: Path) -> Path:
+    """The folder that holds the staging area for path, on the same volume."""
+    for _, _, _, target in _AGENT_ROOTS:
+        if path.is_relative_to(profile.home / target):
+            return profile.home / target
+    roots = [
+        root
+        for root in (profile.data, profile.config, profile.cache)
+        if path.is_relative_to(root)
+    ]
+    return min(roots, key=lambda root: len(root.parts)) if roots else path.parent
+
+
+class _Staging:
+    """Files moved aside by rename, never copied, so they can all be put back."""
+
+    def __init__(self) -> None:
+        self.folders: dict[Path, Path] = {}
+        self.moved: list[tuple[Path, Path]] = []
+
+    def _folder(self, anchor: Path) -> Path:
+        if anchor not in self.folders:
+            directory_path(anchor)
+            folder = anchor / f"{STAGING_PREFIX}{uuid4().hex}"
+            folder.mkdir(mode=0o700)
+            self.folders[anchor] = folder
+            if os.name != "nt":
+                folder.chmod(0o700)
+            directory_path(folder)
+        return self.folders[anchor]
+
+    def move(self, path: Path, anchor: Path) -> Path:
+        folder = self._folder(anchor)
+        if path.lstat().st_dev != folder.stat().st_dev:
+            raise OSError(
+                errno.EXDEV, "Uninstall staging is on another volume", str(path)
             )
-        path.unlink()
-        if key in manifest.files:
-            del manifest.files[key]
-            save_manifest(profile, manifest)
-    elif file_exists(path):
-        path.unlink()
+        staged = folder / str(len(self.moved))
+        os.rename(path, staged)
+        self.moved.append((path, staged))
+        return staged
+
+    def restore(self) -> bool:
+        """Put every staged file back. False if any could not be restored."""
+        complete = True
+        for original, staged in reversed(self.moved):
+            try:
+                if os.path.lexists(original):
+                    complete = False
+                    continue
+                directory_path(original.parent)
+                os.rename(staged, original)
+            except (OSError, ValueError):
+                complete = False
+        if complete:
+            for folder in self.folders.values():
+                with suppress(OSError):
+                    folder.rmdir()
+        return complete
+
+    def discard(self, plan: Plan) -> None:
+        """After the commit, delete what was staged and the staging folders."""
+        for folder in self.folders.values():
+            try:
+                for _, staged in self.moved:
+                    if staged.parent == folder:
+                        staged.unlink(missing_ok=True)
+                folder.rmdir()
+            except OSError:
+                plan.keep.append((folder, STAGING_KEPT))
 
 
-def apply_uninstall(profile: Profile, plan: Plan) -> None:
-    """Delete the planned files, then the lock, then folders that are now empty."""
-    deferred = {profile.manifest, profile.lock}
-    lock = install_lock(profile) if file_exists(profile.lock) else nullcontext()
-    with lock:
-        manifest = read_manifest(profile)
-        for path, kind in plan.files:
-            if path not in deferred:
-                _delete(path, kind, profile, plan, manifest)
-        if any(path == profile.manifest for path, _ in plan.files) and file_exists(
-            profile.manifest
-        ):
+def _commit(profile: Profile, plan: Plan, manifest, staged_skills: list[Path]) -> None:
+    if any(path == profile.manifest for path, _ in plan.files):
+        if file_exists(profile.manifest):
             profile.manifest.unlink()
-    # Windows cannot delete a file that is still locked, so the lock goes after release.
-    if any(path == profile.lock for path, _ in plan.files) and file_exists(
-        profile.lock
-    ):
-        profile.lock.unlink()
+        return
+    if staged_skills:
+        for path in staged_skills:
+            manifest.files.pop(plan.skill_owners[path][0], None)
+        save_manifest(profile, manifest)
+
+
+def _remove_directories(plan: Plan) -> None:
+    """Remove planned folders that are empty now, rechecking each for links first."""
+    removed = []
     for directory in sorted(
         plan.directories, key=lambda path: len(path.parts), reverse=True
     ):
+        if not os.path.lexists(directory):
+            removed.append(directory)
+            continue
+        try:
+            directory_path(directory)
+            linked = _linked(directory)
+        except (OSError, ValueError):
+            linked = True
+        if linked:
+            plan.keep.append((directory, LINKED))
+            continue
         try:
             directory.rmdir()
         except FileNotFoundError:
-            continue
+            pass
         except OSError:
             plan.keep.append((directory, NOT_EMPTY))
+            continue
+        removed.append(directory)
+    plan.directories = [path for path in plan.directories if path in removed]
+    plan.keep = sorted(dict.fromkeys(plan.keep), key=lambda item: str(item[0]))
+
+
+def apply_uninstall(profile: Profile, plan: Plan) -> None:
+    """Verify every planned file, stage them, commit, then remove empty folders.
+
+    Under the install lock, every file is checked before anything changes. Files
+    are then renamed into a private staging folder on their own volume. If any
+    step fails, every staged file is put back. The staging folders are deleted
+    only after the manifest is committed.
+    """
+    if not plan.files and not plan.directories:
+        return
+    deferred = {profile.manifest, profile.lock}
+    targets = [(path, kind) for path, kind in plan.files if path not in deferred]
+    digests = {path: digest for path, (_, digest) in plan.skill_owners.items()}
+    created = _missing_folders(profile.data)
+    lock_existed = os.path.lexists(profile.lock)
+    staging = _Staging()
+    acquired = False
+    try:
+        with install_lock(profile):
+            acquired = True
+            manifest = read_manifest(profile)
+            for path, kind in targets:
+                _verify(path, kind, digests.get(path), shown=path)
+            try:
+                staged_skills = []
+                for path, kind in targets:
+                    if not os.path.lexists(path):
+                        continue
+                    staged = staging.move(path, _anchor(profile, path))
+                    _verify(staged, kind, digests.get(path), shown=path)
+                    if kind == "skill":
+                        staged_skills.append(path)
+                _commit(profile, plan, manifest, staged_skills)
+            except BaseException as exc:
+                if not staging.restore():
+                    folders = ", ".join(map(str, staging.folders.values()))
+                    raise Problem(
+                        "UNINSTALL_INCOMPLETE",
+                        "Uninstall stopped and could not put every file back. "
+                        f"They are in: {folders}",
+                        "Move those files back by hand, then rerun eatlas uninstall.",
+                    ) from exc
+                raise
+            staging.discard(plan)
+    except BaseException:
+        # Only the holder cleans up; a busy lock belongs to the other command.
+        if acquired and not lock_existed:
+            _drop_new_lock(profile, created)
+        raise
+    # Windows cannot delete a file that is still locked, so the lock goes after release.
+    planned_lock = any(path == profile.lock for path, _ in plan.files)
+    if (planned_lock or not lock_existed) and file_exists(profile.lock):
+        profile.lock.unlink()
+    _remove_directories(plan)
+    _remove_folders(created)
