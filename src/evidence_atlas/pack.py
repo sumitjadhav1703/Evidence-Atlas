@@ -84,6 +84,8 @@ def _read_capped(path: Path) -> bytes:
         data = stream.read(min(size, MAX_EVIDENCE_BYTES) + 1)
     if len(data) > MAX_EVIDENCE_BYTES:
         raise _too_large(path)
+    if len(data) > size:
+        raise ValueError(f"evidence.json changed while it was being read: {path}")
     return data
 
 

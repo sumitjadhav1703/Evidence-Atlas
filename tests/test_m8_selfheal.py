@@ -1323,3 +1323,22 @@ def test_review2_backup_must_validate_as_a_checkpoint():
         b' "created_at": "2026-01-01T00:00:00Z"}'
     )
     assert not _checkpoint_shape(loose)
+
+
+def test_review3_a_file_growing_during_the_read_is_reported(tmp_path, monkeypatch):
+    import os
+
+    from evidence_atlas import pack
+
+    path = tmp_path / "evidence.json"
+    path.write_bytes(b"{}")
+    real_fstat = os.fstat
+
+    def growing(fd):
+        result = real_fstat(fd)
+        path.write_bytes(b"{}" + b" " * 50)
+        return result
+
+    monkeypatch.setattr(pack.os, "fstat", growing)
+    with pytest.raises(ValueError, match="changed while it was being read"):
+        pack._read_capped(path)
