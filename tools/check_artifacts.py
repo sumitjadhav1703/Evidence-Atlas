@@ -14,10 +14,13 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 import re
 import sys
 import tarfile
+import tempfile
 import zipfile
+from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path, PurePosixPath
 
@@ -92,7 +95,12 @@ def check_wheel(wheel: Path, root: Path = ROOT) -> list[str]:
     problems: list[str] = []
     expected = expected_wheel_files(root)
     with zipfile.ZipFile(wheel) as archive:
-        names = [name for name in archive.namelist() if not name.endswith("/")]
+        listed = archive.namelist()
+        # A repeated name means two different bytes for one path; installers pick one.
+        counts = Counter(listed)
+        for name in sorted(n for n, count in counts.items() if count > 1):
+            problems.append(f"duplicate {name}")
+        names = sorted({name for name in listed if not name.endswith("/")})
         dist_info = {name.split("/", 1)[0] for name in names if ".dist-info/" in name}
         if len(dist_info) != 1:
             problems.append(
@@ -126,6 +134,11 @@ def check_sdist(sdist: Path) -> list[str]:
         if path.is_absolute() or ".." in path.parts:
             problems.append(f"unsafe path {member.name}")
             continue
+        if not path.parts:
+            # "." (or "./") names the archive root itself and holds no file.
+            if not member.isdir():
+                problems.append(f"unexpected root entry {member.name!r}")
+            continue
         if member.issym() or member.islnk():
             problems.append(f"link {member.name}")
         tops.add(path.parts[0])
@@ -143,12 +156,34 @@ def check_sdist(sdist: Path) -> list[str]:
     return problems
 
 
+def sha256(path: Path) -> str:
+    """Stream the file, so a large artifact is never read into memory at once."""
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
 def checksums(paths: Sequence[Path]) -> str:
     lines = [
-        f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}"
+        f"{sha256(path)}  {path.name}"
         for path in sorted(paths, key=lambda item: item.name)
     ]
     return "\n".join(lines) + "\n"
+
+
+def write_atomic(path: Path, data: bytes) -> None:
+    """Write next to the target and rename, so readers never see a partial file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, staged = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(staged, 0o644)  # mkstemp creates 0600; checksums are public
+        os.replace(staged, path)
+    except BaseException:
+        Path(staged).unlink(missing_ok=True)
+        raise
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -169,8 +204,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(problem)
     text = checksums([wheels[0], sdists[0]])
     sys.stdout.write(text)
-    if args.checksums:
-        args.checksums.write_bytes(text.encode("ascii"))
+    if args.checksums and not problems:
+        # Checksums are a release input, so they exist only for passing artifacts.
+        try:
+            write_atomic(args.checksums, text.encode("ascii"))
+        except OSError as error:
+            print(f"cannot write {args.checksums}: {error}", file=sys.stderr)
+            return 2
+    elif args.checksums:
+        print(f"not writing {args.checksums}: the artifacts failed", file=sys.stderr)
     print("result: FAIL" if problems else "result: PASS")
     return 1 if problems else 0
 

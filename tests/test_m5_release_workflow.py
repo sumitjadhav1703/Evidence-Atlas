@@ -123,11 +123,85 @@ def test_publish_uploads_only_the_attested_build(flow):
         for s in steps
         if str(s.get("uses", "")).startswith("actions/download-artifact@")
     ]
-    assert len(downloads) == 1 and downloads[0]["with"]["name"] == "dist"
+    # The checksums artifact is downloaded only to verify dist/; it lands outside
+    # dist/, the only directory the publish action uploads.
+    by_name = {s["with"]["name"]: s["with"]["path"] for s in downloads}
+    assert by_name == {"dist": "dist", "checksums": "checksums"}
     pypi = [
         s
         for s in steps
         if str(s.get("uses", "")).startswith("pypa/gh-action-pypi-publish@")
     ]
     assert len(pypi) == 1
+    assert pypi[0].get("with", {}).get("packages-dir", "dist/") in {"dist", "dist/"}
     assert "checkout" not in " ".join(str(s.get("uses", "")) for s in steps)
+
+
+# --- Audit H15 and M27 -----------------------------------------------------------
+
+
+def _runs(job) -> str:
+    return "\n".join(step.get("run", "") for step in job.get("steps", []))
+
+
+def test_the_release_build_uses_hash_locked_build_dependencies(flow):
+    script = _runs(flow["jobs"]["build"])
+    assert "--require-hashes" in script and "--only-binary :all:" in script
+    builds = [line for line in script.splitlines() if re.search(r"\buv build\b", line)]
+    assert builds, "the build job must build the artifacts"
+    for line in builds:
+        assert "--no-build-isolation" in line and "--python" in line, line
+    # Build inputs stay outside the checkout so the sdist cannot pick them up.
+    assert "RUNNER_TEMP" in script
+
+
+def test_the_release_gates_lint_format_and_scan_the_installed_bundle(flow):
+    gates = _runs(flow["jobs"]["gates"])
+    assert "ruff check ." in gates and "ruff format --check ." in gates
+    build = _runs(flow["jobs"]["build"])
+    assert "tools/skill_scan.py --installed" in build
+    # The installed scan must run on the built wheel before it is uploaded.
+    steps = flow["jobs"]["build"]["steps"]
+    scan = next(i for i, s in enumerate(steps) if "--installed" in s.get("run", ""))
+    upload = next(
+        i
+        for i, s in enumerate(steps)
+        if str(s.get("uses", "")).startswith("actions/upload-artifact@")
+    )
+    assert scan < upload
+
+
+@pytest.mark.parametrize(
+    ("job", "action"),
+    [
+        ("attest", "actions/attest-build-provenance@"),
+        ("publish", "pypa/gh-action-pypi-publish@"),
+    ],
+)
+def test_checksums_are_verified_before_attest_and_publish(flow, job, action):
+    steps = flow["jobs"][job]["steps"]
+    names = [
+        s["with"]["name"]
+        for s in steps
+        if str(s.get("uses", "")).startswith("actions/download-artifact@")
+    ]
+    assert sorted(names) == ["checksums", "dist"], job
+    verify = next(i for i, s in enumerate(steps) if "sha256sum -c" in s.get("run", ""))
+    target = next(
+        i for i, s in enumerate(steps) if str(s.get("uses", "")).startswith(action)
+    )
+    assert verify < target, job
+    assert "--strict" in steps[verify]["run"]
+
+
+def test_release_setup_uv_never_uses_a_shared_cache(flow):
+    for name, job in flow["jobs"].items():
+        for step in job.get("steps", []):
+            if str(step.get("uses", "")).startswith("astral-sh/setup-uv@"):
+                assert step["with"]["enable-cache"] is False, name
+
+
+def test_release_scripts_never_interpolate_expressions(flow):
+    for name, job in flow["jobs"].items():
+        for step in job.get("steps", []):
+            assert "${{" not in step.get("run", ""), name

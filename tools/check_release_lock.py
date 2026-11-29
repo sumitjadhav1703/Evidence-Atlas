@@ -36,20 +36,27 @@ def run_uv_export(root: Path) -> bytes:
     uv = shutil.which("uv")
     if uv is None:
         raise ExportError("uv is not installed or not on PATH")
-    with tempfile.TemporaryDirectory(prefix="eatlas-lock-") as directory:
-        target = Path(directory) / "export.txt"
-        result = subprocess.run(
-            [uv, *EXPORT_ARGS, "--output-file", str(target)],
-            cwd=root,
-            capture_output=True,
-            text=True,
-            timeout=300,
-            check=False,
-        )
-        if result.returncode != 0:
-            detail = (result.stderr or result.stdout).strip()
-            raise ExportError(f"`{EXPORT_COMMAND}` failed: {detail}")
-        return target.read_bytes()
+    try:
+        with tempfile.TemporaryDirectory(prefix="eatlas-lock-") as directory:
+            target = Path(directory) / "export.txt"
+            result = subprocess.run(
+                [uv, *EXPORT_ARGS, "--output-file", str(target)],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                timeout=300,
+                check=False,
+            )
+            if result.returncode != 0:
+                detail = (result.stderr or result.stdout).strip()
+                raise ExportError(f"`{EXPORT_COMMAND}` failed: {detail}")
+            return target.read_bytes()
+    except subprocess.TimeoutExpired as error:
+        raise ExportError(
+            f"`{EXPORT_COMMAND}` timed out after {error.timeout} seconds"
+        ) from error
+    except OSError as error:
+        raise ExportError(f"`{EXPORT_COMMAND}` could not run: {error}") from error
 
 
 def _decode(data: bytes) -> list[str]:

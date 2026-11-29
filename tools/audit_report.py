@@ -107,17 +107,168 @@ def _canonical(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
+class MarkerError(ValueError):
+    """A PEP 508 environment marker this tool cannot evaluate."""
+
+
+_MARKER_TOKEN = re.compile(
+    r"\s*(?:(?P<string>'[^']*'|\"[^\"]*\")|(?P<op>===|==|!=|<=|>=|~=|<|>)"
+    r"|(?P<paren>[()])|(?P<word>[A-Za-z_][A-Za-z0-9_]*))"
+)
+_VERSION = re.compile(r"\d+(?:\.\d+)*")
+
+
+def marker_environment() -> dict[str, str]:
+    """PEP 508 marker variables for the running interpreter."""
+    import os
+    import platform
+
+    info = sys.implementation.version
+    implementation = f"{info.major}.{info.minor}.{info.micro}"
+    if info.releaselevel != "final":
+        implementation += f"{info.releaselevel[0]}{info.serial}"
+    return {
+        "os_name": os.name,
+        "sys_platform": sys.platform,
+        "platform_machine": platform.machine(),
+        "platform_python_implementation": platform.python_implementation(),
+        "platform_release": platform.release(),
+        "platform_system": platform.system(),
+        "platform_version": platform.version(),
+        "python_version": ".".join(platform.python_version_tuple()[:2]),
+        "python_full_version": platform.python_version(),
+        "implementation_name": sys.implementation.name,
+        "implementation_version": implementation,
+        "extra": "",
+    }
+
+
+def _compare(left: str, op: str, right: str) -> bool:
+    if op == "in":
+        return left in right
+    if op == "not in":
+        return left not in right
+    if op == "===":
+        return left == right
+    if _VERSION.fullmatch(left) and _VERSION.fullmatch(right):
+        a = [int(part) for part in left.split(".")]
+        b = [int(part) for part in right.split(".")]
+        if op == "~=":
+            if len(b) < 2:
+                raise MarkerError(f"'~={right}' needs at least two version parts")
+            return _compare(left, ">=", right) and a[: len(b) - 1] == b[:-1]
+        size = max(len(a), len(b))
+        a, b = a + [0] * (size - len(a)), b + [0] * (size - len(b))
+        left_key, right_key = tuple(a), tuple(b)
+    elif op == "~=":
+        raise MarkerError(f"'~=' needs versions, got {left!r} and {right!r}")
+    else:
+        left_key, right_key = (left,), (right,)
+    return {
+        "==": left_key == right_key,
+        "!=": left_key != right_key,
+        "<": left_key < right_key,
+        "<=": left_key <= right_key,
+        ">": left_key > right_key,
+        ">=": left_key >= right_key,
+    }[op]
+
+
+def evaluate_marker(text: str, environment: dict[str, str] | None = None) -> bool:
+    """Evaluate a PEP 508 marker. Anything outside the grammar raises MarkerError."""
+    environment = marker_environment() if environment is None else environment
+    tokens: list[tuple[str, str]] = []
+    position = 0
+    text = text.strip()
+    while position < len(text):
+        match = _MARKER_TOKEN.match(text, position)
+        if not match or match.end() == position:
+            raise MarkerError(f"cannot parse marker {text!r}")
+        kind = match.lastgroup or ""
+        tokens.append((kind, match.group(kind)))
+        position = match.end()
+        if not text[position:].strip():
+            break
+    index = 0
+
+    def peek() -> tuple[str, str]:
+        return tokens[index] if index < len(tokens) else ("end", "")
+
+    def take() -> tuple[str, str]:
+        nonlocal index
+        token = peek()
+        index += 1
+        return token
+
+    def value() -> str:
+        kind, word = take()
+        if kind == "string":
+            return word[1:-1]
+        if kind == "word" and word in environment:
+            return environment[word]
+        raise MarkerError(f"unknown marker value {word!r} in {text!r}")
+
+    def expression() -> bool:
+        if peek() == ("paren", "("):
+            take()
+            result = either()
+            if take() != ("paren", ")"):
+                raise MarkerError(f"unbalanced parentheses in {text!r}")
+            return result
+        left = value()
+        kind, op = take()
+        if (kind, op) == ("word", "not") and peek() == ("word", "in"):
+            take()
+            op = "not in"
+        elif not (kind == "op" or (kind, op) == ("word", "in")):
+            raise MarkerError(f"expected a comparison in {text!r}")
+        return _compare(left, op, value())
+
+    def both() -> bool:
+        result = expression()
+        while peek() == ("word", "and"):
+            take()
+            result = expression() and result
+        return result
+
+    def either() -> bool:
+        result = both()
+        while peek() == ("word", "or"):
+            take()
+            result = both() or result
+        return result
+
+    result = either()
+    if index != len(tokens):
+        raise MarkerError(f"unexpected text in marker {text!r}")
+    return result
+
+
 def load_pins(path: Path) -> dict[str, str]:
-    """Return canonical package name to version for each `name==version` line."""
+    """Return canonical package name to version for each `name==version` line.
+
+    A pin whose PEP 508 marker is false here is skipped: pip-audit does not
+    audit it on this platform either.
+    """
     try:
         text = path.read_text(encoding="utf-8")
-    except OSError as error:
+    except (OSError, UnicodeDecodeError) as error:
         raise AuditUnavailable(f"cannot read {path}: {error}") from error
     pins = {}
     for line in text.splitlines():
         match = PIN.match(line)
-        if match:
-            pins[_canonical(match.group(1))] = match.group(2)
+        if not match:
+            continue
+        _, separator, marker = line.partition(";")
+        marker = marker.strip().removesuffix("\\").strip()
+        if separator and marker:
+            try:
+                applies = evaluate_marker(marker)
+            except MarkerError as error:
+                raise AuditUnavailable(f"{path.name}: {error}") from error
+            if not applies:
+                continue
+        pins[_canonical(match.group(1))] = match.group(2)
     if not pins:
         raise AuditUnavailable(f"no pinned packages found in {path}")
     return pins
@@ -204,7 +355,7 @@ def main(argv: Sequence[str] | None = None, today: date | None = None) -> int:
         return 2
     try:
         text = args.report.read_text(encoding="utf-8")
-    except OSError as error:
+    except (OSError, UnicodeDecodeError) as error:
         print(f"audit unavailable: cannot read {args.report}: {error}", file=sys.stderr)
         return 2
     try:

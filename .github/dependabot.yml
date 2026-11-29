@@ -12,6 +12,14 @@ updates:
     cooldown:
       default-days: 14
     open-pull-requests-limit: 5
+    # One pull request for all minor and patch updates; majors stay separate.
+    groups:
+      uv-minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
     labels:
       - "dependencies"
   - package-ecosystem: "github-actions"
@@ -21,5 +29,13 @@ updates:
     cooldown:
       default-days: 14
     open-pull-requests-limit: 5
+    # One pull request for all minor and patch updates; majors stay separate.
+    groups:
+      github-actions-minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
     labels:
       - "dependencies"

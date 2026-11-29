@@ -1,0 +1,150 @@
+# Wave 5, task 1: release tooling, CI and skill scanner
+
+Branch `fix/wave5-task1-release-scanner`, based on `main` at `fc47009`. Audit items H14, H15, H16, H17, H18, M23, M24, M25, M26, M27, the version items of M28, L12, L13, L14, L15, L16 and the tools and CI bullets of Section 10 in [the audit](../audit/evidence-atlas-audit.md).
+
+Environment: macOS 27.2.1 (arm64), Python 3.13.14 (uv-managed `.venv`), uv 0.12.5, Claude Code 2.1.332. The real install smokes used Python 3.12 through `uv run --no-project --python 3.12`.
+
+## Method
+
+Every regression test was written first and run against the unmodified code. The table lists the failure each one produced. A test that passed before the fix stays as a guard and is marked NOT_REPRODUCED. Workflow YAML runs only on GitHub, so tests parse it and assert the required properties, `bash -n` checks every `run:` block, and the retry and checksum scripts were run locally with stubbed commands.
+
+New test files: `tests/test_m7_skill_scan.py`, `tests/test_m7_tools.py`, `tests/test_m7_versioning.py`, `tests/test_m7_workflows.py`. Extended: `tests/test_m5_release_workflow.py`, `tests/test_distribution_metadata.py`.
+
+## Findings and observed failures
+
+| Finding | Test (in `tests/`) | Observed before the fix | Status |
+| --- | --- | --- | --- |
+| H14 | `test_m7_tools.py::test_install_smoke_reads_version_and_skill_count_from_the_wheel`, `::test_install_smoke_version_check_matches_the_whole_version`, `::test_install_smoke_real_wheel_metadata_matches_pyproject` | `AttributeError: ... no attribute 'wheel_version'` / `'reports_version'` | FIXED |
+| H14, M28 | `test_m7_versioning.py::test_no_hardcoded_project_version[...]` | failed for `tools/install_smoke.py`, `ci.yml`, `test_agent_hosts.py`, `test_m5_artifacts.py`, `test_m5_launchers.py`; `::test_install_smoke_has_no_fixed_skill_file_count` failed on `SKILL_FILES = 9` | FIXED |
+| H14 | 0.1.1 wheel run through `main`'s `tools/install_smoke.py` | `FAIL --version: eatlas, version 0.1.1` and `FAIL skill launcher`, `result: FAIL` | FIXED |
+| H14 | `test_m7_workflows.py::test_install_smoke_resolves_the_wheel_by_pattern` | `ci.yml` spelled `evidence_atlas-0.1.0-py3-none-any.whl` | FIXED |
+| H15 | `test_m5_release_workflow.py::test_the_release_build_uses_hash_locked_build_dependencies`; `test_m7_workflows.py::test_ci_builds_use_hash_locked_build_dependencies[artifacts|install-smoke]` | no `--require-hashes` / `--no-build-isolation` in those jobs | FIXED |
+| H15 | `test_m5_release_workflow.py::test_checksums_are_verified_before_attest_and_publish[attest|publish]` | no `checksums` download and no `sha256sum -c` | FIXED |
+| M27 | `test_m5_release_workflow.py::test_the_release_gates_lint_format_and_scan_the_installed_bundle` | no `ruff check .` in the gates job | FIXED |
+| H16 | `test_m7_skill_scan.py::test_backslash_continuation_inside_a_word_is_joined_without_a_space` (3 cases) | `assert 1 == 0`-style: exit 0, no findings for `cu\` + `rl ... \| ba\` + `sh` | FIXED |
+| H16 | `::test_powershell_backtick_continuations_are_joined[powershell...-enc]` | no finding | FIXED |
+| H16 | `::test_powershell_backtick_continuations_are_joined[pwsh...-EncodedCommand]` | passed (the second `-EncodedCommand` rule matches the physical line) | NOT_REPRODUCED, guard |
+| H16 | `::test_launcher_checks_run_on_logical_lines` (3 cases) | no `launcher_network` for `cu\` + `rl --version`, `w\` + `get`, `ht\` + `tps://` | FIXED |
+| H16 | `::test_a_closing_inline_code_backtick_is_not_a_continuation` | passed | guard against a new false positive |
+| H17 | `::test_pipe_and_substitution_bypasses_are_reported` | no finding for `\| sudo -u root sh`, `\| "sh"`, `\| (sh)`, `\| 'bash' -s`, `\| sudo -u root -g wheel /bin/bash`, `bash -lc "$(curl`, `python3 -c "$(curl`, `` sh -c "`curl` ``, `` bash -c `curl ``, `bash <(/usr/bin/curl` | FIXED |
+| H17 | same test: `xargs -I{} sh`, `zsh -c "$(wget`, `source <( curl`, `eval "$(curl` | passed | NOT_REPRODUCED, guards |
+| H17 | `::test_encoded_payload_prefixes_and_combined_flags_are_reported` | no finding for `-en`, `-enco`, `-encodedc`, `-EncodedComm`, `--encodedcommand`, `base64 -di`, `-id`, `-Dd` | FIXED |
+| H17 | `::test_every_runner_package_must_be_exactly_pinned` (15 cases) | no finding for `pip install safe==1.0.0 unpinned-pkg`, `uvx unpinned --flag a==b`, `npx pkg@1` and the rest | FIXED |
+| H17 | `::test_fully_pinned_runner_commands_stay_clean` (13), `::test_a_pinned_runner_in_a_sentence_stays_clean`, `::test_other_powershell_and_base64_flags_stay_clean` (4) | passed | guards against new false positives |
+| H18 | `::test_more_two_step_download_and_run_forms_are_reported` (8 cases) | no finding for `/usr/bin/curl -o`, `curl.exe -o`, `C:\tools\wget.exe -O`, `python3 -W ignore p.py`, `sudo -u root ./p.sh`, `sudo -u root sh p.sh`, `\| tee p.sh`, `\| sudo tee -a` | FIXED |
+| H18 | `::test_two_step_forms_that_run_something_else_stay_clean` (4) | passed | guards |
+| M24 | `::test_a_launcher_file_scanned_directly_gets_the_launcher_check` | exit 0: no `launcher_network` when the scan root is the script or `scripts/` | FIXED |
+| M24 | `::test_frontmatter_description_rejects_decimal_and_hex_entities[&#60;b&#62;, &#062;]` | exit 0 | FIXED |
+| M24 | same test `[&#x3C;x&#X3e;, &#x003c;x]`; `::test_documentation_scanned_directly_is_not_a_launcher` | passed | NOT_REPRODUCED, guards |
+| L12 | `::test_eval_in_markdown_prose_is_not_a_finding` (3 cases) | exit 1, `download_execute: uses eval` on prose | FIXED |
+| L12 | `::test_eval_in_code_is_still_a_finding` (5 cases) | passed | guards |
+| Sec. 10 | `::test_a_symlinked_directory_is_reported_and_not_followed`, `::test_printable_non_ascii_text_is_allowed` | passed | NOT_REPRODUCED, guards for the `os.walk` and `_SUSPECT_CHAR` changes |
+| M25 | `test_m7_tools.py::test_a_dot_member_in_the_sdist_does_not_crash` | `IndexError: tuple index out of range` | FIXED |
+| M25 | `::test_duplicate_wheel_members_are_reported` | `['differs evidence_atlas/cli.py', 'differs evidence_atlas/cli.py']`, no duplicate report | FIXED |
+| M25 | `::test_checksums_are_written_only_when_the_artifacts_pass` | `SHA256SUMS` written on FAIL | FIXED |
+| M25 | `::test_checksums_stream_large_files` | passed | guard for `hashlib.file_digest` |
+| M26 | `::test_a_failed_bin_dir_lookup_is_a_failed_step_not_a_crash` | `ValueError: 'eatlas' is not in the subpath of '/var/folders/...'` | FIXED |
+| M26 | `::test_a_bin_dir_reported_through_a_symlinked_alias_is_accepted` | `ValueError: '/private/var/.../alias/bin/eatlas' is not in the subpath of '/var/...'` (the macOS case, reproduced for real) | FIXED |
+| M26 | `::test_an_unexpected_error_still_writes_the_report`, `::test_an_os_error_still_writes_the_report` | `ValueError: boom` uncaught; `FileNotFoundError` on the missing `--out` file | FIXED |
+| M26 | `::test_a_pin_whose_marker_does_not_apply_is_not_required` | exit 2, `the report does not cover these pinned packages: colorama==0.4.6` | FIXED |
+| M26 | `::test_an_unparseable_marker_makes_the_audit_unavailable`, `::test_marker_evaluation` (7) | `assert 0 == 2`; `AttributeError: ... 'evaluate_marker'` | FIXED |
+| M26 | `::test_a_pin_whose_marker_applies_is_still_required` | passed | guard |
+| M26 | `::test_a_non_utf8_report_is_audit_unavailable`, `::test_non_utf8_requirements_are_audit_unavailable` | `UnicodeDecodeError` traceback | FIXED |
+| L13 | `::test_export_timeouts_and_os_errors_exit_two` (2) | `subprocess.TimeoutExpired` and `PermissionError` propagated | FIXED |
+| L14 | `::test_rerunning_with_the_same_packs_directory_succeeds` | second run `assert 2 == 0` (FileExistsError caught as OSError) | FIXED |
+| L14 | `::test_an_unwritable_out_path_exits_two` | `IsADirectoryError` traceback | FIXED |
+| L14 | `::test_a_failing_capture_reports_its_stderr` | `assert 'capture exploded here' in ''` | FIXED |
+| L15 | `::test_colliding_lane_names_are_an_error` | `assert 0 == 2` (lanes silently merged) | FIXED |
+| L15 | `::test_malformed_inner_manifest_entries_are_errors` (6) | `AttributeError: 'str'/'list' object has no attribute 'get'`, or exit 1 | FIXED |
+| L16 | `::test_probe_fails_when_uv_tool_dir_fails` | `AttributeError: ... 'ProbeError'` (empty output became `.`) | FIXED |
+| L16 | `::test_probe_scrubs_virtualenv_and_python_variables` | `DID NOT RAISE`: probe continued with `.` and leaked `VIRTUAL_ENV` | FIXED |
+| Sec. 10 CI | `test_m7_workflows.py::test_pull_request_runs_cancel_superseded_runs`, `::test_every_setup_uv_keeps_its_pin_and_caches_on_the_lock`, `::test_ruff_runs_once_and_not_in_every_test_lane`, `::test_pip_audit_retries_only_when_the_audit_is_unavailable`, `::test_dependabot_groups_minor_and_patch_updates` | `KeyError: 'concurrency'`, `enable-cache` false, ruff in the test job, no retry loop, no groups | FIXED |
+| Sec. 10 CI | `::test_the_twelve_test_lanes_are_unchanged`, `::test_workflows_parse_and_never_interpolate_expressions_into_scripts` | passed | guards |
+| M23 | `test_distribution_metadata.py::test_runtime_dependencies_are_next_major_ranges_not_pins`, `::test_runtime_dependencies_are_exactly_the_direct_imports` | `aiohappyeyeballs==2.7.1 must be '>=<locked>,<<next major>'` | FIXED |
+
+## Changes
+
+`tools/skill_scan.py`:
+
+- Continuations: a backslash-newline joins with no space, as the shell does. A trailing pipe and a PowerShell backtick that follows whitespace join with a space. A backtick right after a word is closing Markdown inline code and does not join. `_launcher_findings()` checks physical lines, then any logical line that spans lines with no physical finding.
+- Pipe targets are tokenized instead of matched by one regex. Each stage after a download is read word by word: quotes and parentheses are stripped, assignments and wrappers (`sudo`, `env`, `xargs`, `doas` and others) are skipped, and so are their flags and flag values. The stage is a finding when the program is a shell or interpreter. The scan is linear in the line length.
+- Command substitution: `eval`, `source`, shells and interpreters with up to 8 flags, then `$(` or a backtick, then a path-prefixed `curl` or `wget`. Process substitution accepts a path prefix.
+- `-EncodedCommand`: every unambiguous prefix, `-ec`, one or two dashes, or `/` after whitespace. `base64`: `-d`, `-D`, `--decode` and combined short flags such as `-di`.
+- Runner pins: every package argument must be exact. Install runners treat every positional word as a package. Exec runners (`uvx`, `npx`, `pipx run` and others) take the package from `--from`, `--spec` or `-p`, or else from the first positional word. Python packages need `==`/`===` without wildcards, a uv `@version`, or a `.whl`. npm packages need a full `@X.Y.Z`. Known value options such as `--python` and `-c` are skipped. An unknown option is treated as taking no value, so a value it might take is checked as a package (fail closed). A command ends at a separator, a redirect, a comment, or a word ending in `,;:)` or a sentence period.
+- Two-step tracking: downloader names drop the directory and `.exe`. `run_targets()` skips wrapper option values and returns every non-flag word after an interpreter. `| tee FILE` and `> FILE` in a pipeline stage after a download count as saved files.
+- `eval`: in Markdown files only fenced code blocks and inline code spans count. Every other file type is still checked as code.
+- M24: a file counts as a launcher when `scripts` is in its scan-relative folders, when its resolved parent folder is `scripts`, or when `scripts` appears below the last `skills` folder of its resolved path. A checkout that sits under some unrelated `scripts/` folder therefore does not turn every document into a launcher. `MARKUP` is `[<>]|&lt;|&gt;|&#x0*3[ce];|&#0*6[02];`, case-insensitive.
+- Section 10: `_SUSPECT_CHAR` (`[^\x20-\x7e\t\r\n]`) replaces the per-character loop. The escape scan runs only on lines with `\u` or `\U`. The base64 scan runs only on lines of at least 200 characters. `os.walk(followlinks=False)` lists symlinked folders as entries and does not enter them.
+
+Other tools:
+
+- `tools/install_smoke.py`: the version comes from the wheel's `*.dist-info/METADATA`, and the bundled skill file count from the wheel's `evidence_atlas/_bundled_skill/` entries. `--version` and the launcher must print that exact version (`0.1.10` does not match `0.1.1`). A failed or empty `uv tool dir --bin` is a failed step. Paths are compared after both sides are resolved. A missing `SKILL.md` is a failed step. Any `OSError`, `ValueError` or `SubprocessError` becomes a failed step, and `--out` is still written (exit 2).
+- `tools/check_artifacts.py`: ignores the `.` tar member and reports duplicate ZIP names. It writes `SHA256SUMS` only on PASS, atomically (temp file, fsync, `os.replace`, mode 0644), and streams hashes with `hashlib.file_digest`.
+- `tools/audit_report.py`: evaluates PEP 508 markers on requirement lines with a small built-in evaluator (no `packaging` import, so the result does not depend on the runner). An unparseable marker means the audit is unavailable (exit 2). Non-UTF-8 report or requirements files mean the same.
+- `tools/check_release_lock.py`: `TimeoutExpired` and `OSError` exit 2.
+- `tools/determinism_manifest.py`: prints the stderr of a failing capture. `--packs` replaces each case folder, so a rerun leaves no stale files. `--out` is written atomically inside the error handling.
+- `tools/determinism_compare.py`: two folders that map to one lane name are an error, and each case and file entry is type-checked.
+- `tools/probe_uv_tool.py`: a non-zero or empty `uv tool dir` raises `ProbeError` (exit 2). It drops `VIRTUAL_ENV`, `UV_PROJECT_ENVIRONMENT`, `CONDA_PREFIX` and every `PYTHON*` variable.
+
+Workflows:
+
+- `ci.yml`: top-level `concurrency` cancels superseded pull request runs only. Every `setup-uv` step keeps SHA `c771a70e…` and enables the cache keyed on `uv.lock`. A new `lint` job runs `ruff check` and `ruff format --check` once, and the 12 test lanes no longer run ruff (their matrix is unchanged). The `artifacts` and `install-smoke` jobs build with `--no-build-isolation` from a venv in `$RUNNER_TEMP` filled by `uv pip install --only-binary :all: --require-hashes`. `install-smoke` finds the wheel with a quoted glob (`"$RUNNER_TEMP"/dist/evidence_atlas-*.whl`, safe for Windows backslashes) and requires exactly one match. The audit retries up to 3 times only when `audit_report.py` exits 2 (audit unavailable). Findings (exit 1) are never retried.
+- `release.yml`: the gates run `ruff check .` and `ruff format --check .` and use the same audit retry. The build installs hash-locked build dependencies into `$RUNNER_TEMP/build-venv` and runs `uv build --python … --no-build-isolation`. It then installs the built wheel into that venv, runs `skill_scan.py --installed`, and checks `sha256sum -c --strict` before upload. `attest` and `publish` download `checksums` into `checksums/`, outside `dist/`. Both check that the count of non-hidden files in `dist/` equals the `SHA256SUMS` line count, then run `sha256sum -c --strict`, before the attest or publish action. `setup-uv` keeps `enable-cache: false` in the release workflow, so no shared cache feeds a release. Permissions, SHA pins and the absence of `${{ }}` in `run:` are unchanged, and tests assert them.
+- `dependabot.yml`: each ecosystem groups minor and patch updates. Majors stay separate PRs.
+
+## 0.1.1 bump simulation
+
+This ran in `$TMPDIR/w5/bump-sim`, an rsync copy of the worktree without `.git` or `.venv`; the worktree was not modified. In the copy, `0.1.0` became `0.1.1` in `pyproject.toml`, the four `plugin.json` files, `.cursor-plugin/marketplace.json`, both `SKILL.md` files, `run.sh`, `run.ps1`, `README.md` and every `docs/**/*.md`. `CHANGELOG.md` pins changed and a `## [0.1.1]` section was added. Then `uv lock` and `uv lock --check` ran.
+
+- `eatlas --version` → `eatlas, version 0.1.1`.
+- Version and install-smoke tests (`test_m7_versioning.py`, `test_m7_tools.py`, `test_m5_install_smoke.py`, `test_m5_release.py`, `test_m5_artifacts.py`, `test_m5_launchers.py`, `test_m5_release_workflow.py`, `test_agent_hosts.py`, `test_distribution_metadata.py`): 114 passed, 9 skipped (host tests are opt-in).
+- `uv build`, then `check_artifacts.py`: PASS with `evidence_atlas-0.1.1-py3-none-any.whl`. The CI glob snippet resolved that wheel.
+- Real `tools/install_smoke.py` on the 0.1.1 wheel: every step passed (`wheel metadata: version 0.1.1, 9 bundled skill files`, `--version: expected 0.1.1`, `setup --yes … skill files=18 expected=18`, `skill launcher: … 0.1.1`). The same wheel through `main`'s `install_smoke.py` failed `--version` and `skill launcher`.
+- Full offline suite on the copy: 853 passed, 11 skipped, 5 failed. All 5 failures are in tests outside this task's ownership that still hardcode `0.1.0`: `test_distribution_marketplace.py::test_launchers_name_the_pinned_cli_install_and_never_download` (`INSTALL = "uv tool install evidence-atlas==0.1.0"`), `test_distribution_readme.py::test_local_wheel_instructions_live_only_in_development` (line 137), and `test_release_doc.py` (3 tests, lines 78–131). They need the same derivation before a real bump.
+
+## Dependencies, lock and audit (M23)
+
+Every runtime dependency is imported directly by `src/evidence_atlas` (checked with `ast` over all modules: `aiohappyeyeballs` in `netguard.py`, `multidict` in `fetch.py`, `yarl` in `fetch.py`, `crawl.py`, `netguard.py`, `robots.py` and `frontier.py`). No pin was transitive-only, so none was dropped. Each `==X.Y.Z` became `>=X.Y.Z,<X+1`, as the task policy requires (not `~=`): `aiohappyeyeballs>=2.7.1,<3`, `aiohttp>=3.14.5,<4`, `click>=8.5.1,<9`, `lxml>=6.1.3,<7`, `markdown-it-py>=4.3.0,<5`, `multidict>=7.2.1,<8`, `platformdirs>=4.14.5,<5`, `pydantic>=2.14.3,<3`, `python-docx>=1.2.0,<2`, `tld>=0.13.2,<1`, `trafilatura>=2.3.1,<3`, `yarl>=1.25.1,<2`.
+
+- `uv lock`: only the 12 recorded `specifier` strings changed. No package version or hash changed. `uv lock --check`: OK.
+- `uv export --locked --no-dev --no-emit-project --no-header --output-file requirements-release.txt`: byte-identical to the previous file (`cmp`), so it is not part of the diff.
+- `python3 tools/check_release_lock.py`: `OK … (36 pins)`.
+- Fresh-cache audit (`pip-audit 2.10.1`, `--cache-dir "$(mktemp -d)"`, network available): pip-audit exit 0, "No known vulnerabilities found". `audit_report.py`: 36 audited, 0 skipped, 36 pinned covered, 0 vulnerabilities, `result: PASS`.
+- `tests/test_distribution_metadata.py` and `tests/test_m4_release_lock.py` asserted no exact dependency pins before this change, so neither needed a pin update. `test_distribution_metadata.py` now asserts the range shape: lower bound equal to the `uv.lock` version, upper bound the next major. It also asserts that the declared names equal the third-party imports of `src/`.
+
+## Gates (worktree root)
+
+| Command | Result |
+| --- | --- |
+| `uv lock --check` | OK (95 packages) |
+| `uv run --locked ruff check .` | All checks passed |
+| `uv run --locked ruff format --check .` | 119 files already formatted |
+| `uv run --locked pytest -q -W error --ignore=tests/test_m2_collect.py` | 858 passed, 11 skipped (main: 699 passed, 11 skipped; +159 new tests) |
+| `uv run --locked pytest -q -W error tests/test_m2_collect.py` | 5 passed (loopback bound locally) |
+| `python3 tools/check_release_lock.py` | OK (36 pins) |
+| `python3 tools/skill_scan.py --format text` | 16 files, 0 findings, PASS |
+| `skill_scan.py --installed` with a Python 3.12 venv holding the built wheel | 25 files, 0 findings, PASS |
+| `uv run --locked python tools/determinism_manifest.py --out "$TMPDIR/det-t11.json"` | 24 cases, every exit code 0 |
+| `uv build --out-dir "$TMPDIR/dist-t11" && python3 tools/check_artifacts.py "$TMPDIR/dist-t11"` | PASS |
+| Real `tools/install_smoke.py` on the 0.1.0 wheel (constraints copied to a path without spaces) | every step PASS |
+| `git diff --check` | clean |
+| `claude plugin validate .` | Validation passed |
+| `bash -n` on every `run:` block of both workflows | no syntax errors |
+| Audit retry loop with stubbed `uv`/`python3` (both workflows) | outcomes 2,2,0 → exit 0 after 3 runs; 2,2,2 → exit 2 after 3; 1 → exit 1 after 1; 2,1 → exit 1 after 2 |
+| `attest`/`publish` checksum blocks on a real build | intact → 0 (with uv's `dist/.gitignore` present); extra `dist/extra.whl` → 1; one byte appended to the wheel → 1 |
+
+On this machine, plain `python3` is Homebrew Python 3.15 without `evidence_atlas`. With it, `python3 tools/determinism_manifest.py` writes a manifest in which every case exits 1. The new stderr reporting now prints `No module named evidence_atlas` for each case. The gate above uses the locked environment, which matches how CI runs it (`uv run --no-sync python …`).
+
+## Only CI can verify
+
+- The workflows on GitHub runners: `concurrency` cancellation, `setup-uv` cache restore and save, the new `lint` job, hash-locked `--no-build-isolation` builds on Windows and both macOS images, the install-smoke wheel glob on Windows Git Bash, and the 12 test lanes plus `determinism-compare` after ruff left them.
+- `release.yml` end to end: tag gate, build venv, the installed-bundle scan, artifact upload and download, `sha256sum -c --strict` before attest and publish, attestation and trusted publishing. No tag, release or publish was run.
+- Dependabot grouping takes effect only from the default branch.
+- The multi-OS and multi-Python requirement of M27 still rests on `ci.yml` being green for the tagged commit. `release.yml` does not re-run the matrix.
+
+## Untested or open
+
+- A `--constraints` path that contains spaces makes `uv tool install` fail with ``File not found: `/Users/sumitjadhav/Frontier` `` on both `main` and this branch. CI paths have no spaces. The cause looks like uv's handling of the path, not this repository, and it was not investigated further.
+- The stricter runner rule treats every word after a runner, up to a separator or sentence punctuation, as a package. Prose such as `pip install x==1 and restart` without backticks or punctuation is now a finding. The shipped skills have no such line.
+- `tld>=0.13.2,<1` follows the next-major policy literally. A 0.x minor release of `tld` may break compatibility within that range.
+- The PEP 508 evaluator covers the standard grammar and variables. A marker outside it fails closed (exit 2) rather than being guessed.

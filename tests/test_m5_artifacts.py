@@ -6,13 +6,16 @@ import io
 import shutil
 import subprocess
 import tarfile
+import tomllib
 import zipfile
 from pathlib import Path
 
 import pytest
 from _tools import ROOT, load_tool
 
-VERSION = "0.1.0"
+VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
+    "project"
+]["version"]
 WHEEL = f"evidence_atlas-{VERSION}-py3-none-any.whl"
 SDIST = f"evidence_atlas-{VERSION}.tar.gz"
 DIST_INFO = f"evidence_atlas-{VERSION}.dist-info"
@@ -128,8 +131,8 @@ def test_a_complete_sdist_passes(tool, tmp_path):
         "audit.json",
         "packs/article.html/INDEX.md",
         ".env",
-        "first/evidence_atlas-0.1.0-py3-none-any.whl",
-        "out/evidence_atlas-0.1.0.tar.gz",
+        f"first/{WHEEL}",
+        f"out/{SDIST}",
         "SHA256SUMS",
     ],
 )
@@ -146,7 +149,7 @@ def test_a_missing_required_sdist_file_is_reported(tool, tmp_path):
 def test_an_sdist_entry_outside_its_top_folder_is_reported(tool, tmp_path):
     sdist = tmp_path / SDIST
     with tarfile.open(sdist, "w:gz") as archive:
-        for name in ["evidence_atlas-0.1.0/PKG-INFO", "../escape.txt", "/abs.txt"]:
+        for name in [f"evidence_atlas-{VERSION}/PKG-INFO", "../escape.txt", "/abs.txt"]:
             info = tarfile.TarInfo(name)
             info.size = 1
             archive.addfile(info, io.BytesIO(b"x"))

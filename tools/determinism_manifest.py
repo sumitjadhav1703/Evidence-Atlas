@@ -77,6 +77,13 @@ def _run_capture(
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         raise CaptureError(f"cannot run {' '.join(command[:4])}: {error}") from error
+    if result.returncode != 0:
+        # The manifest records only the exit code; the reason goes to stderr.
+        detail = (result.stderr or b"").decode("utf-8", "replace").strip()[-2000:]
+        print(
+            f"capture into {run.name} exited {result.returncode}: {detail or '(no stderr)'}",
+            file=sys.stderr,
+        )
     return result.returncode
 
 
@@ -168,19 +175,38 @@ def main(argv: Sequence[str] | None = None) -> int:
                 for name, (_, run) in cases.items():
                     if run.is_dir():
                         safe = re.sub(r"[^A-Za-z0-9._-]", "_", name)
-                        shutil.copytree(run, args.packs / safe)
+                        copy_pack(run, args.packs / safe)
+        data = serialize(manifest)
+        if args.out:
+            write_atomic(args.out, data)
+            print(f"wrote {args.out} ({len(manifest['cases'])} cases)")
+        else:
+            sys.stdout.buffer.write(data)
     except (CaptureError, OSError) as error:
         print(f"determinism manifest failed: {error}", file=sys.stderr)
         return 2
-    data = serialize(manifest)
-    if args.out:
-        args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_bytes(data)
-        cases = len(manifest["cases"])
-        print(f"wrote {args.out} ({cases} cases)")
-    else:
-        sys.stdout.buffer.write(data)
     return 0
+
+
+def copy_pack(run: Path, target: Path) -> None:
+    """Replace this case's previous copy, so a rerun never mixes old and new files."""
+    if target.is_symlink() or target.is_file():
+        raise CaptureError(f"{target} exists and is not a pack directory")
+    if target.is_dir():
+        shutil.rmtree(target)
+    shutil.copytree(run, target)
+
+
+def write_atomic(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_dir():
+        raise IsADirectoryError(f"{path} is a directory")
+    staged = path.with_name(f".{path.name}.tmp-{os.getpid()}")
+    try:
+        staged.write_bytes(data)
+        os.replace(staged, path)
+    finally:
+        staged.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
