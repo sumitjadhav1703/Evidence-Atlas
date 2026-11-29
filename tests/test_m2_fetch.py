@@ -1347,3 +1347,194 @@ def test_review_gzip_in_one_byte_chunks_still_decodes() -> None:
 def test_review_invalid_deflate_still_raises() -> None:
     with pytest.raises(zlib.error):
         _read_bytewise(b"\xff" * 64, "deflate")
+
+
+# =====================================================================
+# Audit Wave 5 · Task 5.2 (H21, COVERAGE_ADDED): every decompression branch
+# and failure path in src/evidence_atlas/http_body.py.
+# =====================================================================
+
+
+def _raw_deflate(payload: bytes) -> bytes:
+    compressor = zlib.compressobj(wbits=-zlib.MAX_WBITS)
+    return compressor.compress(payload) + compressor.flush()
+
+
+def _compressor(kind: str):
+    wbits = {"gzip": 16 + zlib.MAX_WBITS, "zlib": zlib.MAX_WBITS}.get(
+        kind, -zlib.MAX_WBITS
+    )
+    return zlib.compressobj(9, zlib.DEFLATED, wbits)
+
+
+_H21_ENCODERS = {
+    "gzip": ("gzip", lambda p: gzip.compress(p, mtime=0)),
+    "zlib": ("deflate", zlib.compress),
+    "raw": ("deflate", _raw_deflate),
+}
+
+
+@pytest.mark.parametrize("chunking", ["whole", "bytewise"])
+@pytest.mark.parametrize("kind", sorted(_H21_ENCODERS))
+def test_h21_each_encoding_decodes_whole_and_bytewise(kind, chunking) -> None:
+    encoding, encode = _H21_ENCODERS[kind]
+    payload = b"synthetic H21 observations " * 40
+    reader = _read_payload if chunking == "whole" else _read_bytewise
+    assert reader(encode(payload), encoding) == (payload, False)
+
+
+@pytest.mark.parametrize("chunking", ["whole", "bytewise"])
+def test_h21_concatenated_gzip_members_decode_in_order(chunking) -> None:
+    first, second, third = b"member one; " * 30, b"member two; " * 30, b"three"
+    body = b"".join(gzip.compress(part, mtime=0) for part in (first, second, third))
+    reader = _read_payload if chunking == "whole" else _read_bytewise
+    assert reader(body, "gzip") == (first + second + third, False)
+
+
+@pytest.mark.parametrize("kind", sorted(_H21_ENCODERS))
+@pytest.mark.parametrize("cut", [1, 4, 9])
+def test_h21_truncated_streams_raise(kind, cut) -> None:
+    encoding, encode = _H21_ENCODERS[kind]
+    body = encode(b"synthetic truncated observations " * 40)
+    with pytest.raises(zlib.error):
+        _read_payload(body[:-cut], encoding)
+
+
+def test_h21_truncated_stream_reports_the_missing_checksum() -> None:
+    body = gzip.compress(b"synthetic observations " * 40, mtime=0)
+    with pytest.raises(zlib.error, match="ended before its checksum"):
+        _read_payload(body[:-4], "gzip")
+
+
+@pytest.mark.parametrize("kind", ["gzip", "zlib"])
+def test_h21_corrupt_checksummed_streams_raise(kind) -> None:
+    encoding, encode = _H21_ENCODERS[kind]
+    body = bytearray(encode(b"synthetic corrupt observations " * 40))
+    middle = len(body) // 2
+    body[middle : middle + 8] = bytes(b ^ 0xFF for b in body[middle : middle + 8])
+    with pytest.raises(zlib.error):
+        _read_payload(bytes(body), encoding)
+
+
+def test_h21_raw_deflate_with_a_reserved_block_type_raises() -> None:
+    body = bytearray(_raw_deflate(b"synthetic corrupt observations " * 40))
+    body[0] |= 0b111  # BFINAL=1, BTYPE=11 (reserved, RFC 1951 section 3.2.3)
+    with pytest.raises(zlib.error):
+        _read_payload(bytes(body), "deflate")
+
+
+def test_h21_raw_deflate_has_no_checksum_so_parsable_corruption_is_accepted() -> None:
+    """Documents a format limit: RFC 1951 carries no checksum. A corrupted raw
+    stream that still parses decodes to different bytes without an error."""
+    payload = b"synthetic corrupt observations " * 40
+    body = bytearray(_raw_deflate(payload))
+    middle = len(body) // 2
+    body[middle : middle + 8] = bytes(b ^ 0xFF for b in body[middle : middle + 8])
+    decoded, capped = _read_payload(bytes(body), "deflate")
+    assert decoded != payload and capped is False
+
+
+@pytest.mark.parametrize("kind", ["zlib", "raw"])
+@pytest.mark.parametrize("chunking", ["whole", "bytewise"])
+def test_h21_bytes_after_the_deflate_end_raise(kind, chunking) -> None:
+    encoding, encode = _H21_ENCODERS[kind]
+    body = encode(b"synthetic observations " * 40) + b"trailing bytes"
+    reader = _read_payload if chunking == "whole" else _read_bytewise
+    with pytest.raises(zlib.error):
+        reader(body, encoding)
+
+
+def test_h21_zlib_trailing_bytes_name_the_cause() -> None:
+    body = zlib.compress(b"synthetic observations " * 40) + b"junk"
+    with pytest.raises(zlib.error, match="Bytes follow the end"):
+        _read_payload(body, "deflate")
+
+
+def test_h21_garbage_after_a_gzip_member_raises() -> None:
+    body = gzip.compress(b"synthetic observations", mtime=0) + b"not a gzip member"
+    with pytest.raises(zlib.error):
+        _read_payload(body, "gzip")
+
+
+@pytest.mark.parametrize("kind", sorted(_H21_ENCODERS))
+def test_h21_decompression_bomb_output_is_capped_at_the_limit(kind) -> None:
+    encoding, encode = _H21_ENCODERS[kind]
+    payload = b"\0" * (32 * 1024 * 1024)
+    body = encode(payload)
+    assert len(body) < 64 * 1024
+    decoded, capped = _read_payload(body, encoding, limit=4096)
+    assert capped is True
+    assert decoded == payload[:4096]
+
+
+@pytest.mark.parametrize("kind", sorted(_H21_ENCODERS))
+def test_h21_wire_padding_bomb_is_capped_by_wire_bytes(kind) -> None:
+    """Empty sync-flush blocks add wire bytes without output, so only the
+    wire bound (limit plus 64 KiB) stops the read."""
+    encoding = _H21_ENCODERS[kind][0]
+    limit = 1000
+    compressor = _compressor(kind)
+    head = compressor.compress(b"x" * 10) + compressor.flush(zlib.Z_SYNC_FLUSH)
+    # After a sync flush the stream is byte aligned, so empty stored blocks
+    # (BFINAL=0, BTYPE=00, LEN=0, NLEN=0xFFFF) can be spliced in.
+    padding = b"\x00\x00\x00\xff\xff" * 20_000
+    body = head + padding + compressor.flush()
+    assert len(body) > limit + 64 * 1024
+    # The padded stream is valid: with a large enough bound it decodes fully.
+    assert _read_payload(body, encoding, limit=len(body)) == (b"x" * 10, False)
+    decoded, capped = _read_payload(body, encoding, limit=limit)
+    assert capped is True
+    assert decoded == b"x" * 10
+    assert len(decoded) <= limit
+
+
+def test_h21_identity_body_is_capped_by_the_decoded_limit() -> None:
+    payload = b"y" * 5000
+    assert _read_payload(payload, "identity", limit=100) == (payload[:100], True)
+    assert _read_payload(payload, "identity", limit=5000) == (payload, False)
+
+
+@pytest.mark.parametrize(
+    "encoding", ["br", "zstd", "compress", "gzip, br", "br, gzip", "deflate, gzip"]
+)
+def test_h21_unsupported_encodings_are_not_decoded(encoding) -> None:
+    from evidence_atlas.fetch import FetchLimits
+
+    request = ScriptedRequests(
+        {
+            ROBOTS: [Response(404)],
+            PAGE: [
+                Response(
+                    data=b"\x8b\x00opaque compressed bytes",
+                    headers={"Content-Type": "text/html", "Content-Encoding": encoding},
+                )
+            ],
+        }
+    )
+    result = fetch_once(PAGE, request, limits=FetchLimits(max_bytes=10_000))
+    assert result.outcome == "unsupported_type"
+    assert result.reason == "Unsupported HTTP content encoding"
+    assert not result.data
+
+
+@pytest.mark.parametrize("kind", sorted(_H21_ENCODERS))
+def test_h21_fetch_reports_a_corrupt_body_as_a_failed_request(kind) -> None:
+    from evidence_atlas.fetch import FetchLimits
+
+    encoding, encode = _H21_ENCODERS[kind]
+    body = encode(b"synthetic observations " * 40)[:-6]
+    request = ScriptedRequests(
+        {
+            ROBOTS: [Response(404)],
+            PAGE: [
+                Response(
+                    data=body,
+                    headers={"Content-Type": "text/html", "Content-Encoding": encoding},
+                )
+            ],
+        }
+    )
+    result = fetch_once(PAGE, request, limits=FetchLimits(max_bytes=10_000))
+    assert result.outcome != "ok"
+    assert result.reason == "HTTP request failed (error)"
+    assert not result.data

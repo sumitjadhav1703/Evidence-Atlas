@@ -110,6 +110,74 @@ def test_labels_describe_what_the_fixture_actually_contains(labels):
             assert not any(boilerplate in expected for expected in item["must_recall"])
 
 
+class Chrome(HTMLParser):
+    """Collect each text node outside the element with id="main".
+
+    Button captions are controls, not labeled page text, so they are skipped.
+    """
+
+    VOID = frozenset({"meta", "br", "img", "hr", "input", "link"})
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.nodes: list[str] = []
+        self._stack: list[str] = []
+        self._main_depth: int | None = None
+        self._button = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.VOID:
+            return
+        self._stack.append(tag)
+        if self._main_depth is None and dict(attrs).get("id") == "main":
+            self._main_depth = len(self._stack)
+        if tag == "button":
+            self._button += 1
+
+    def handle_endtag(self, tag):
+        if tag in self.VOID or not self._stack:
+            return
+        if self._main_depth == len(self._stack):
+            self._main_depth = None
+        if tag == "button":
+            self._button -= 1
+        self._stack.pop()
+
+    def handle_data(self, data):
+        text = collapse(data)
+        inside_body = "body" in self._stack
+        if text and inside_body and self._main_depth is None and not self._button:
+            self.nodes.append(text)
+
+
+def chrome_nodes(html: str) -> list[str]:
+    parser = Chrome()
+    parser.feed(html)
+    return parser.nodes
+
+
+def test_every_chrome_string_in_the_html_is_labeled_boilerplate(labels):
+    """H20: the reverse of the label check, HTML chrome -> labels.json boilerplate."""
+    unlabeled = []
+    for item in fixtures(labels):
+        html = (CORPUS / item["file"]).read_text(encoding="utf-8")
+        boilerplate = [collapse(text) for text in item["boilerplate"]]
+        for node in chrome_nodes(html):
+            if not any(node in label for label in boilerplate):
+                unlabeled.append((item["file"], node))
+    assert unlabeled == []
+
+
+def test_no_chrome_string_is_repeated_on_a_page(labels):
+    """H20: even docs pages used to repeat the sidebar links in a related aside."""
+    repeated = []
+    for item in fixtures(labels):
+        html = (CORPUS / item["file"]).read_text(encoding="utf-8")
+        counts = Counter(chrome_nodes(html))
+        repeated += [(item["file"], text) for text, n in counts.items() if n > 1]
+    assert repeated == []
+
+
 def test_table_goldens_match_the_cells_in_the_html(labels):
     for item in fixtures(labels):
         if item["kind"] != "table":

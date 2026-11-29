@@ -61,15 +61,55 @@ def run_steps(
     return results
 
 
+# Host variables passed through to the install. Everything else, such as
+# UV_*, PIP_*, VIRTUAL_ENV, PYTHONPATH, CONDA_*, tokens and EATLAS_*, is dropped
+# so host configuration cannot change what the clean profile measures.
+PASSTHROUGH = frozenset(
+    {
+        "PATH",
+        "PATHEXT",
+        "SYSTEMROOT",
+        "SYSTEMDRIVE",
+        "WINDIR",
+        "COMSPEC",
+        "NUMBER_OF_PROCESSORS",
+        "PROCESSOR_ARCHITECTURE",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "LANG",
+        "LANGUAGE",
+        "LC_ALL",
+        "LC_CTYPE",
+        "TERM",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "NO_PROXY",
+        "ALL_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "no_proxy",
+        "all_proxy",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+    }
+)
+
+
 def profile_env(profile: Path, base: dict, uv_cache: str) -> dict:
-    env = dict(base)
+    home = profile / "home"
+    env = {key: value for key, value in base.items() if key in PASSTHROUGH}
     env.update(
         {
-            "HOME": str(profile / "home"),
-            "USERPROFILE": str(profile / "home"),
-            "XDG_CONFIG_HOME": str(profile / "home" / ".config"),
-            "XDG_DATA_HOME": str(profile / "home" / ".local" / "share"),
-            "XDG_CACHE_HOME": str(profile / "home" / ".cache"),
+            "HOME": str(home),
+            "USERPROFILE": str(home),
+            "APPDATA": str(home / "AppData" / "Roaming"),
+            "LOCALAPPDATA": str(home / "AppData" / "Local"),
+            "XDG_CONFIG_HOME": str(home / ".config"),
+            "XDG_DATA_HOME": str(home / ".local" / "share"),
+            "XDG_STATE_HOME": str(home / ".local" / "state"),
+            "XDG_CACHE_HOME": str(home / ".cache"),
+            "XDG_BIN_HOME": str(profile / "bin"),
             "UV_TOOL_DIR": str(profile / "tools"),
             "UV_TOOL_BIN_DIR": str(profile / "bin"),
             "UV_CACHE_DIR": uv_cache,

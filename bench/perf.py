@@ -26,15 +26,22 @@ CLOCK = "2025-05-11T12:30:00Z"
 LIMITS = {"global_concurrency": 6, "per_origin_concurrency": 2}
 TARGETS = {"startup_ms": 300, "capture_seconds": 1.5, "peak_memory_mib": 300}
 
+# Runs the measured command and writes its peak RSS and wall time to the file
+# named by argv[1], so the measurement never mixes with the child's stderr.
 WRAPPER = """
-import subprocess, sys
+import json, subprocess, sys, time
 try:
     import resource
 except ImportError:
     resource = None
-result = subprocess.run(sys.argv[1:], check=False)
+started = time.perf_counter()
+result = subprocess.run(sys.argv[2:], check=False)
+wall = time.perf_counter() - started
+rss = None
 if resource is not None:
-    sys.stderr.write("\\nEATLAS_RSS=%d\\n" % resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)
+    rss = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+with open(sys.argv[1], "w", encoding="utf-8") as stream:
+    json.dump({"rss": rss, "wall": wall}, stream)
 sys.exit(result.returncode)
 """
 
@@ -151,6 +158,13 @@ def default_page(host: str, path: str) -> bytes | None:
 # --- controlled origin ------------------------------------------------------
 
 
+class OriginServer(ThreadingHTTPServer):
+    """A threading server with a listen backlog deep enough for bursts of dials."""
+
+    daemon_threads = True
+    request_queue_size = 64
+
+
 class Origin:
     """Loopback HTTP server that answers for several virtual hosts and counts overlap."""
 
@@ -168,7 +182,7 @@ class Origin:
         self._lock = threading.Lock()
         self._requests: Counter[str] = Counter()
         self._unknown = 0
-        self._server: ThreadingHTTPServer | None = None
+        self._server: OriginServer | None = None
         self._thread: threading.Thread | None = None
 
     def start(self) -> None:
@@ -211,8 +225,7 @@ class Origin:
             def log_message(self, *args):
                 pass
 
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self._server.daemon_threads = True
+        self._server = OriginServer(("127.0.0.1", 0), Handler)
         self.port = self._server.server_address[1]
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
         self._thread.start()
@@ -241,20 +254,32 @@ def run_with_peak_rss(
     command: Sequence[str], env: dict | None = None, timeout: int = 300
 ):
     """Run a command and return (returncode, stdout, stderr, peak raw ru_maxrss or None)."""
-    result = subprocess.run(
-        [sys.executable, "-c", WRAPPER, *command],
-        capture_output=True,
-        text=True,
-        env=env,
-        check=False,
-        timeout=timeout,
-    )
-    stderr, raw = result.stderr, None
-    lines = stderr.rstrip("\n").split("\n")
-    if lines and lines[-1].startswith("EATLAS_RSS="):
-        raw = int(lines[-1].removeprefix("EATLAS_RSS="))
-        stderr = "\n".join(lines[:-1]).rstrip("\n")
-    return result.returncode, result.stdout, stderr, raw
+    code, stdout, stderr, measured = run_measured(command, env, timeout)
+    return code, stdout, stderr, measured["rss"]
+
+
+def run_measured(command: Sequence[str], env: dict | None = None, timeout: int = 300):
+    """Run a command through the wrapper. Return (code, stdout, stderr, measurement).
+
+    The measurement holds the peak RSS (None without the resource module) and
+    the child's own wall time, read from a temporary file.
+    """
+    handle, report = tempfile.mkstemp(prefix="eatlas-perf-", suffix=".json")
+    os.close(handle)
+    try:
+        result = subprocess.run(
+            [sys.executable, "-c", WRAPPER, report, *command],
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+            timeout=timeout,
+        )
+        text = Path(report).read_text(encoding="utf-8")
+    finally:
+        Path(report).unlink(missing_ok=True)
+    measured = json.loads(text) if text else {"rss": None, "wall": None}
+    return result.returncode, result.stdout, result.stderr, measured
 
 
 def cli_command() -> tuple[list[str], str]:
@@ -318,12 +343,12 @@ def measure_capture(target_bytes: int, repeats: int, workdir: Path) -> dict:
     page = workdir / "synthetic.html"
     page.write_bytes(data)
     command, _ = cli_command()
-    started = time.perf_counter()
-    code, _, stderr, raw = run_with_peak_rss(
+    # Wall time is measured inside the wrapper, around the CLI process only.
+    code, _, stderr, measured = run_measured(
         [*command, "capture", str(page), "--out", str(workdir / "cli-run"), "--json"],
         env={**os.environ, "EATLAS_FIXED_CLOCK": CLOCK},
     )
-    wall = time.perf_counter() - started
+    wall, raw = measured["wall"], measured["rss"]
     if code != 0:
         raise RuntimeError(f"capture exited {code}: {stderr}")
     peak, status = memory_status(raw, sys.platform)
@@ -386,11 +411,10 @@ def measure_collect(origins: int, per_origin: int, delay: float, workdir: Path) 
             str(workdir / "collect-run"),
             "--json",
         ]
-        started = time.perf_counter()
-        code, stdout, stderr, raw = run_with_peak_rss(
+        code, stdout, stderr, measured = run_measured(
             command, env={**os.environ, "EATLAS_FIXED_CLOCK": CLOCK}
         )
-        elapsed = time.perf_counter() - started
+        elapsed, raw = measured["wall"], measured["rss"]
     finally:
         server.stop()
     if code != 0:
