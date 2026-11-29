@@ -6,7 +6,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from heapq import merge
-from itertools import chain, pairwise
+from itertools import chain
 from string import punctuation
 
 from markdown_it import MarkdownIt
@@ -36,58 +36,67 @@ _MAX_FUZZY_COMPARISONS = 1024
 
 
 class _Quotes:
-    """Closing offsets for every unescaped quote opener in one prose section.
+    """Where the quote opened at each offset of one prose section would end.
 
-    A straight quote closes at the next unescaped straight quote. Curly quotes
-    nest, so an inner “…” pair does not end the outer quote. A low opener „
-    closes at the next high double quote (German „…“ and Polish „…” styles),
-    and a high quote that closes a „ takes no further part in curly nesting.
-    The index is built per section in one pass, so adversarial runs of
-    unclosed quotes stay linear and no quote can pair across a section.
+    Every opener's span depends only on the text after it, so the earliest
+    opener in reading order wins and nothing inside its span can open,
+    close or steal a quote outside it:
+
+    * a straight quote closes at the next unescaped straight quote;
+    * a curly quote “ closes at the matching ”, with inner “…” pairs nested
+      and „ read as an ordinary character;
+    * a low quote „ closes at the next “ or ” (German and Polish styles).
+
+    Spans are computed right to left in one pass per section, so adversarial
+    runs of unclosed quotes stay linear and no quote crosses a section.
     """
 
     def __init__(self, text: str, start: int, end: int) -> None:
-        self.close: dict[int, int] = {}
-        straight: list[int] = []
-        # One stack for „ and “ openers, so the most recent opener decides how
-        # a high quote is read; ``curly`` lists the “ openers among them.
-        # Closed entries are dropped lazily, which keeps the pass linear.
-        stack: list[int] = []
-        curly: list[int] = []
-        index = start
-        while index < end:
-            char = text[index]
-            if char == "\\":
+        self.text = text
+        self.start = start
+        size = end - start
+        live = [True] * size  # False for a backslash and the character it escapes
+        index = 0
+        while index < size:
+            if text[start + index] == "\\":
+                live[index] = False
+                if index + 1 < size:
+                    live[index + 1] = False
                 index += 2
-                continue
-            if char == '"':
-                straight.append(index)
-            elif char == "„":
-                stack.append(index)
-            elif char in "“”":
-                while stack and stack[-1] in self.close:
-                    stack.pop()
-                if stack and text[stack[-1]] == "„":
-                    self.close[stack.pop()] = index + 1
-                    # Mixed styles are ambiguous. Fail closed: the innermost
-                    # open curly quote ends here too, so its text is checked
-                    # instead of being read as prose.
-                    while curly and curly[-1] in self.close:
-                        curly.pop()
-                    if curly:
-                        self.close[curly.pop()] = index + 1
-                elif char == "“":
-                    stack.append(index)
-                    curly.append(index)
-                elif stack:
-                    self.close[stack.pop()] = index + 1
-            index += 1
-        for opener, closer in pairwise(straight):
-            self.close[opener] = closer + 1
+            else:
+                index += 1
+        # next_straight[i] / next_high[i]: first live " / “” at or after i.
+        # curly[i]: the ” that closes a “ whose content starts at i.
+        self.next_straight = [-1] * (size + 1)
+        self.next_high = [-1] * (size + 1)
+        self.curly = [-1] * (size + 2)
+        for index in range(size - 1, -1, -1):
+            char = text[start + index] if live[index] else ""
+            self.next_straight[index] = (
+                index if char == '"' else self.next_straight[index + 1]
+            )
+            self.next_high[index] = (
+                index if char in ("“", "”") else self.next_high[index + 1]
+            )
+            if char == "”":
+                self.curly[index] = index
+            elif char == "“":
+                inner = self.curly[index + 1]
+                self.curly[index] = -1 if inner < 0 else self.curly[inner + 1]
+            else:
+                self.curly[index] = self.curly[index + 1]
 
-    def end(self, start: int) -> int | None:
-        """Return the end of the quote opened at ``start``, or None."""
-        return self.close.get(start)
+    def end(self, position: int) -> int | None:
+        """Return the end of the quote opened at ``position``, or None."""
+        opener = self.text[position]
+        if opener == '"':
+            table = self.next_straight
+        elif opener == "„":
+            table = self.next_high
+        else:
+            table = self.curly
+        close = table[position - self.start + 1]
+        return None if close < 0 else self.start + close + 1
 
 
 @dataclass(frozen=True)
@@ -188,10 +197,17 @@ def _references(report: str):
             kind = item.lastgroup
             if kind is None:
                 continue
+            closed = True
             if kind == "quote":
                 close = quotes.end(start)
-                if close is None:
+                if close is None and prose[start] == '"':
+                    # A lone straight quote is usually an inch or ditto mark.
                     continue
+                if close is None:
+                    # An unclosed curly or low quote fails closed: its text
+                    # runs to the section end and is reported, so an inner
+                    # quote cannot verify in its place.
+                    close, closed = section_end, False
                 position = close
             if pending and (
                 kind == "quote" or not _LINK_GAP.fullmatch(prose, previous_end, start)
@@ -201,7 +217,7 @@ def _references(report: str):
                 pending = None
             if kind == "quote":
                 quote = _ESCAPED_PUNCTUATION.sub(
-                    r"\1", report[start + 1 : position - 1]
+                    r"\1", report[start + 1 : position - 1 if closed else position]
                 )
                 pending = _Reference(start, quote=quote)
                 linked = False

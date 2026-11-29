@@ -27,7 +27,12 @@ The cases that already passed are guards: a closed comment still masks its conte
 
 - `check.py`
   - An HTML comment is masked only when a matching `-->` exists. An unclosed `<!--` is literal text.
-  - A new `_Quotes` index computes the closing offset of every quote opener in one linear pass: straight quotes, nested curly quotes, and `„` closing at the next `“` or `”`. My first draft scanned forward from every opener. That was quadratic: 30 s on 20,000 unclosed `“`, against 0.003 s on `main`. The index brings this to 0.015 s. A randomized comparison of 20,000 reports showed the index gives the same result as the forward scan. `test_unclosed_quote_runs_stay_linear` guards it.
+  - A new `_Quotes` index, built per prose section, records where the quote opened at each offset would end. Each opener's span depends only on the text after it, so the opener that comes first in reading order wins and nothing inside its span can open, close or steal another quote. The rules are:
+    - A straight quote closes at the next unescaped straight quote.
+    - A curly `“` closes at the matching `”`, with inner `“…”` pairs nested and `„` treated as an ordinary character.
+    - A `„` closes at the next `“` or `”`.
+    The tables are computed right to left in one pass. Pathological inputs of 100,000 to 300,000 characters take 0.03–0.12 s. `test_unclosed_quote_runs_stay_linear` and `test_mixed_quote_runs_stay_linear` guard this.
+  - An unclosed `“` or `„` fails closed: its text runs to the section end and is reported as an unanchored quote, so no inner quote can verify in its place. A lone straight quote, such as `5" screen`, stays prose as on `main`.
   - A quote links to the following anchor when only `[\s.,;:()—–-]*` separates them.
   - `verify_report` folds CR and CRLF to LF before scanning. This keeps line and column positions and gives every scanner one line-ending style.
 - `anchors.py`
@@ -45,7 +50,7 @@ Stored `normalized_text_sha256` values change only for text that contains the dr
 | `uv lock --check` | pass |
 | `uv run --locked ruff check .` | pass |
 | `uv run --locked ruff format --check .` | pass |
-| `uv run --locked pytest -q -W error --ignore=tests/test_m2_collect.py` | 656 passed, 11 skipped (same 11 skips as baseline) |
+| `uv run --locked pytest -q -W error --ignore=tests/test_m2_collect.py` | 663 passed, 11 skipped (same 11 skips as baseline) |
 | `uv run --locked pytest -q -W error tests/test_m2_collect.py` | 5 passed, 0 skipped |
 | `python3 tools/check_release_lock.py` | OK, 36 pins |
 | `python3 tools/skill_scan.py --format text` | PASS |
@@ -88,11 +93,30 @@ A randomized check of 30,000 strings compared the straight and low-quote closing
 
 The third read-only review found that `“Fabricated „real fact” [S1#B3]` verified. In that report the pending `„` took the `”`, and the outer `“` was read as prose. `main` returned `quote_mismatch`.
 
-`„` and `“` openers now share one stack, and the most recent opener decides how a high quote is read:
+The fourth review replaced the fix described below. The test for this case remains. The interim fix gave `„` and `“` openers one shared stack, and the most recent opener decided how a high quote was read:
 - A high quote that closes a `„` also closes the innermost open `“` at the same character. Mixed styles are ambiguous, so the outer text is checked and fails rather than being skipped.
 - Otherwise `“` opens a curly quote and `”` closes the most recent one.
 
 Closed entries are dropped lazily, which keeps the pass linear: 0.05 s on 300,000 mixed quote characters. Both closers are covered by `test_m9_low_quote_inside_an_open_curly_quote_fails_closed`, and `test_mixed_quote_runs_stay_linear` guards the timing. A legitimate English quote that contains a complete Polish `„…”` quote now fails closed. This is a known false alarm and is accepted.
+
+### Fourth review
+
+The fourth review found that a `„` inside a straight-quoted span stayed open in the shared stack. It then took the next `“`, and a visible `“Fabricated claim”` went unchecked. The reproducing reports were `"and „plain" [S1#B2] “Fabricated claim” [S1#B3]` and `"„" [S1#B2]. The source says “Fabricated claim” [S1#B3].`
+
+The stack design was replaced with the context-free index described under Change. The earliest opener wins, as in `_references`, so a span hides every quote mark inside it.
+
+The rewrite showed that any rule that lets an inner quote stand in for an unclosed outer one reopens this class of bug. Unclosed curly and low quotes now fail closed. This is the only change to verification policy in this PR, and the ledger and CHANGELOG record it.
+
+- `test_m9_low_quote_inside_a_straight_quote_cannot_steal_a_curly_opener` covers both reproducing reports.
+- `test_unclosed_curly_or_low_quote_fails_closed`, `test_lone_straight_quote_is_still_prose` and `test_escaped_low_quote_is_literal` pin the policy.
+- `test_m9_german_closer_does_not_steal_an_outer_curly_quote` now expects the outer quote to fail as unanchored.
+
+A differential fuzz compared HEAD with `main` over 1.1 million random reports that contain the word "Fabricated". It flagged every report that verifies on HEAD but not on `main`, and found 56 distinct shapes. Each was reviewed. All of them are intended changes:
+- C1: an unclosed `<!--` no longer hides the anchors after it.
+- H9: punctuation gaps such as `“.”, [S1#B2]`.
+- M9: `„…“` quotes whose text is in the source.
+
+No hit verified a quote that contains the fabricated text.
 
 ## Untested
 

@@ -577,7 +577,10 @@ def test_m9_german_closer_does_not_steal_an_outer_curly_quote(tmp_path: Path) ->
     )
 
     assert result["status"] == "not_found"
-    assert any(item["status"] == "quote_mismatch" for item in result["checks"])
+    # The outer “ never closes, so it fails closed as an unanchored quote and
+    # the inner „real fact“ is never checked on its own.
+    assert [item["status"] for item in result["checks"]] == ["not_found"]
+    assert result["checks"][0]["quote"].startswith("Fabricated")
 
 
 def test_m9_unclosed_low_quote_does_not_hide_a_later_paragraph_quote(
@@ -632,3 +635,59 @@ def test_mixed_quote_runs_stay_linear(citation_run: Path) -> None:
     verify_report(evidence, ("\u201c" + "\u201e") * 30_000 + "\u201d" * 30_000)
 
     assert time.perf_counter() - started < 5
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        '"and \u201eplain" [S1#B1] \u201cFabricated claim\u201d [S1#B2]',
+        '"\u201e" [S1#B1]. The source says \u201cFabricated claim\u201d [S1#B2].',
+    ],
+)
+def test_m9_low_quote_inside_a_straight_quote_cannot_steal_a_curly_opener(
+    tmp_path: Path, report: str
+) -> None:
+    # Fourth review finding: a „ inside "…" stayed open in the quote index,
+    # consumed the next “, and the visible curly quote went unchecked.
+    run = capture_text(
+        tmp_path,
+        'She wrote \u201ereal\u201c there and "plain" too.\n\nThe real fact.\n',
+    )
+
+    result = check_report(run, report + "\n", expected_exit=4)
+
+    assert ("S1#B2", "Fabricated claim", "quote_mismatch") in statuses(result)
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        "\u201cFabricated real fact [S1#B1]",
+        "\u201eFabricated real fact [S1#B1]",
+        "\u201cFabricated \u201creal fact\u201d [S1#B1]",
+    ],
+    ids=["curly", "low", "nested-outer"],
+)
+def test_unclosed_curly_or_low_quote_fails_closed(
+    citation_run: Path, report: str
+) -> None:
+    result = check_report(citation_run, report + "\n", expected_exit=4)
+
+    assert result["status"] == "not_found"
+    assert any(
+        item["status"] == "not_found" and item["quote"] for item in result["checks"]
+    )
+
+
+def test_lone_straight_quote_is_still_prose(citation_run: Path) -> None:
+    result = check_report(citation_run, 'A 5" screen, per [S1#B1].\n')
+
+    assert statuses(result) == [("S1#B1", None, "verified")]
+
+
+def test_escaped_low_quote_is_literal(tmp_path: Path) -> None:
+    run = capture_text(tmp_path, "It printed \u201e here.\n")
+
+    result = check_report(run, '"printed \\\u201e here" [S1#B1]\n')
+
+    assert statuses(result) == [("S1#B1", "printed \u201e here", "verified")]

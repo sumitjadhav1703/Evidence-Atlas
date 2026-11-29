@@ -8,7 +8,8 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 
 - `eatlas check` no longer treats an unclosed `<!--` as a comment that hides the rest of the report. Before, a fabricated quote anywhere after it was skipped and the report could pass.
 - A quote stays linked to its anchor across trivial punctuation: `"quote". [S1#B1]`, `"quote", [S1#B1]` and `"quote" ([S1#B1])` now verify.
-- `„…“` and `„…”` quotes are checked, and nested curly quotes no longer end at the inner quote.
+- `„…“` and `„…”` quotes are checked, and nested curly quotes no longer end at the inner quote. The quote that opens first in reading order wins, so quote marks inside it cannot open or close other quotes. `\„` is a literal low quote, like `\“`.
+- An unclosed curly (`“`) or low (`„`) quote now fails as an unanchored quote, instead of being read as prose with its text unchecked. A lone straight quote, such as an inch mark, is still prose.
 - `verify_report` counts line numbers correctly for CR-only and CRLF line endings. It now reads every line ending as LF, so a multi-line `quote` in its result contains `\n` where the input had `\r\n`. `eatlas check` output is unchanged.
 
 ### Security

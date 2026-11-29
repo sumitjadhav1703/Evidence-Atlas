@@ -36,7 +36,7 @@ The owner stated that all 67 findings were verified against `main` at `8e81b30`.
 | M6 | 1.3 | | | OPEN | |
 | M7 | 1.3 | | | OPEN | |
 | M8 | 1.3 | | | OPEN | |
-| M9 | 1.1 | `test_m2_citations.py::test_m9_*` | `„…“` and `„…”` quotes were ignored (bare anchor only); nested `“outer “inner” outer”` was cut at the inner quote | FIXED | 1 |
+| M9 | 1.1 | `test_m2_citations.py::test_m9_*` | `„…“` and `„…”` quotes were ignored, leaving a bare anchor only. Nested `“outer “inner” outer”` was cut at the inner quote | FIXED. Unclosed curly and low quotes now fail closed (see the wave-1-task-1 note, fourth review) | 1 |
 | M10 | 3.2a | | | OPEN | |
 | M11 | 3.1 | | | OPEN | |
 | M12 | 2.2 | | | OPEN | |
