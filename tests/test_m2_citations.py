@@ -563,3 +563,41 @@ def test_unclosed_quote_runs_stay_linear(citation_run: Path, report: str) -> Non
 
     assert time.perf_counter() - started < 5
     assert result["status"] == "not_found"
+
+
+def test_m9_german_closer_does_not_steal_an_outer_curly_quote(tmp_path: Path) -> None:
+    # Review finding: the “ closing „ was also pushed as a curly opener, so the
+    # outer quote's ” paired with it and the fabricated outer quote vanished.
+    run = capture_text(tmp_path, "Intro.\n\nMore.\n\nThe real fact is here.\n")
+
+    result = check_report(
+        run,
+        "\u201cFabricated \u201ereal fact\u201c [S1#B3] stuff\u201d [S1#B3]\n",
+        expected_exit=4,
+    )
+
+    assert result["status"] == "not_found"
+    assert any(item["status"] == "quote_mismatch" for item in result["checks"])
+
+
+def test_m9_unclosed_low_quote_does_not_hide_a_later_paragraph_quote(
+    citation_run: Path,
+) -> None:
+    result = check_report(
+        citation_run,
+        "A stray \u201e opener.\n\n\u201cfabricated blueberry words\u201d [S1#B1]\n",
+        expected_exit=4,
+    )
+
+    assert ("S1#B1", "fabricated blueberry words", "quote_mismatch") in statuses(result)
+
+
+def test_c1_many_unclosed_comments_stay_linear(citation_run: Path) -> None:
+    # Review finding: each unclosed opener searched to the end of the report.
+    _, evidence, _ = load(citation_run)
+    started = time.perf_counter()
+
+    result = verify_report(evidence, "<!--" * 250_000)
+
+    assert time.perf_counter() - started < 5
+    assert result["checks"] == []

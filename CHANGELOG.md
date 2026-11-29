@@ -13,7 +13,7 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 
 ### Security
 
-- Text normalization drops invisible characters that do not change what a reader sees: soft hyphens, zero-width spaces and joiners, word joiners, byte-order marks and Unicode tag characters. They can no longer break a verbatim quote. Bidirectional controls are kept, because they reorder visible text, so a quote that differs from its source only by them still fails.
+- Text normalization drops invisible characters that do not change the sequence of characters a reader sees: soft hyphens, zero-width spaces and joiners, word joiners, byte-order marks and Unicode tag characters. They can no longer break a verbatim quote. Bidirectional controls are kept, because they reorder visible text, so a quote that differs from its source only by them still fails.
 - Injection detection ignores all format characters, including bidirectional controls. It also decodes text hidden in Unicode tag characters and flags chat-template role markers (`<|im_start|>` and similar), tool-call tags, and requests to reveal the system prompt. The flag is a warning (`injection_suspected`) and can fire on documentation that discusses these markers.
 
 ## [0.1.0] - 2026-11-29

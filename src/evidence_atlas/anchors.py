@@ -15,11 +15,12 @@ _PUNCTUATION = str.maketrans(
     }
 )
 _TAGS = range(0xE0000, 0xE0080)
-# Format characters that never change what a reader sees: soft hyphen,
-# zero-width space, joiners, word joiner, invisible math operators, BOM,
-# Mongolian vowel separator and Unicode tag characters. Bidirectional
-# controls are deliberately kept: they reorder visible text, so a quote that
-# differs from its source only by them must not verify.
+# Format characters that never change the sequence of characters a reader
+# sees: soft hyphen, zero-width space, joiners, word joiner, invisible math
+# operators, BOM, Mongolian vowel separator and Unicode tag characters.
+# Joiners can change glyph shaping (Persian, Indic) but not which letters are
+# read. Bidirectional controls are deliberately kept: they reorder visible
+# text, so a quote that differs from its source only by them must not verify.
 _INVISIBLE = str.maketrans(
     dict.fromkeys(
         [0x00AD, 0x180E, *range(0x200B, 0x200E), *range(0x2060, 0x2065), 0xFEFF]

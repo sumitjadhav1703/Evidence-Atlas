@@ -36,22 +36,23 @@ _MAX_FUZZY_COMPARISONS = 1024
 
 
 class _Quotes:
-    """Closing offsets for every unescaped quote opener, found in one pass.
+    """Closing offsets for every unescaped quote opener in one prose section.
 
     A straight quote closes at the next unescaped straight quote. Curly quotes
     nest, so an inner “…” pair does not end the outer quote. A low opener „
-    closes at the next high double quote (German „…“ and Polish „…” styles).
-    Precomputing keeps adversarial runs of unclosed quotes linear.
+    closes at the next high double quote (German „…“ and Polish „…” styles),
+    and a high quote that closes a „ takes no further part in curly nesting.
+    The index is built per section in one pass, so adversarial runs of
+    unclosed quotes stay linear and no quote can pair across a section.
     """
 
-    def __init__(self, text: str) -> None:
+    def __init__(self, text: str, start: int, end: int) -> None:
         self.close: dict[int, int] = {}
         straight: list[int] = []
-        high: list[int] = []
         low: list[int] = []
         curly: list[int] = []
-        index = 0
-        while index < len(text):
+        index = start
+        while index < end:
             char = text[index]
             if char == "\\":
                 index += 2
@@ -60,25 +61,22 @@ class _Quotes:
                 straight.append(index)
             elif char == "„":
                 low.append(index)
-            elif char == "“":
-                high.append(index)
-                curly.append(index)
-            elif char == "”":
-                high.append(index)
-                if curly:
+            elif char in "“”":
+                if low:
+                    for opener in low:
+                        self.close[opener] = index + 1
+                    low.clear()
+                elif char == "“":
+                    curly.append(index)
+                elif curly:
                     self.close[curly.pop()] = index + 1
             index += 1
         for opener, closer in pairwise(straight):
             self.close[opener] = closer + 1
-        for opener in low:
-            following = bisect_right(high, opener)
-            if following < len(high):
-                self.close[opener] = high[following] + 1
 
-    def end(self, start: int, limit: int) -> int | None:
-        """Return the end of the quote opened at ``start`` within ``limit``."""
-        close = self.close.get(start)
-        return close if close is not None and close <= limit else None
+    def end(self, start: int) -> int | None:
+        """Return the end of the quote opened at ``start``, or None."""
+        return self.close.get(start)
 
 
 @dataclass(frozen=True)
@@ -121,16 +119,20 @@ def _literal_ranges(report: str):
         if token.lastgroup is not None
     )
     covered_until = 0
+    comment_closers = True
     for start, end, kind, value in merge(blocks, inline, key=lambda event: event[0]):
         if start < covered_until:
             continue
         if kind == "comment":
             # An unclosed opener is literal text, never a mask for the rest
-            # of the report.
-            close = report.find("-->", end)
+            # of the report. Once no closer remains, later openers skip the
+            # search so many unclosed openers stay linear.
+            close = report.find("-->", end) if comment_closers else -1
             if close >= 0:
                 covered_until = close + 3
                 yield start, covered_until, "\0"
+            else:
+                comment_closers = False
         elif kind == "block":
             covered_until = end
             yield start, end, "\x01"
@@ -161,7 +163,6 @@ def _mask_literals(report: str) -> str:
 
 def _references(report: str):
     prose = _mask_literals(report)
-    quotes = _Quotes(prose)
     breaks = ((match.start(), match.end()) for match in _PROSE_BREAK.finditer(prose))
     section_start = 0
     for section_end, next_section in chain(breaks, ((len(report), len(report)),)):
@@ -169,6 +170,7 @@ def _references(report: str):
         linked = False
         previous_end = 0
         position = section_start
+        quotes = _Quotes(prose, section_start, section_end)
         while item := _ITEM.search(prose, position, section_end):
             start = item.start()
             position = item.end()
@@ -176,7 +178,7 @@ def _references(report: str):
             if kind is None:
                 continue
             if kind == "quote":
-                close = quotes.end(start, section_end)
+                close = quotes.end(start)
                 if close is None:
                     continue
                 position = close

@@ -45,7 +45,7 @@ Stored `normalized_text_sha256` values change only for text that contains the dr
 | `uv lock --check` | pass |
 | `uv run --locked ruff check .` | pass |
 | `uv run --locked ruff format --check .` | pass |
-| `uv run --locked pytest -q -W error --ignore=tests/test_m2_collect.py` | 650 passed, 11 skipped (same 11 skips as baseline) |
+| `uv run --locked pytest -q -W error --ignore=tests/test_m2_collect.py` | 653 passed, 11 skipped (same 11 skips as baseline) |
 | `uv run --locked pytest -q -W error tests/test_m2_collect.py` | 5 passed, 0 skipped |
 | `python3 tools/check_release_lock.py` | OK, 36 pins |
 | `python3 tools/skill_scan.py --format text` | PASS |
@@ -71,9 +71,23 @@ The non-blocking suggestions were also applied:
 
 **H8 is deferred for an owner decision.** The audit's fix contradicts CommonMark rendering and opens a bypass. The behavior is unchanged from `main`: a report with an unescaped backtick in each of two quotes fails closed, and the escaped form (`\` before the backtick) verifies. Both are now pinned by tests. A better diagnostic, such as a hint that a quote's backtick opened a code span, could come in a later task.
 
+### Second review
+
+The second read-only review returned REQUEST_CHANGES with two more blocking findings. Both were confirmed and fixed.
+
+1. **A German closing quote stole the outer curly closer.** A `“` that closed a `„` was also pushed as a curly opener. The report `“Fabricated „real fact“ [S1#B3] stuff” [S1#B3]` then verified, while `main` returned `quote_mismatch`.
+   - A high quote that closes a pending `„` now takes no further part in curly nesting.
+   - The quote index is built per prose section, so a stray `„` cannot use up a quote in a later paragraph.
+   - Covered by `test_m9_german_closer_does_not_steal_an_outer_curly_quote` and `test_m9_unclosed_low_quote_does_not_hide_a_later_paragraph_quote`.
+2. **Unclosed `<!--` openers were quadratic.** Each one searched to the end of the report: `"<!--" * 250000` took 25 s, against 0.1 s on `main`.
+   - Once no closer remains, later openers skip the search. That input now takes 0.17 s.
+   - Covered by `test_c1_many_unclosed_comments_stay_linear`.
+
+A randomized check of 30,000 strings compared the straight and low-quote closings with a forward scan and found them identical. It also confirmed that every curly closing lands on a later `”`.
+
 ## Untested
 
 - Windows and Linux lanes run only in CI.
-- An invisible character inside a quote now matches source text without it. Emoji joined with `U+200D` normalize to their separate parts for matching only. Stored block text is unchanged.
+- An invisible character inside a quote now matches source text without it. Zero-width joiners and non-joiners can change glyph shaping in Persian and Indic scripts, and emoji joined with `U+200D` split into their parts. Neither changes which letters are read. This applies to matching only, and stored block text is unchanged.
 - `injection_suspected` is a warning. The new patterns can fire on pages that document chat templates or tool-call tags.
 - A closed `<!-- … -->` that spans several paragraphs still masks all of them. This matches HTML rendering and was not changed.
