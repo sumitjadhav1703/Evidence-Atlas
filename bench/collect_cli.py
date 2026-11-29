@@ -63,14 +63,18 @@ def run(port: int, hosts: set[str], args: list[str]) -> None:
 
     def controlled_connector(_resolver=None):
         loop = asyncio.get_running_loop()
-        connect = loop.sock_connect
+        # Patch each loop once. A second connector on the same loop would wrap
+        # the redirect in itself and reject its own 127.0.0.1 dial.
+        if not getattr(loop.sock_connect, "eatlas_redirect", False):
+            connect = loop.sock_connect
 
-        async def redirect_dial(sock, address):
-            if address != (CANDIDATE, port):
-                raise AssertionError(f"attempted a connection to {address}")
-            await connect(sock, ("127.0.0.1", port))
+            async def redirect_dial(sock, address):
+                if address != (CANDIDATE, port):
+                    raise AssertionError(f"attempted a connection to {address}")
+                await connect(sock, ("127.0.0.1", port))
 
-        loop.sock_connect = redirect_dial
+            redirect_dial.eatlas_redirect = True
+            loop.sock_connect = redirect_dial
         return production_connector(netguard.GuardedResolver(ControlledResolver()))
 
     netguard.create_guarded_connector = controlled_connector

@@ -277,6 +277,7 @@ def test_seeded_fake_citation_detection_precision_and_recall(
         '"A study\'s result - measured 3 times." [S1#B4]',
     ]
     detected_errors = false_verified = false_alarms = clean_verified = 0
+    misclassified: list[tuple[str, str, str]] = []
     for category in categories:
         absent_id = randomizer.randrange(100, 100_000)
         bad_quote, bad_status = [
@@ -302,15 +303,23 @@ def test_seeded_fake_citation_detection_precision_and_recall(
                 detected_errors += 1
             elif actual == "verified":
                 false_verified += 1
+            else:
+                # M28: an injected error reported with the wrong status is a
+                # misclassification, not a silent non-event.
+                misclassified.append((report, expected, actual))
     precision = detected_errors / max(detected_errors + false_alarms, 1)
     recall = detected_errors / len(categories)
     print(
         f"{len(categories)} seeded reports: {detected_errors} injected errors correctly detected, "
+        f"{len(misclassified)} injected errors misclassified, "
         f"{false_verified} invalid claims marked verified, {clean_verified} valid controls verified, "
         f"{false_alarms} false alarms, precision={precision:.1%}, recall={recall:.1%}"
     )
-    assert recall >= 0.95
+    assert detected_errors + len(misclassified) + false_verified == len(categories)
+    assert misclassified == []
     assert false_verified == 0
+    assert detected_errors == len(categories)
+    assert recall >= 0.95
     assert clean_verified == len(categories)
 
 
