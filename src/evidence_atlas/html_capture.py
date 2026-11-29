@@ -92,6 +92,10 @@ _UNSAFE_SCHEME = re.compile(r"^(?:javascript|data|vbscript):", re.IGNORECASE)
 # A large negative offset (text-indent / off-screen positioning) hides content.
 # -100px (a common layout nudge) must not trip this threshold.
 _OFFSCREEN = -1000.0
+# Box offsets (left/top/right/bottom) of -100 or more move text away whether
+# or not ``position`` is declared; main flagged these too. Smaller nudges such
+# as ``left:-20px`` stay visible.
+_OFFSET_HIDDEN = -100.0
 
 
 def _leading_number(value: str | None) -> float | None:
@@ -104,9 +108,9 @@ def _is_zero_length(value: str | None) -> bool:
     return number is not None and number == 0
 
 
-def _is_large_negative(value: str | None) -> bool:
+def _is_large_negative(value: str | None, limit: float = _OFFSCREEN) -> bool:
     number = _leading_number(value)
-    return number is not None and number <= _OFFSCREEN
+    return number is not None and number <= limit
 
 
 def _is_transparent(value: str | None) -> bool:
@@ -177,6 +181,8 @@ def _style_hidden(declarations: dict[str, str]) -> bool:
         return True
     if declarations.get("visibility") in {"hidden", "collapse"}:
         return True
+    if declarations.get("content-visibility") == "hidden":
+        return True
     if "opacity" in declarations and _is_zero_length(declarations["opacity"]):
         return True
     if "font-size" in declarations and _is_zero_length(declarations["font-size"]):
@@ -193,8 +199,13 @@ def _style_hidden(declarations: dict[str, str]) -> bool:
         return True
     if _is_zero_scale(declarations.get("transform")):
         return True
-    if declarations.get("position") in {"absolute", "fixed"} and any(
-        _is_large_negative(declarations.get(side))
+    if any(
+        _is_large_negative(declarations.get(side), _OFFSET_HIDDEN)
+        for side in ("left", "right", "top", "bottom")
+    ):
+        return True
+    if any(
+        _is_large_negative(declarations.get(f"margin-{side}"))
         for side in ("left", "right", "top", "bottom")
     ):
         return True

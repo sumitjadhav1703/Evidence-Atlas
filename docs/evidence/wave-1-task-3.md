@@ -296,3 +296,27 @@ The offline count rose from 813 to 852 (+39 second-review regressions and guards
   element); the element is excluded and reported via `hidden_text`.
 - Follow-up (later task, `render.py`): surface `style_scan_capped` in the
   `MANIFEST.json` warnings list.
+
+### Third review
+
+The third read-only review confirmed B1–B3 and found one blocking regression against `main`, present since `f6fae43`. These styles were neither excluded nor flagged, although main's substring regex at least flagged them as `hidden_text`:
+
+- `content-visibility:hidden`
+- `margin-left:-9999px` and `margin-top:-9999px`
+- `position:relative;left:-9999px`
+- `position:absolute;left:-999px` and `position:absolute;top:-500px`
+
+`test_review3_styles_main_flagged_are_still_hidden` covers them, plus `right:-200px`. All 7 cases failed on `3f77eee`.
+
+The fix:
+- `content-visibility:hidden` hides.
+- `left`, `top`, `right` or `bottom` at -100 or below hides, whatever the `position`. This matches main's threshold.
+- Any `margin-*` at -1000 or below hides.
+
+`test_review3_small_layout_offsets_are_not_hidden` guards `margin-left:-100px`, `left:-20px` and `top:-1em`. They stay visible, which keeps the audit's false-positive requirement. Determinism output is unchanged from `3f77eee`. The offline suite gave 862 passed and 11 skipped.
+
+The reviewer's other notes were recorded and not applied:
+- `<script>` and `<svg>` text inside a link's text. This matches main.
+- Over-hiding when an inline `display:block` conflicts with a class rule. This fails closed.
+- The cost of the gb18030 error handler, which the fetch cap bounds.
+- One gb18030 malformed-prefix difference from WHATWG.

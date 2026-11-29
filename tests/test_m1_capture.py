@@ -1376,3 +1376,42 @@ def test_review2_many_deep_links_are_not_quadratic():
     assert all(link.in_main_content for link in result["links"][:5])
     # Local: 1.4 s after the fix, 7.5 s on bc580a0, 6.5 s on main.
     assert elapsed < 6.0
+
+
+@pytest.mark.parametrize(
+    "style",
+    [
+        "content-visibility:hidden",
+        "margin-left:-9999px",
+        "margin-top:-9999px",
+        "position:relative;left:-9999px",
+        "position:absolute;left:-999px",
+        "position:absolute;top:-500px",
+        "right:-200px",
+    ],
+)
+def test_review3_styles_main_flagged_are_still_hidden(style) -> None:
+    # Third review: these were flagged on main (substring regex) but became
+    # neither excluded nor flagged after the declaration parser landed.
+    from evidence_atlas.html_capture import extract_html
+
+    _, blocks, _, _, _, _ = extract_html(
+        f'<main><p>visible text here</p><p style="{style}">SECRET</p></main>',
+        "https://ex.com/",
+        high_recall=False,
+    )
+
+    assert "SECRET" not in " ".join(block.text for block in blocks)
+
+
+@pytest.mark.parametrize("style", ["margin-left:-100px", "left:-20px", "top:-1em"])
+def test_review3_small_layout_offsets_are_not_hidden(style) -> None:
+    from evidence_atlas.html_capture import extract_html
+
+    _, blocks, _, _, _, _ = extract_html(
+        f'<main><p>visible text here</p><p style="{style}">SHOWN</p></main>',
+        "https://ex.com/",
+        high_recall=False,
+    )
+
+    assert "SHOWN" in " ".join(block.text for block in blocks)
