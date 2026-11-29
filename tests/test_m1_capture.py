@@ -854,8 +854,9 @@ def test_m6_unsafe_uri_schemes_are_dropped():
 
 def test_m6_obfuscated_unsafe_scheme_is_still_dropped():
     # Leading control characters must not smuggle a javascript: target through.
+    # (A raw NUL is avoided: some libxml2 builds end the document at it.)
     result = eh(
-        '<main><p><a href="\x00java\tscript:alert(1)">x</a>'
+        '<main><p><a href="\x01\x02 java\tscript:alert(1)">x</a>'
         '<a href="https://ok.invalid/r">y</a></p></main>'
     )
     targets = [link.target for link in result["links"]]
@@ -1359,23 +1360,33 @@ def test_b3_link_text_keeps_visible_nested_markup():
 
 
 def test_review2_many_deep_links_are_not_quadratic():
-    depth, count = 150, 80_000
-    source = (
-        "<main>"
-        + "<div>" * depth
-        + "<p>"
-        + '<a href="/x">l</a> ' * count
-        + "</p>"
-        + "</div>" * depth
-        + "</main>"
-    )
-    start = time.perf_counter()
-    result = eh(source, "https://ok.example/")
-    elapsed = time.perf_counter() - start
-    assert len(result["links"]) == count
-    assert all(link.in_main_content for link in result["links"][:5])
-    # Local: 1.4 s after the fix, 7.5 s on bc580a0, 6.5 s on main.
-    assert elapsed < 6.0
+    # Link checks walk ancestors once per element, not once per link, so time
+    # must not grow with nesting depth. Compare depths on the same machine
+    # (ratio, not wall time) so slow CI runners do not flake.
+    count = 20_000
+
+    def best(depth: int) -> float:
+        source = (
+            "<main>"
+            + "<div>" * depth
+            + "<p>"
+            + '<a href="/x">l</a> ' * count
+            + "</p>"
+            + "</div>" * depth
+            + "</main>"
+        )
+        times = []
+        for _ in range(2):
+            start = time.perf_counter()
+            result = eh(source, "https://ok.example/")
+            times.append(time.perf_counter() - start)
+            assert len(result["links"]) == count
+            assert all(link.in_main_content for link in result["links"][:5])
+        return min(times)
+
+    shallow, deep = best(40), best(200)
+    # Per-link ancestor walks made this about 5x; cached checks stay near 1x.
+    assert deep / shallow < 2.5, (shallow, deep)
 
 
 @pytest.mark.parametrize(

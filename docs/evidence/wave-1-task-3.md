@@ -351,3 +351,10 @@ The 6 new cases in `test_review4_invalid_later_declaration_does_not_unhide` all 
 Known and accepted trade-offs:
 - A valid `calc()` override after a hiding value stays hidden. This matches `main`, which hides it too.
 - `text-indent:-9999px hanging` is not treated as hidden. This is not a regression, because `main` never checked `text-indent`.
+
+### CI follow-up
+
+The first CI run of the PR failed two tests on some lanes:
+
+- **`test_review2_many_deep_links_are_not_quadratic`** used an absolute 6 s bound. macOS Intel runners took 6.0–7.1 s. The test now compares nesting depths 40 and 200 on the same machine and requires the time ratio to stay below 2.5. The version before the fix (`bc580a0`) fails this ratio, and the fixed code passes.
+- **`test_m6_obfuscated_unsafe_scheme_is_still_dropped`** failed on all Windows lanes. Its fixture had a raw NUL in an `href`, and the Windows libxml2 build ends the document at that NUL, which dropped the second link. The fixture now uses `\x01\x02 ` as the leading control characters. The libxml2 NUL truncation itself predates this PR.
