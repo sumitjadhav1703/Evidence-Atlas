@@ -72,7 +72,7 @@ New test files: `tests/test_m7_skill_scan.py`, `tests/test_m7_tools.py`, `tests/
 - `-EncodedCommand`: every unambiguous prefix, `-ec`, one or two dashes, or `/` after whitespace. `base64`: `-d`, `-D`, `--decode` and combined short flags such as `-di`.
 - Runner pins: every package argument must be exact. Install runners treat every positional word as a package. Exec runners (`uvx`, `npx`, `pipx run` and others) take the package from `--from`, `--spec` or `-p`, or else from the first positional word. Python packages need `==`/`===` without wildcards, a uv `@version`, or a `.whl`. npm packages need a full `@X.Y.Z`. Known value options such as `--python` and `-c` are skipped. An unknown option is treated as taking no value, so a value it might take is checked as a package (fail closed). A command ends at a separator, a redirect, a comment, or a word ending in `,;:)` or a sentence period.
 - Two-step tracking: downloader names drop the directory and `.exe`. `run_targets()` skips wrapper option values and returns every non-flag word after an interpreter. `| tee FILE` and `> FILE` in a pipeline stage after a download count as saved files.
-- `eval`: in Markdown files only code counts: fenced blocks at any indentation and inside blockquotes (`>`, nested or not), any line indented by four spaces or a tab, and inline code spans. Every other file type is still checked as code. See Review.
+- `eval`: in Markdown files, any `eval` counts in what the line-based detector treats as code: lines between two fence lines (a fence line may have any indentation or blockquote depth; this is not CommonMark fence parsing), any line indented by four spaces or a tab, `<pre>` blocks, and inline code spans. On every line, prose included, `eval` followed by shell-argument syntax counts too. Every other file type is still checked as code. See Review.
 - M24: a file counts as a launcher when `scripts` is in its scan-relative folders, when its resolved parent folder is `scripts`, or when `scripts` appears below the last `skills` folder of its resolved path. A checkout that sits under some unrelated `scripts/` folder therefore does not turn every document into a launcher. `MARKUP` is `[<>]|&lt;|&gt;|&#x0*3[ce];|&#0*6[02];`, case-insensitive.
 - Section 10: `_SUSPECT_CHAR` (`[^\x20-\x7e\t\r\n]`) replaces the per-character loop. The escape scan runs only on lines with `\u` or `\U`. The base64 scan runs only on lines of at least 200 characters. `os.walk(followlinks=False)` lists symlinked folders as entries and does not enter them.
 
@@ -175,7 +175,7 @@ Reproduction: `skills/demo/SKILL.md` with valid frontmatter and this body:
 
 `main`: `uses eval` at 12:5 and 16:3, FAIL. `9f65b09`: 0 findings, PASS. After the fix: `12:5` and `16:3`, 2 findings, FAIL (exit 1), the same as `main`.
 
-Fix in `tools/skill_scan.py`: `_fenced_lines` became `_code_lines`. Each line first loses its blockquote markers (`QUOTE_PREFIX`, `(?:[ \t]*>[ \t]?)*`). A fence (`FENCE`, now `` [ \t]*(`{3,}|~{3,}) ``) opens and closes at any indentation and blockquote depth. Outside a fence, a line indented by four spaces or a tab (`INDENTED_CODE`), before or after the markers are removed, counts as code. List-continuation prose indented four spaces is therefore treated as code for the `eval` rule; over-detecting is the intended direction. `eval` in unindented prose, blockquote prose and list prose indented up to 3 spaces is still not a finding.
+Fix in `tools/skill_scan.py`: `_fenced_lines` became `_code_lines`. Each line first loses its blockquote markers (`QUOTE_PREFIX`, `(?:[ \t]*>[ \t]?)*`). A fence line (`FENCE`, now `` [ \t]*(`{3,}|~{3,}) ``) opens and closes the tracked block at any indentation and blockquote depth. This is line matching, not CommonMark parsing: a line CommonMark reads as something else (an indented code block, or a backtick "fence" whose info string holds a backtick) still toggles the tracker. The second review below shows the consequence and the fix. Outside a fence, a line indented by four spaces or a tab (`INDENTED_CODE`), before or after the markers are removed, counts as code. List-continuation prose indented four spaces is therefore treated as code for the `eval` rule; over-detecting is the intended direction. `eval` in unindented prose, blockquote prose and list prose indented up to 3 spaces is still not a finding.
 
 | Test (in `tests/test_m7_skill_scan.py`) | Observed on `9f65b09` | After |
 | --- | --- | --- |
@@ -204,5 +204,74 @@ The shipped skills still scan clean (16 files, 0 findings) and so does the insta
 | `skill_scan.py --installed` from a Python 3.12 venv holding the built wheel | 25 files, 0 findings, PASS |
 | `uv run --locked python tools/determinism_manifest.py --out "$TMPDIR/det-t11b.json"` | 24 cases, every exit code 0 |
 | `uv build --out-dir "$TMPDIR/dist-t11b" && python3 tools/check_artifacts.py "$TMPDIR/dist-t11b"` | PASS |
+| `git diff --check` | clean |
+| `claude plugin validate .` | Validation passed |
+
+## Second review
+
+The second review found that the Markdown code detection for the L12 `eval` rule could still be misled. In each reproduction below, `main` reports `uses eval` and `c7a49a0` reports 0 findings (PASS).
+
+### Findings and reproductions
+
+Each reproduction is a single file `plugin/skills/demo/references/note.md`, scanned with `python3 tools/skill_scan.py plugin --format text` using `main`, `c7a49a0` and the fixed scanner.
+
+| # | Input | `main` | `c7a49a0` | Fixed |
+| --- | --- | --- | --- | --- |
+| 1 | ```` ```sh \ ```` / `eval "$X"` / ```` ``` ```` (fence opener ending in a backslash) | `1:8 uses eval`, FAIL | PASS, 0 findings | `2:1 uses eval`, FAIL |
+| 2 | ```` ```a`b ```` / ```` ``` ```` / `eval "$X"` / ```` ``` ```` | `3:1 uses eval`, FAIL | PASS | `3:1 uses eval`, FAIL |
+| 2 | 4-space ```` ``` ```` / ```` ``` ```` / `eval "$X"` / ```` ``` ```` | `3:1 uses eval`, FAIL | PASS | `3:1 uses eval`, FAIL |
+| 3 | `<pre>` / `eval "$X"` / `</pre>` | `2:1 uses eval`, FAIL | PASS | `2:1 uses eval`, FAIL |
+| 3 | `<pre><code>eval "$X"</code></pre>` | `1:12 uses eval`, FAIL | PASS | `1:12 uses eval`, FAIL |
+
+Causes in `c7a49a0`:
+
+1. `logical_spans` joins the backslash-ended fence line with the next line, and `_pattern_findings` decided code or prose from the span's first physical line only. The first line is the fence line, which `_code_lines` does not mark as code, so the joined `eval` was read as prose.
+2. `_code_lines` toggles on any fence-looking line. CommonMark does not open a fence on ```` ```a`b ```` (a backtick info string may not contain a backtick) and reads a 4-space ```` ``` ```` at top level as an indented code block. The tracker opened on those lines, the real opener then closed it, and the real fenced `eval` fell outside.
+3. `<pre>` and `<pre><code>` HTML blocks were prose.
+
+### Fix: a union of two rules, fail-closed without a Markdown parser
+
+`tools/skill_scan.py` runs under plain `python3` with the standard library only, so it cannot use a CommonMark parser. Making the line tracker match CommonMark case by case would leave the next mismatch open. The `eval` rule is now the union of two checks. A finding from either is a finding.
+
+- Rule A, `EVAL_SHELL`, context-free. On every physical line and every joined continuation span of every scanned file, prose included: `eval` as a word (line start, or after whitespace or one of ``;&|({`'"``), then a quote, `$`, a backtick, `(` or a backslash, or whitespace followed by one of those, a `-` option or `NAME=`. It needs no knowledge of Markdown structure, so no misparse can hide `eval "$X"`, `eval $(…)`, ``eval `…` ``, `eval "$(…)"`, `eval -- …` or `eval X=1`. `eval's`, `eval-based`, `evaluate`, `retrieval "x"`, "uses eval to parse", "the eval function" and "avoid eval." do not match.
+- Rule B, structure-based, as before: any `eval` in a line `_code_lines` marks as code, and every line of a non-Markdown file. `_code_lines` now also marks every line from a `<pre…>` tag through `</pre>` (case-insensitive, single-line or multi-line; an unclosed `<pre>` runs to the end of the file). A continuation span is code when any of its physical lines is code.
+
+Each physical line of a span is checked before the joined text, so a finding names the line the `eval` is on (reproduction 1 now reports `2:1`, where `main` reported the fence line `1:8`).
+
+Why this is fail-closed: Rule B can only add code lines; it never removes any that `c7a49a0` found. Rule A does not depend on Rule B's view of the file at all. Where the tracker and CommonMark disagree, a shell-style `eval` is still caught by Rule A. The remaining gap is a bare `eval word` (no quote, `$`, backtick, `(`, backslash, option or assignment) inside Markdown code that the tracker misreads as prose. That form cannot fetch or expand anything on its own.
+
+### Tests (in `tests/test_m7_skill_scan.py`), written first and run on `c7a49a0`
+
+| Test | Observed on `c7a49a0` | After |
+| --- | --- | --- |
+| `::test_eval_in_misparsed_markdown_is_a_finding` reviewer reproductions `[fence-opener-ends-in-backslash]`, `[backtick-in-info-string]`, `[top-level-indented-fence]`, `[pre-multiline]`, `[pre-code-multiline]`, `[pre-single-line-upper]`, `[pre-code-single-line]` | all 7 failed: exit 0, `findings: []` | pass |
+| same test, Rule A inside a misread structure: `[rule-a-dollar-paren]`, `[rule-a-backtick]`, `[rule-a-quoted-substitution]`, `[rule-a-single-quote-after-semicolon]`, `[rule-a-assignment]`, `[rule-a-dash]`, `[rule-a-paren-and-continuation]`, plus `[rule-a-prose-line]` (`Then run eval "$X" to finish.`) | all 8 failed: exit 0, `findings: []` | pass |
+| `::test_eval_in_pre_block_without_shell_syntax_is_a_finding` (`if ok; then eval cmd; fi` in `<pre>`, Rule B only) | failed: `findings: []` | pass, `(4, "uses eval")` |
+| `::test_eval_after_backslash_fence_opener_reports_its_own_line` | failed: `findings: []` | pass, `(4, 1)` |
+| `::test_eval_in_prose_without_shell_syntax_is_not_a_finding` (7 cases: "uses eval to parse", "the eval function", "avoid eval.", "Eval sets … eval results", "Why eval?", `<p>` prose, prose after a closed `<pre>`) | passed | pass (guards for L12) |
+
+17 failed and 7 passed on `c7a49a0`. A first draft of the Rule A cases used `eval "$(curl …)"`. It already failed the scan on `c7a49a0` through the existing command-substitution rule (`runs a downloaded command substitution`), so it was replaced with `eval "$(cat ./payload)"`, which only the `eval` rule reports. All earlier L12 tests still pass.
+
+### Behaviour changes
+
+- `eval` followed by `(`, with or without a space, now counts in prose: "avoid eval (and exec)" and "the eval() call" are findings. This follows the requested Rule A; such prose can use backticks or be reworded.
+- Any line touched by a `<pre>` tag, including an unclosed one or one written in prose, makes the lines through `</pre>` (or the end of the file) code for the `eval` rule.
+- `x.eval("y")` in prose is not matched by Rule A (a `.` before `eval`); in code it is still a Rule B finding.
+- The shipped skills still scan PASS with 0 findings (16 files), and so does the installed bundle (25 files).
+
+### Gates after the second review (worktree root)
+
+| Command | Result |
+| --- | --- |
+| `uv lock --check` | OK (95 packages) |
+| `uv run --locked ruff check .` | All checks passed |
+| `uv run --locked ruff format --check .` | 120 files already formatted |
+| `uv run --locked pytest -q -W error --ignore=tests/test_m2_collect.py` | 902 passed, 11 skipped (+24 tests) |
+| `uv run --locked pytest -q -W error tests/test_m2_collect.py` | 5 passed (loopback) |
+| `python3 tools/check_release_lock.py` | OK (36 pins) |
+| `python3 tools/skill_scan.py --format text` | 16 files, 0 findings, PASS |
+| `skill_scan.py --installed --format text` from a Python 3.12 venv holding the built wheel | 25 files, 0 findings, PASS |
+| `uv run --locked python tools/determinism_manifest.py --out "$TMPDIR/d11c.json"` | 24 cases, every exit code 0 |
+| `uv build --out-dir "$TMPDIR/dist-t11c" && python3 tools/check_artifacts.py "$TMPDIR/dist-t11c"` | PASS |
 | `git diff --check` | clean |
 | `claude plugin validate .` | Validation passed |
