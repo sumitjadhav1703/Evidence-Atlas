@@ -2,7 +2,9 @@
 
 import asyncio
 import errno
+import os
 from collections import Counter
+from contextlib import ExitStack, nullcontext
 from pathlib import Path
 from typing import Annotated, Literal
 from uuid import uuid4
@@ -453,6 +455,58 @@ def _read_checkpoint(path: Path, *, backup: bool = False) -> Checkpoint:
     raise ValueError(f"No resumable collection state was found at {path.parent}")
 
 
+def _retire(stage: Path) -> Path:
+    """Take a locked stage out of service; return the path to remove after unlock.
+
+    Call this while holding the stage lock. Afterwards no process can resume
+    the stage, and removing the returned path cannot touch a newer stage.
+    """
+    retired = stage.with_name(f".eatlas-retired-{uuid4().hex}")
+    try:
+        os.rename(stage, retired)
+    except OSError:
+        # Windows refuses to rename a directory that holds the open lock.
+        # Without its checkpoints the stage is no longer resumable.
+        for name in ("run.json.bak", "run.json"):
+            (stage / name).unlink(missing_ok=True)
+        return stage
+    return retired
+
+
+def _abandoned(stage: Path) -> bool:
+    """Return whether a stage crashed before it saved any state.
+
+    Only a lock file, an empty observations directory and partial
+    top-level writes may be present.
+    """
+    with os.scandir(stage) as entries:
+        for entry in entries:
+            if entry.is_symlink():
+                return False
+            if entry.is_file() and (
+                entry.name == "lock" or entry.name.startswith(".eatlas-")
+            ):
+                continue
+            if entry.name == "observations" and entry.is_dir():
+                with os.scandir(entry.path) as saved:
+                    if next(saved, None) is None:
+                        continue
+            return False
+    return True
+
+
+def _discard_abandoned(stage: Path) -> bool:
+    """Remove a stage that holds no checkpoint and no observation."""
+    directory_path(stage)
+    lock = locked(stage) if file_exists(stage / "lock") else nullcontext()
+    with lock:
+        if not _abandoned(stage):
+            return False
+        removable = _retire(stage)
+    clean_stage(removable)
+    return True
+
+
 def _resume_published(run: Path, stage: Path, mode: Mode) -> Evidence | None:
     manifest = run / "MANIFEST.json"
     if not file_exists(manifest):
@@ -472,8 +526,10 @@ def _resume_published(run: Path, stage: Path, mode: Mode) -> Evidence | None:
         if file_exists(state) or file_exists(_backup(state)):
             with locked(stage):
                 staged = _read_checkpoint(state, backup=True)
-            if staged.collection_id == published.collection_id:
-                clean_stage(stage)
+                if staged.collection_id != published.collection_id:
+                    return evidence
+                removable = _retire(stage)
+            clean_stage(removable)
     except (OSError, ValueError):
         pass
     return evidence
@@ -687,49 +743,104 @@ async def collect(
             created_at=captured_at(),
             frontier=list(crawl.pending.values()),
         )
-        try:
-            initialize(stage, checkpoint.model_dump())
-        except OutputExists as exc:
-            raise OutputExists(f"A collection is already staged for {run}") from exc
+        _stage_new(run, stage, checkpoint)
     elif (published := _resume_published(run, stage, mode)) is not None:
         return run, published
-    with locked(stage):
-        checkpoint = _read_checkpoint(stage / "run.json", backup=True)
-        settings = checkpoint.settings
-        if settings.mode != mode:
-            raise ValueError(f"This run must be resumed with {settings.mode} --resume")
-        crawl = Crawl(settings)
-        limits = FetchLimits(
-            deadline_seconds=_PRESETS[settings.depth][3],
-            max_bytes=settings.max_bytes,
-        )
-        async with Fetcher(
-            allow_http=settings.allow_http,
-            limits=limits,
-            request=request,
-            share_page_replies=True,
-            canonicalize_page=canonical,
-        ) as fetcher:
-            await _process_waves(crawl, checkpoint, stage, fetcher)
-        raw_path = stage / "raw.bin"
-        evidence = crawl.evidence(checkpoint.created_at)
-        checkpoint.status = "complete"
-        _checkpoint(crawl, checkpoint, stage, [])
-        raw = (
-            raw_path.read_bytes()
-            if settings.keep_raw and file_exists(raw_path)
-            else None
-        )
-        create(
-            run,
-            evidence,
-            raw=raw,
-            links=crawl.finalize_links(),
-            run_state=checkpoint.model_dump(),
-            staging_parent=stage,
-        )
-    clean_stage(stage)
+    else:
+        _refuse_abandoned(stage)
+    published_meanwhile = False
+    with ExitStack() as held:
+        try:
+            held.enter_context(locked(stage))
+        except ValueError:
+            # Another process published the run and retired its stage.
+            if settings is not None or not file_exists(run / "MANIFEST.json"):
+                raise
+            published_meanwhile = True
+        else:
+            # The lock was free only after another process published the run.
+            published_meanwhile = settings is None and file_exists(
+                run / "MANIFEST.json"
+            )
+        if not published_meanwhile:
+            evidence = await _publish_stage(run, stage, mode, request)
+            removable = _retire(stage)
+    if published_meanwhile:
+        published = _resume_published(run, stage, mode)
+        assert published is not None
+        return run, published
+    clean_stage(removable)
     return run, evidence
+
+
+def _stage_new(run: Path, stage: Path, checkpoint: Checkpoint) -> None:
+    message = f"A collection is already staged for {run}"
+    try:
+        initialize(stage, checkpoint.model_dump())
+        return
+    except OutputExists as exc:
+        # A crash before the first checkpoint leaves a stage with no state.
+        try:
+            discarded = _discard_abandoned(stage)
+        except (OSError, ValueError):
+            discarded = False
+        if not discarded:
+            raise OutputExists(message) from exc
+    try:
+        initialize(stage, checkpoint.model_dump())
+    except OutputExists as exc:
+        raise OutputExists(message) from exc
+
+
+def _refuse_abandoned(stage: Path) -> None:
+    state = stage / "run.json"
+    if (
+        os.path.lexists(stage)
+        and not os.path.lexists(state)
+        and not os.path.lexists(_backup(state))
+        and _discard_abandoned(stage)
+    ):
+        raise ValueError(
+            f"The collection staged at {stage} was abandoned before its first "
+            "checkpoint and has been removed. Start a new collection."
+        )
+
+
+async def _publish_stage(
+    run: Path, stage: Path, mode: Mode, request: Request | None
+) -> Evidence:
+    """Finish and publish a stage whose lock the caller holds."""
+    checkpoint = _read_checkpoint(stage / "run.json", backup=True)
+    settings = checkpoint.settings
+    if settings.mode != mode:
+        raise ValueError(f"This run must be resumed with {settings.mode} --resume")
+    crawl = Crawl(settings)
+    limits = FetchLimits(
+        deadline_seconds=_PRESETS[settings.depth][3],
+        max_bytes=settings.max_bytes,
+    )
+    async with Fetcher(
+        allow_http=settings.allow_http,
+        limits=limits,
+        request=request,
+        share_page_replies=True,
+        canonicalize_page=canonical,
+    ) as fetcher:
+        await _process_waves(crawl, checkpoint, stage, fetcher)
+    raw_path = stage / "raw.bin"
+    evidence = crawl.evidence(checkpoint.created_at)
+    checkpoint.status = "complete"
+    _checkpoint(crawl, checkpoint, stage, [])
+    raw = raw_path.read_bytes() if settings.keep_raw and file_exists(raw_path) else None
+    create(
+        run,
+        evidence,
+        raw=raw,
+        links=crawl.finalize_links(),
+        run_state=checkpoint.model_dump(),
+        staging_parent=stage,
+    )
+    return evidence
 
 
 def exit_status(evidence: Evidence) -> int:

@@ -377,6 +377,8 @@ def _published_with_orphan(monkeypatch, tmp_path):
     from evidence_atlas import crawl
 
     run = tmp_path / "published run"
+    # Simulate a crash after publication, before the stage is retired.
+    monkeypatch.setattr(crawl, "_retire", lambda stage: stage)
     monkeypatch.setattr(crawl, "clean_stage", lambda stage: None)
     calls = Counter()
     _, evidence = _resume_fresh(run, calls)
@@ -492,3 +494,178 @@ def test_r1_relative_redirect_with_encoded_colon_reuses_the_completed_page(
         (source.id, source.requested_url, source.final_url, source.outcome)
         for source in evidence.sources
     ] == [("S1", alias, target, "ok")]
+
+
+# --- L3: a published stage is retired before its lock is released ------------
+
+
+def _in_thread(function, *args):
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(1) as pool:
+        return pool.submit(function, *args).result(timeout=10)
+
+
+@pytest.mark.parametrize("rename", ["allowed", "refused"])
+def test_l3_resume_in_the_publish_window_never_republishes(
+    monkeypatch, tmp_path, rename
+) -> None:
+    """A resume that passed its published check early takes the lock late."""
+    from evidence_atlas import crawl
+
+    if rename == "refused":
+        # Windows refuses to rename a directory that holds an open file.
+        original = os.rename
+
+        def refuse(source, target):
+            if ".eatlas-retired-" in os.fspath(target):
+                raise PermissionError(errno.EACCES, "Access is denied")
+            original(source, target)
+
+        monkeypatch.setattr(os, "rename", refuse)
+    run = tmp_path / "publish window"
+    clean = crawl.clean_stage
+    check = crawl._resume_published
+    raced = {}
+
+    def stale_check(*args):
+        # The racing resume looked before the manifest existed.
+        monkeypatch.setattr(crawl, "_resume_published", check)
+
+    def window(stage):
+        monkeypatch.setattr(crawl, "clean_stage", clean)
+        monkeypatch.setattr(crawl, "_resume_published", stale_check)
+        try:
+            raced["result"] = _in_thread(
+                _resume, run, raced.setdefault("calls", Counter())
+            )
+        except (OSError, ValueError) as exc:
+            raced["error"] = exc
+        clean(stage)
+
+    monkeypatch.setattr(crawl, "clean_stage", window)
+    calls = Counter()
+    _, evidence = _resume_fresh(run, calls)
+    published = (run / "evidence.json").read_bytes()
+
+    assert "error" not in raced, repr(raced.get("error"))
+    assert raced["result"][1] == evidence
+    assert raced["calls"] == {}
+    assert (run / "evidence.json").read_bytes() == published
+    assert not _stage(run).exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows keeps the stage path in place")
+def test_l3_orphan_cleanup_never_removes_a_newer_stage(monkeypatch, tmp_path) -> None:
+    """Cleanup after unlock must not hit a stage created in the window."""
+    from evidence_atlas import crawl
+    from evidence_atlas.collection_state import initialize
+
+    run, stage, evidence, calls = _published_with_orphan(monkeypatch, tmp_path)
+    newer = json.loads((stage / "run.json").read_bytes())
+    newer["collection_id"] = "f" * 32
+    clean = crawl.clean_stage
+
+    def window(path):
+        # Another process removes the orphan and stages a new collection.
+        import shutil
+
+        shutil.rmtree(stage, ignore_errors=True)
+        initialize(stage, newer)
+        clean(path)
+
+    monkeypatch.setattr(crawl, "clean_stage", window)
+    _, resumed = _resume(run, calls)
+
+    assert resumed == evidence
+    assert json.loads((stage / "run.json").read_bytes())["collection_id"] == "f" * 32
+
+
+# --- L3: a stage abandoned before its first checkpoint ------------------------
+
+
+def _abandoned_stage(run, layout):
+    stage = _stage(run)
+    stage.mkdir()
+    if "lock" in layout:
+        (stage / "lock").write_bytes(b"\0")
+    if "observations" in layout:
+        (stage / "observations").mkdir()
+    if "partial" in layout:
+        (stage / ".eatlas-partial").write_bytes(b'{"schema_version": 1, "coll')
+    return stage
+
+
+_ABANDONED = {
+    "bare": (),
+    "lock-only": ("lock",),
+    "lock-and-empty-observations": ("lock", "observations"),
+    "partial-first-write": ("lock", "observations", "partial"),
+}
+
+
+@pytest.mark.parametrize("layout", _ABANDONED.values(), ids=_ABANDONED.keys())
+def test_l3_new_collect_replaces_an_abandoned_stage(tmp_path, layout) -> None:
+    run = tmp_path / "abandoned run"
+    _abandoned_stage(run, layout)
+    calls = Counter()
+
+    _, evidence = _resume_fresh(run, calls)
+
+    assert [s.requested_url for s in evidence.sources] == [ALPHA, BETA, WET_A, WET_B]
+    assert not _stage(run).exists()
+
+
+@pytest.mark.parametrize("layout", _ABANDONED.values(), ids=_ABANDONED.keys())
+def test_l3_resume_reports_and_removes_an_abandoned_stage(tmp_path, layout) -> None:
+    run = tmp_path / "abandoned resume"
+    _abandoned_stage(run, layout)
+
+    with pytest.raises(ValueError, match="abandoned before its first checkpoint"):
+        _resume(run, Counter())
+
+    assert not _stage(run).exists()
+    assert not run.exists()
+
+
+_KEPT = {
+    "observation": ("observations", "1.json"),
+    "partial-observation": ("observations", ".eatlas-partial"),
+    "backup-checkpoint": ("run.json.bak",),
+    "raw": ("raw.bin",),
+    "unknown": ("notes.txt",),
+}
+
+
+@pytest.mark.parametrize("entry", _KEPT.values(), ids=_KEPT.keys())
+def test_l3_stage_with_any_saved_state_is_never_removed(tmp_path, entry) -> None:
+    from evidence_atlas.storage import OutputExists
+
+    run = tmp_path / "kept stage"
+    stage = _abandoned_stage(run, ("lock", "observations"))
+    path = stage.joinpath(*entry)
+    path.write_bytes(b"{}")
+
+    with pytest.raises(OutputExists, match="already staged"):
+        _resume_fresh(run, Counter())
+    with pytest.raises(ValueError):
+        _resume(run, Counter())
+
+    assert path.read_bytes() == b"{}"
+    assert (stage / "lock").is_file()
+
+
+def test_l3_locked_abandoned_stage_is_left_alone(tmp_path) -> None:
+    from evidence_atlas.collection_state import locked
+    from evidence_atlas.storage import OutputExists
+
+    run = tmp_path / "busy stage"
+    stage = _abandoned_stage(run, ("lock", "observations"))
+
+    with locked(stage):
+        with pytest.raises(OutputExists, match="already staged"):
+            _resume_fresh(run, Counter())
+        with pytest.raises(ValueError, match="already in progress"):
+            _resume(run, Counter())
+
+    assert (stage / "observations").is_dir()

@@ -68,3 +68,47 @@ All production changes are in `src/evidence_atlas/crawl.py`.
 - `KeyboardInterrupt` is not injected. It is a `BaseException` and is never caught.
 - `doctor` (task 2.2) validates only `run.json` in a stage. A stage with a damaged `run.json` and a valid `run.json.bak` is resumable, but `doctor` still reports it as invalid.
 - Windows file locking and the symlink guard were not run here. CI covers the other lanes.
+## Coordinator follow-up · L3 staging race
+Two needs reported by task 2.2 for audit finding L3. Task 2.2's code was not copied. The changes are in `src/evidence_atlas/crawl.py`. `collection_state.py` is unchanged.
+### Regressions first
+The new tests are at the end of `tests/test_m2_resume.py`. They ran against `crawl.py` at `22e9ded`. 11 of the 17 new cases failed there. The 6 that passed are kept as guards.
+| Need | Test | Observed failure before the fix |
+| --- | --- | --- |
+| 1 | `test_l3_resume_in_the_publish_window_never_republishes[allowed, refused]` | A second `--resume` that had checked for a manifest before publication took the lock between unlock and `clean_stage`. It read the `complete` stage as resumable, replayed it and tried to publish again: `OutputExists: Output path already exists: …/publish window`. |
+| 1 | `test_l3_orphan_cleanup_never_removes_a_newer_stage` | `_resume_published` released the lock and then removed the stage path. A newer stage created at that path in the window was deleted: `FileNotFoundError` for its `run.json`. |
+| 2 | `test_l3_new_collect_replaces_an_abandoned_stage[bare, lock-only, lock-and-empty-observations, partial-first-write]` | `OutputExists: A collection is already staged for …`. |
+| 2 | `test_l3_resume_reports_and_removes_an_abandoned_stage[same 4 layouts]` | `No resumable collection state was found at …` for 3 layouts and `Collection staging has no lock file` for `bare`. The stage stayed. |
+| 2 guards | `test_l3_stage_with_any_saved_state_is_never_removed[observation, partial-observation, backup-checkpoint, raw, unknown]`, `test_l3_locked_abandoned_stage_is_left_alone` | Passed before and after. A stage with any of these files is kept, and a new collect still says `already staged`. |
+
+The `_published_with_orphan` fixture now also stubs `crawl._retire` to simulate a crash after publication. Against `22e9ded` that attribute does not exist, so the 3 orphan tests that use the fixture also error there. That is a fixture artifact, not a behavior change.
+### Change
+- **Retire under the lock.** `_retire(stage)` runs while the stage lock is held. It renames the stage to a unique sibling `.eatlas-retired-<uuid>` and returns that path. `clean_stage` then removes only the retired path after unlock. `collect()` retires after `create()`, and `_resume_published` retires an orphan whose `collection_id` matches. A later process can no longer see the published stage at its path, and cleanup can no longer hit a stage created at that path in the window.
+- **Windows fallback.** Windows refuses to rename a directory that holds the open lock file. If the rename fails, `_retire` unlinks `run.json.bak` and then `run.json` under the lock, and the stage path is removed after unlock. The `refused` case simulates this on macOS.
+- **Late lock in `--resume`.** After `_resume_published` returns `None`, the resume takes the lock. If the lock file is gone, or the lock is free but `MANIFEST.json` now exists, another process published the run in the meantime. The resume returns the published evidence through `_resume_published` and fetches nothing.
+- **Abandoned stage.** `_abandoned(stage)` is true only when the stage holds nothing but a `lock` file, an empty `observations/` directory and top-level `.eatlas-*` partial-write files. Any symlink, any entry in `observations/`, `run.json`, `run.json.bak`, `raw.bin` or any other file keeps the stage. `_discard_abandoned` checks this under the stage lock (or with no lock when the stage has no lock file), retires the stage and removes it.
+  - A new `collect` that finds the stage path taken discards an abandoned stage and initializes again. Otherwise, or if the stage is locked, it still raises `A collection is already staged for <run>`.
+  - `collect --resume` with no `run.json` and no `run.json.bak` discards an abandoned stage and raises `The collection staged at <stage> was abandoned before its first checkpoint and has been removed. Start a new collection.` A locked stage still gives `This collection is already in progress`.
+- `README.md` states that a new `collect` replaces such a stage and that `--resume` removes it and reports it.
+### Self-review
+- **Can a stage with saved work be removed?** No. The content check runs under the lock, and a retired directory is no longer at any path a writer uses. All writers address the stage by path.
+- **How can a stage with no `run.json` arise?** `initialize()` builds the stage in a temporary directory and renames it into place, so this tree does not produce one by crashing between `mkdir` and the first write. A stage like that can come from an interrupted `clean_stage` (`rmtree` with `ignore_errors`), from the Windows fallback above, or from a layout written by an older or parallel `initialize`. The check handles all of these.
+- **Determinism.** Wave order and IDs are unchanged. The manifest is byte-identical to `origin/main`.
+### Gates (follow-up)
+| Command | Result |
+| --- | --- |
+| `uv lock --check` | pass |
+| `uv run --locked ruff check .` | pass |
+| `uv run --locked ruff format --check .` | pass (126 files) |
+| `uv run --locked pytest -q -W error --ignore=tests/test_m2_collect.py -p no:cacheprovider` | 1166 passed, 12 skipped (17 new cases; same 12 skips). Without the new cases, 1161 tests are collected, which gives 1149 passed. The "1148 passed" figure above is one lower than that, and the difference does not come from this follow-up. |
+| `uv run --locked pytest -q -W error tests/test_m2_collect.py -p no:cacheprovider` | 5 passed |
+| `python3 tools/check_release_lock.py` | OK, 36 pins |
+| `python3 tools/skill_scan.py --format text` | PASS, 0 findings |
+| `uv run --locked python tools/determinism_manifest.py --out "$TMPDIR/d23b.json"` | 24 cases, byte-identical to `origin/main` (run from a `git archive` export) |
+| `uv build` + `python3 tools/check_artifacts.py dist` | PASS |
+| `git diff --check` | clean |
+
+`tests/test_m2_resume.py` passed 10 repeated runs (37 passed each time).
+### Still open
+- **In-flight redirect race (`fetch.py` keys).** A redirect to `a%3Ab` while `/dir/a:b` is still in flight still makes two requests. The shared-hop table in `fetch.py` is keyed by the URL object, and the two spellings are different keys there. `observe()` merges the results into one source. Removing the second request needs the request URL normalized in `fetch.py`, which this task does not own.
+- **Windows fallback window.** On Windows the stage keeps its path until `clean_stage` runs after unlock. A resume in that window finds no checkpoint and returns the published pack, so it cannot republish. But a newer stage created at the same path in that window could still be removed. That needs the stage deleted while it is locked, and Windows does not allow that with the lock file open. `test_l3_orphan_cleanup_never_removes_a_newer_stage` is skipped on Windows.
+- **`doctor` (task 2.2).** `doctor` may need to ignore `.eatlas-retired-*` siblings left by a crash after retirement, and to report an abandoned stage. Its stage pattern is `\.eatlas-collect-[a-f0-9]{24}`, so it does not match retired directories.
