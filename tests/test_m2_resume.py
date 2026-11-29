@@ -1,0 +1,494 @@
+"""Task 2.3: per-URL wave isolation, self-healing resume and redirect keys."""
+
+import asyncio
+import errno
+import json
+import os
+from collections import Counter
+from contextlib import asynccontextmanager
+
+import pytest
+from test_m2_fetch import ORIGIN, ROBOTS, Response
+
+ALPHA = f"{ORIGIN}/alpha"
+BETA = f"{ORIGIN}/beta"
+WET_A = f"{ORIGIN}/wetlands-a"
+WET_B = f"{ORIGIN}/wetlands-b"
+PAGES = {
+    ALPHA: b"<html><body><main><p>Wetland birds are counted at alpha.</p>"
+    b'<p><a href="/wetlands-a">Wetlands bird station A</a></p></main></body></html>',
+    BETA: b"<html><body><main><p>Wetland birds are counted at beta.</p>"
+    b'<p><a href="/wetlands-b">Wetlands bird station B</a></p></main></body></html>',
+    WET_A: b"<p>Synthetic wetland station A reading.</p>",
+    WET_B: b"<p>Synthetic wetland station B reading.</p>",
+}
+
+
+def _settings(seeds, *, depth=1, max_urls=4):
+    from evidence_atlas.crawl import Seed, Settings
+
+    return Settings(
+        mode="collect",
+        seeds=[Seed(url=url, why="Synthetic seed") for url in seeds],
+        topic="wetlands birds",
+        scope="same-domain",
+        depth=depth,
+        max_urls=max_urls,
+        max_bytes=5_000_000,
+    )
+
+
+def _stage(run):
+    from evidence_atlas.collection_state import stage_path
+
+    return stage_path(run)
+
+
+def _interrupt(monkeypatch, run, calls, *, hold, saved=()):
+    """Start a two-wave collect, stall on ``hold`` and cancel the process.
+
+    Cancellation happens once ``hold`` is requested and every URL in
+    ``saved`` has a durable observation file.
+    """
+    from evidence_atlas import crawl
+
+    write = crawl.atomic_write
+
+    async def exercise():
+        held = asyncio.Event()
+        written = set()
+        done = asyncio.Event()
+
+        def observe(path, data):
+            write(path, data)
+            if path.parent.name == "observations":
+                written.add(json.loads(data)["url"])
+                if set(saved) <= written:
+                    done.set()
+
+        monkeypatch.setattr(crawl, "atomic_write", observe)
+        if not saved:
+            done.set()
+
+        @asynccontextmanager
+        async def request(url):
+            address = str(url)
+            calls[address] += 1
+            if address == ROBOTS:
+                yield Response(404)
+                return
+            if address == hold:
+                held.set()
+                await asyncio.Event().wait()
+            yield Response(data=PAGES[address])
+
+        task = asyncio.create_task(
+            crawl.collect(
+                run, _settings([ALPHA, BETA]), mode="collect", request=request
+            )
+        )
+        try:
+            await asyncio.wait_for(held.wait(), timeout=3)
+            await asyncio.wait_for(done.wait(), timeout=3)
+        finally:
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        monkeypatch.setattr(crawl, "atomic_write", write)
+
+    asyncio.run(exercise())
+    assert not run.exists()
+
+
+def _resume(run, calls, pages=PAGES):
+    from evidence_atlas import crawl
+
+    @asynccontextmanager
+    async def request(url):
+        address = str(url)
+        calls[address] += 1
+        if address == ROBOTS:
+            yield Response(404)
+            return
+        yield Response(data=pages[address])
+
+    async def exercise():
+        return await asyncio.wait_for(
+            crawl.collect(run, None, mode="collect", request=request), timeout=5
+        )
+
+    return asyncio.run(exercise())
+
+
+# --- F-01: one failing URL never aborts the wave ------------------------------
+
+
+def _four_url_wave(monkeypatch, tmp_path, error):
+    from evidence_atlas import crawl
+
+    urls = [f"{ORIGIN}/reading-{number}" for number in range(1, 5)]
+    capture = crawl.capture_source
+
+    def failing_capture(*args, **kwargs):
+        if kwargs["requested_url"] == urls[1]:
+            raise error
+        return capture(*args, **kwargs)
+
+    monkeypatch.setattr(crawl, "capture_source", failing_capture)
+
+    @asynccontextmanager
+    async def request(url):
+        if str(url) == ROBOTS:
+            yield Response(404)
+            return
+        yield Response(data=b"<p>Synthetic wetland reading.</p>")
+
+    run = tmp_path / "isolated wave"
+
+    async def exercise():
+        return await asyncio.wait_for(
+            crawl.collect(
+                run,
+                _settings(urls, depth=0, max_urls=4),
+                mode="collect",
+                request=request,
+            ),
+            timeout=5,
+        )
+
+    return run, urls, exercise
+
+
+def test_f01_unexpected_error_for_one_url_is_isolated(monkeypatch, tmp_path) -> None:
+    from evidence_atlas.crawl import exit_status
+
+    run, urls, exercise = _four_url_wave(
+        monkeypatch, tmp_path, RuntimeError("synthetic parser crash")
+    )
+
+    _, evidence = asyncio.run(exercise())
+
+    assert [(s.requested_url, s.outcome) for s in evidence.sources] == [
+        (urls[0], "ok"),
+        (urls[1], "network_error"),
+        (urls[2], "ok"),
+        (urls[3], "ok"),
+    ]
+    failed = evidence.sources[1]
+    assert [d.code for d in failed.diagnostics] == ["capture_exception"]
+    assert failed.diagnostics[0].message == "Capture failed unexpectedly (RuntimeError)"
+    assert failed.blocks == []
+    assert exit_status(evidence) == 3
+    published = json.loads((run / "evidence.json").read_bytes())["sources"][1]
+    assert published["diagnostics"][0]["code"] == "capture_exception"
+
+
+def test_f01_policy_error_is_isolated_but_never_recorded_as_ok(
+    monkeypatch, tmp_path
+) -> None:
+    from evidence_atlas.netguard import PolicyBlocked
+
+    _, _, exercise = _four_url_wave(
+        monkeypatch, tmp_path, PolicyBlocked("synthetic policy refusal")
+    )
+
+    _, evidence = asyncio.run(exercise())
+
+    outcomes = [source.outcome for source in evidence.sources]
+    assert outcomes == ["ok", "blocked_policy", "ok", "ok"]
+    assert evidence.sources[1].diagnostics[0].code == "capture_exception"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        asyncio.CancelledError(),
+        MemoryError(),
+        OSError(errno.ENOSPC, "No space left on device"),
+    ],
+    ids=["cancelled", "memory", "enospc"],
+)
+def test_f01_fatal_errors_still_abort_the_wave(monkeypatch, tmp_path, error) -> None:
+    run, _, exercise = _four_url_wave(monkeypatch, tmp_path, error)
+
+    with pytest.raises(type(error)):
+        asyncio.run(exercise())
+
+    assert not run.exists()
+
+
+# --- SH-03: dual-generation checkpoint and self-healing resume ----------------
+
+
+def test_sh03_checkpoint_keeps_a_backup_generation(monkeypatch, tmp_path) -> None:
+    from evidence_atlas.crawl import Checkpoint
+
+    run = tmp_path / "backup run"
+    _interrupt(monkeypatch, run, Counter(), hold=WET_B)
+
+    backup = _stage(run) / "run.json.bak"
+    assert backup.is_file()
+    Checkpoint.model_validate_json(backup.read_bytes())
+
+
+@pytest.mark.parametrize(
+    "damage", [b"", b'{"schema_version": 1, "collect'], ids=["empty", "truncated"]
+)
+def test_sh03_corrupt_run_json_falls_back_to_backup_without_refetching(
+    monkeypatch, tmp_path, damage
+) -> None:
+    run = tmp_path / "corrupt checkpoint"
+    calls = Counter()
+    _interrupt(monkeypatch, run, calls, hold=WET_B, saved=(WET_A,))
+    (_stage(run) / "run.json").write_bytes(damage)
+
+    _, evidence = _resume(run, calls)
+
+    assert calls == {ROBOTS: 2, ALPHA: 1, BETA: 1, WET_A: 1, WET_B: 2}
+    assert [s.requested_url for s in evidence.sources] == [ALPHA, BETA, WET_A, WET_B]
+    assert not _stage(run).exists()
+
+
+def test_sh03_reading_a_corrupt_checkpoint_repairs_it_from_backup(
+    monkeypatch, tmp_path
+) -> None:
+    from evidence_atlas import crawl
+    from evidence_atlas.collection_state import locked
+
+    run = tmp_path / "repair checkpoint"
+    _interrupt(monkeypatch, run, Counter(), hold=WET_B)
+    stage = _stage(run)
+    (stage / "run.json").write_bytes(b"{not json")
+
+    with locked(stage):
+        checkpoint = crawl._read_checkpoint(stage / "run.json", backup=True)
+
+    assert (stage / "run.json").read_bytes() == (stage / "run.json.bak").read_bytes()
+    assert checkpoint.status == "collecting"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symlinks need privileges on Windows")
+def test_sh03_symlinked_checkpoint_is_refused_not_repaired(
+    monkeypatch, tmp_path
+) -> None:
+    run = tmp_path / "symlinked checkpoint"
+    _interrupt(monkeypatch, run, Counter(), hold=WET_B)
+    stage = _stage(run)
+    outside = tmp_path / "outside.json"
+    outside.write_bytes((stage / "run.json").read_bytes())
+    (stage / "run.json").unlink()
+    (stage / "run.json").symlink_to(outside)
+
+    with pytest.raises(ValueError, match="Symbolic links"):
+        _resume(run, Counter())
+
+    assert (stage / "run.json").is_symlink()
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [b"", b'{"url": "https://evidence.test/alpha", "sour'],
+    ids=["empty", "truncated"],
+)
+def test_sh03_corrupt_observation_is_refetched_and_valid_ones_are_not(
+    monkeypatch, tmp_path, damage
+) -> None:
+    run = tmp_path / "corrupt observation"
+    calls = Counter()
+    _interrupt(monkeypatch, run, calls, hold=WET_B, saved=(WET_A,))
+    (_stage(run) / "observations" / "1.json").write_bytes(damage)
+
+    _, evidence = _resume(run, calls)
+
+    # Only the damaged page and the page that never finished are fetched again.
+    assert calls == {ROBOTS: 2, ALPHA: 2, BETA: 1, WET_A: 1, WET_B: 2}
+    assert [s.requested_url for s in evidence.sources] == [ALPHA, BETA, WET_A, WET_B]
+    assert {s.outcome for s in evidence.sources} == {"ok"}
+
+
+def test_sh03_missing_finished_observation_truncates_and_refetches_the_tail(
+    monkeypatch, tmp_path
+) -> None:
+    run = tmp_path / "missing observation"
+    calls = Counter()
+    _interrupt(monkeypatch, run, calls, hold=WET_B, saved=(WET_A,))
+    checkpoint = json.loads((_stage(run) / "run.json").read_bytes())
+    assert checkpoint["finished"] == [ALPHA, BETA]
+    (_stage(run) / "observations" / "1.json").unlink()
+
+    _, evidence = _resume(run, calls)
+
+    assert calls == {ROBOTS: 2, ALPHA: 2, BETA: 1, WET_A: 1, WET_B: 2}
+    assert [s.requested_url for s in evidence.sources] == [ALPHA, BETA, WET_A, WET_B]
+
+
+def test_sh03_refetched_page_with_new_links_replaces_stale_later_observations(
+    monkeypatch, tmp_path
+) -> None:
+    run = tmp_path / "changed frontier"
+    calls = Counter()
+    _interrupt(monkeypatch, run, calls, hold=WET_B, saved=(WET_A,))
+    (_stage(run) / "observations" / "1.json").write_bytes(b"")
+    wet_c = f"{ORIGIN}/wetlands-c"
+    pages = {
+        **PAGES,
+        ALPHA: PAGES[ALPHA].replace(b"wetlands-a", b"wetlands-c"),
+        wet_c: b"<p>Synthetic wetland station C reading.</p>",
+    }
+
+    _, evidence = _resume(run, calls, pages)
+
+    assert [s.requested_url for s in evidence.sources] == [ALPHA, BETA, wet_c, WET_B]
+    assert calls[wet_c] == 1
+    assert calls[WET_A] == 1
+
+
+def test_sh03_valid_but_mismatched_observation_still_fails_closed(
+    monkeypatch, tmp_path
+) -> None:
+    run = tmp_path / "mismatched observation"
+    _interrupt(monkeypatch, run, Counter(), hold=WET_B)
+    observations = _stage(run) / "observations"
+    (observations / "1.json").write_bytes((observations / "2.json").read_bytes())
+
+    with pytest.raises(ValueError, match="does not match the resumed frontier"):
+        _resume(run, Counter())
+
+    assert (observations / "1.json").is_file()
+    assert not run.exists()
+
+
+def test_sh03_resume_never_refetches_a_completed_observation(
+    monkeypatch, tmp_path
+) -> None:
+    run = tmp_path / "counted resume"
+    calls = Counter()
+    _interrupt(monkeypatch, run, calls, hold=WET_B, saved=(WET_A,))
+    before = Counter(calls)
+
+    _, evidence = _resume(run, calls)
+
+    assert before == {ROBOTS: 1, ALPHA: 1, BETA: 1, WET_A: 1, WET_B: 1}
+    assert calls - before == {ROBOTS: 1, WET_B: 1}
+    assert [s.id for s in evidence.sources] == ["S1", "S2", "S3", "S4"]
+
+
+def _published_with_orphan(monkeypatch, tmp_path):
+    from evidence_atlas import crawl
+
+    run = tmp_path / "published run"
+    monkeypatch.setattr(crawl, "clean_stage", lambda stage: None)
+    calls = Counter()
+    _, evidence = _resume_fresh(run, calls)
+    monkeypatch.undo()
+    stage = _stage(run)
+    assert (stage / "run.json").is_file()
+    return run, stage, evidence, calls
+
+
+def _resume_fresh(run, calls):
+    from evidence_atlas import crawl
+
+    @asynccontextmanager
+    async def request(url):
+        address = str(url)
+        calls[address] += 1
+        yield Response(404) if address == ROBOTS else Response(data=PAGES[address])
+
+    return asyncio.run(
+        crawl.collect(run, _settings([ALPHA, BETA]), mode="collect", request=request)
+    )
+
+
+def test_sh03_orphan_stage_of_a_published_run_is_cleaned_despite_corruption(
+    monkeypatch, tmp_path
+) -> None:
+    run, stage, evidence, calls = _published_with_orphan(monkeypatch, tmp_path)
+    (stage / "run.json.bak").write_bytes((stage / "run.json").read_bytes())
+    (stage / "run.json").write_bytes(b"\0\0\0")
+    before = Counter(calls)
+
+    _, resumed = _resume(run, calls)
+
+    assert resumed == evidence
+    assert calls == before
+    assert not stage.exists()
+
+
+def test_sh03_locked_orphan_stage_is_left_alone(monkeypatch, tmp_path) -> None:
+    from evidence_atlas.collection_state import locked
+
+    run, stage, evidence, calls = _published_with_orphan(monkeypatch, tmp_path)
+
+    with locked(stage):
+        _, resumed = _resume(run, calls)
+
+    assert resumed == evidence
+    assert stage.is_dir()
+
+
+def test_sh03_stage_of_another_collection_is_left_alone(monkeypatch, tmp_path) -> None:
+    run, stage, evidence, calls = _published_with_orphan(monkeypatch, tmp_path)
+    state = json.loads((stage / "run.json").read_bytes())
+    state["collection_id"] = "0" * 32
+    (stage / "run.json").write_bytes(json.dumps(state).encode())
+
+    _, resumed = _resume(run, calls)
+
+    assert resumed == evidence
+    assert stage.is_dir()
+
+
+# --- R1: one key for redirect lookup, aliases and reuse -----------------------
+
+
+def test_r1_relative_redirect_with_encoded_colon_reuses_the_completed_page(
+    monkeypatch, tmp_path
+) -> None:
+    from evidence_atlas import crawl
+
+    alias = f"{ORIGIN}/dir/page"
+    target = f"{ORIGIN}/dir/a:b"
+    write = crawl.atomic_write
+    paths = Counter()
+
+    async def exercise():
+        target_saved = asyncio.Event()
+
+        def observe(path, data):
+            write(path, data)
+            if path.parent.name == "observations" and json.loads(data)["url"] == target:
+                target_saved.set()
+
+        monkeypatch.setattr(crawl, "atomic_write", observe)
+
+        @asynccontextmanager
+        async def request(url):
+            # Count by decoded path so `a%3Ab` and `a:b` are the same page.
+            paths[url.path] += 1
+            if url.path == "/robots.txt":
+                yield Response(404)
+            elif url.path == "/dir/page":
+                await target_saved.wait()
+                yield Response(302, headers={"Location": "a%3Ab"})
+            else:
+                assert url.path == "/dir/a:b"
+                yield Response(data=b"<p>Synthetic wetland reading.</p>")
+
+        return await asyncio.wait_for(
+            crawl.collect(
+                tmp_path / "encoded colon",
+                _settings([alias, target], depth=0, max_urls=2),
+                mode="collect",
+                request=request,
+            ),
+            timeout=5,
+        )
+
+    _, evidence = asyncio.run(exercise())
+
+    assert paths == {"/robots.txt": 1, "/dir/page": 1, "/dir/a:b": 1}
+    assert [
+        (source.id, source.requested_url, source.final_url, source.outcome)
+        for source in evidence.sources
+    ] == [("S1", alias, target, "ok")]
