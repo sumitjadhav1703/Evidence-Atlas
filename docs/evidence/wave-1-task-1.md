@@ -97,7 +97,7 @@ The fourth review replaced the fix described below. The test for this case remai
 - A high quote that closes a `„` also closes the innermost open `“` at the same character. Mixed styles are ambiguous, so the outer text is checked and fails rather than being skipped.
 - Otherwise `“` opens a curly quote and `”` closes the most recent one.
 
-Closed entries are dropped lazily, which keeps the pass linear: 0.05 s on 300,000 mixed quote characters. Both closers are covered by `test_m9_low_quote_inside_an_open_curly_quote_fails_closed`, and `test_mixed_quote_runs_stay_linear` guards the timing. A legitimate English quote that contains a complete Polish `„…”` quote now fails closed. This is a known false alarm and is accepted.
+Closed entries are dropped lazily, which keeps the pass linear: 0.05 s on 300,000 mixed quote characters. Both closers are covered by `test_m9_low_quote_inside_an_open_curly_quote_fails_closed`, and `test_mixed_quote_runs_stay_linear` guards the timing. Under that interim design, a legitimate English quote containing a complete Polish `„…”` quote failed closed. Under the final index it still fails closed, but for a different reason: the inner `”` closes the outer quote.
 
 ### Fourth review
 
@@ -105,7 +105,7 @@ The fourth review found that a `„` inside a straight-quoted span stayed open i
 
 The stack design was replaced with the context-free index described under Change. The earliest opener wins, as in `_references`, so a span hides every quote mark inside it.
 
-The rewrite showed that any rule that lets an inner quote stand in for an unclosed outer one reopens this class of bug. Unclosed curly and low quotes now fail closed. This is the only change to verification policy in this PR, and the ledger and CHANGELOG record it.
+The rewrite showed that any rule that lets an inner quote stand in for an unclosed outer one reopens this class of bug. Unclosed curly and low quotes now fail closed. This is the only new fail-closed policy in this round, and the ledger and CHANGELOG record it. A multi-paragraph quotation that closes only on its last paragraph now fails, where `main` verified it.
 
 - `test_m9_low_quote_inside_a_straight_quote_cannot_steal_a_curly_opener` covers both reproducing reports.
 - `test_unclosed_curly_or_low_quote_fails_closed`, `test_lone_straight_quote_is_still_prose` and `test_escaped_low_quote_is_literal` pin the policy.
@@ -124,3 +124,14 @@ No hit verified a quote that contains the fabricated text.
 - An invisible character inside a quote now matches source text without it. Zero-width joiners and non-joiners can change glyph shaping in Persian and Indic scripts, and emoji joined with `U+200D` split into their parts. Neither changes which letters are read. This applies to matching only, and stored block text is unchanged.
 - `injection_suspected` is a warning. The new patterns can fire on pages that document chat templates or tool-call tags.
 - A closed `<!-- … -->` that spans several paragraphs still masks all of them. This matches HTML rendering and was not changed.
+
+## Review verdict
+
+The fifth read-only `semantic_reviewer` pass returned **APPROVE** with no blocking findings, at `bf72317`. Its differential probe against `main` used 2.5 million random reports, with and without comment tokens. Every report that verifies on this branch but not on `main` was one of the intended changes: C1, H9 or M9. Its targeted probes of escapes, section boundaries, lone straight quotes and anchors inside unclosed quotes either failed closed or matched `main`. Run time scaled linearly up to 2 million characters.
+
+Three non-blocking notes were applied afterwards:
+- The CHANGELOG now explains that a quote never crosses a blank line or code block, and how to write a literal mark.
+- The policy wording in this note was corrected.
+- The curly table is one entry smaller.
+
+CI on the 12 OS/Python lanes is recorded in the pull request.

@@ -69,7 +69,7 @@ class _Quotes:
         # curly[i]: the ” that closes a “ whose content starts at i.
         self.next_straight = [-1] * (size + 1)
         self.next_high = [-1] * (size + 1)
-        self.curly = [-1] * (size + 2)
+        self.curly = [-1] * (size + 1)
         for index in range(size - 1, -1, -1):
             char = text[start + index] if live[index] else ""
             self.next_straight[index] = (
