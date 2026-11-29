@@ -1,0 +1,32 @@
+# Evidence records
+
+[AGENTS.md](../../AGENTS.md) requires every change to record its commands, environment, results and untested cases in this folder. Each note describes the branch it was written on, at the time it was written. Historical notes are never rewritten to match later code; read the code on `main`, or the handbook in [docs/README.md](../README.md), for current behavior.
+
+"Historical" means the note is a closed record of one milestone or pull request. "Living" means the file is updated as work continues.
+
+| File | What it records | Commit or date stated inside | Kind |
+| --- | --- | --- | --- |
+| [M0.md](M0.md) | Milestone M0: repository preflight and the HTTP transport decision (see [ADR 0001](../adr/0001-http-stack.md)). | Branch `feat/evidence-atlas-v0.1` | Historical |
+| [M1.md](M1.md) | Milestone M1: offline evidence packs, capture P0 verification with a socket-blocking audit hook. | Fixed clock `1577836800` | Historical |
+| [M2.md](M2.md) | Milestone M2: the `check` and `cite` citation gate and guarded collection. | `b281876`, 2026-11-27 | Historical |
+| [M3.md](M3.md) | Milestone M3: skills, `setup` and `doctor` repair (PR #1). | `c8660a6`, 2026-11-28 | Historical |
+| [M4.md](M4.md) | Milestone M4: security and performance evidence, independent review and hosted CI (PR #3). | `073140f`, `107cd2c`, 2026-11-28 | Historical |
+| [M5.md](M5.md) | Milestone M5: release preparation; artifacts built and tested locally, nothing published. | Branched from `34d6039` | Historical |
+| [production.md](production.md) | `feat/production-readiness`: Dependabot alert fixes, repository rename, `eatlas uninstall`, README rewrite. | Branched from `e18cb8a`, 2026-11-29 | Historical |
+| [distribution.md](distribution.md) | `feat/distribution`: PyPI and Claude Code marketplace distribution. | Branched from `f4311cf`, 2026-11-28 | Historical |
+| [agent-plugins.md](agent-plugins.md) | `feat/agent-plugins`: native plugin manifests and host checks per agent. | Branched from `82bde2d`, 2026-11-29 | Historical |
+| [audit-ledger.md](audit-ledger.md) | Status of all 67 audit findings plus review findings (R1), with the regression test and observed failure for each. | Audit verified at `8e81b30` | Living |
+| [wave-1-task-1.md](wave-1-task-1.md) | Audit task 1.1, citation verification (PR #11). | Branched from `8e81b30` | Historical |
+| [wave-1-task-2.md](wave-1-task-2.md) | Audit task 1.2, robots groups, seeds-only scope, robots limits, netguard (PR #12). | Branched from `53596be` | Historical |
+| [wave-1-task-3.md](wave-1-task-3.md) | Audit task 1.3, HTML capture, charset and decompression hardening (PR #14). | Branched from `fc47009` | Historical |
+| [wave-2-task-1.md](wave-2-task-1.md) | Audit task 2.1, transactional setup and staged uninstall (PR #13). | Branched from `fc47009` | Historical |
+| [wave-2-task-2.md](wave-2-task-2.md) | Audit task 2.2, self-healing doctor, packs, storage and models (PR #20). | Branched from `ffc3c7e` | Historical |
+| [wave-2-task-3.md](wave-2-task-3.md) | Audit task 2.3, crawl wave isolation, self-healing resume, redirect keys (PR #19). | Branched from `ffc3c7e` | Historical |
+| [wave-5-task-1.md](wave-5-task-1.md) | Audit task 5.1, release tooling, CI and skill scanner (PR #15). | Branched from `fc47009` | Historical |
+| [wave-5-task-2.md](wave-5-task-2.md) | Audit task 5.2, benchmarks and missing tests (PR #18). | Branched from `ffc3c7e` | Historical |
+
+PR numbers for the wave notes come from the merge commits on `main` (`git log --oneline`). Progress across the audit is summarized in [docs/todo.md](../todo.md).
+
+## Adding a note
+
+Name the file after the milestone or audit task, state the branch and base commit, the environment (OS, Python, uv and host versions), each command with its result, the skips, and what was not tested. Add a row to the table above in the same pull request. Keep local profile contents and private data out of the note.
