@@ -384,6 +384,88 @@ def test_eval_in_prose_around_nested_code_is_not_a_finding(
     assert code == 0, (text, report)
 
 
+# Second review of L12: Markdown structure the line-based code detection
+# misreads must not hide `eval`. Rule A flags `eval` followed by shell-argument
+# syntax on any line; Rule B flags any `eval` in detected code, now including
+# <pre> blocks and continuation spans with any code line.
+@pytest.mark.parametrize(
+    "text",
+    [
+        '```sh \\\neval "$X"\n```\n',
+        '```a`b\n```\neval "$X"\n```\n',
+        '    ```\n```\neval "$X"\n```\n',
+        '<pre>\neval "$X"\n</pre>\n',
+        '<pre><code>\neval "$X"\n</code></pre>\n',
+        '<PRE>eval "$X"</PRE>\n',
+        '<pre><code>eval "$X"</code></pre>\n',
+        "```a`b\n```\neval $(printf x)\n```\n",
+        "```a`b\n```\neval `printf x`\n```\n",
+        '    ```\n```\neval "$(cat ./payload)"\n```\n',
+        "```a`b\n```\nX=1; eval 'echo hi'\n```\n",
+        "```a`b\n```\neval X=1\n```\n",
+        '```a`b\n```\neval -- "$X"\n```\n',
+        '```a`b\n```\n(eval \\\n  "$X")\n```\n',
+        'Then run eval "$X" to finish.\n',
+    ],
+    ids=[
+        "fence-opener-ends-in-backslash",
+        "backtick-in-info-string",
+        "top-level-indented-fence",
+        "pre-multiline",
+        "pre-code-multiline",
+        "pre-single-line-upper",
+        "pre-code-single-line",
+        "rule-a-dollar-paren",
+        "rule-a-backtick",
+        "rule-a-quoted-substitution",
+        "rule-a-single-quote-after-semicolon",
+        "rule-a-assignment",
+        "rule-a-dash",
+        "rule-a-paren-and-continuation",
+        "rule-a-prose-line",
+    ],
+)
+def test_eval_in_misparsed_markdown_is_a_finding(tool, tmp_path, capsys, text):
+    code, report, _ = scan_text(tool, capsys, tmp_path, text)
+    assert code == 1, (text, report)
+    assert "uses eval" in [f["detail"] for f in report["findings"]], report
+
+
+def test_eval_in_pre_block_without_shell_syntax_is_a_finding(tool, tmp_path, capsys):
+    text = "Example:\n\n<pre>\nif ok; then eval cmd; fi\n</pre>\n"
+    code, report, _ = scan_text(tool, capsys, tmp_path, text)
+    assert code == 1, report
+    assert [(f["line"], f["detail"]) for f in report["findings"]] == [
+        (4, "uses eval")
+    ], report
+
+
+def test_eval_after_backslash_fence_opener_reports_its_own_line(tool, tmp_path, capsys):
+    text = 'Intro.\n\n```sh \\\neval "$X"\n```\n'
+    code, report, _ = scan_text(tool, capsys, tmp_path, text)
+    assert code == 1, report
+    assert [(f["line"], f["column"]) for f in report["findings"]] == [(4, 1)], report
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The tool uses eval to parse the config.\n",
+        "Prefer a parser over the eval function.\n",
+        "For safety, avoid eval.\n",
+        "Eval sets live in bench/; eval results are in artifacts/.\n",
+        "Why eval? It runs arbitrary code.\n",
+        "<p>Never eval untrusted text.</p>\n",
+        "<pre>\nsafe\n</pre>\nNever eval untrusted text.\n",
+    ],
+)
+def test_eval_in_prose_without_shell_syntax_is_not_a_finding(
+    tool, tmp_path, capsys, text
+):
+    code, report, _ = scan_text(tool, capsys, tmp_path, text)
+    assert code == 0, (text, report)
+
+
 # --- Section 10: walk and character pass ---------------------------------------
 
 

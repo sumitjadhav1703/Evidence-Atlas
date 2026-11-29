@@ -174,14 +174,28 @@ SUBSTITUTION = re.compile(
     FLAGS,
 )
 EVAL = re.compile(r"\beval\b", FLAGS)
+# `eval` used as a shell command with an argument, found on any line whatever
+# the Markdown structure around it: `eval` as a word (line start, or after
+# whitespace or one of ;&|({`'") then a quote, `$`, a backtick, `(` or a
+# backslash, or whitespace then one of those, a `-` option or `NAME=`. Plain
+# English ("uses eval to parse", "avoid eval.", "eval's") does not match.
+EVAL_SHELL = re.compile(
+    r"(?<![^\s;&|({`'\"])eval"
+    r"(?:[ \t]+(?:[\"'$`(\\-]|[A-Za-z_][A-Za-z0-9_]*=)|[\"$`(\\]|'(?!s\b))",
+    FLAGS,
+)
 INLINE_CODE = re.compile(r"`([^`\n]+)`")
 # For the `eval` rule, Markdown code is matched loosely so nested code is not
 # missed: blockquote markers (`>`, possibly nested) are stripped first, a fence
-# may have any indentation (list items), and any line indented by four spaces
-# or a tab counts as an indented code block. Over-detecting is the safe side.
+# line may have any indentation (list items), any line indented by four spaces
+# or a tab counts as an indented code block, and <pre> blocks count as code.
+# Over-detecting is the safe side. This is not a Markdown parser, so EVAL_SHELL
+# above is checked on every line as well.
 QUOTE_PREFIX = re.compile(r"(?:[ \t]*>[ \t]?)*")
 FENCE = re.compile(r"[ \t]*(`{3,}|~{3,})")
 INDENTED_CODE = re.compile(r"(?: {4}| {0,3}\t)")
+PRE_OPEN = re.compile(r"<pre\b[^>]*>", re.IGNORECASE)
+PRE_CLOSE = re.compile(r"</pre\s*>", re.IGNORECASE)
 MARKDOWN_SUFFIXES = frozenset({".md", ".markdown"})
 # Every unambiguous prefix of -EncodedCommand, plus the documented -ec alias.
 ENCODED_COMMAND = "|".join(
@@ -693,10 +707,13 @@ def unpinned_runner(head: str, rest: str) -> bool:
 def _code_lines(lines: list[str]) -> set[int]:
     """Physical line numbers treated as Markdown code for the `eval` rule.
 
-    Fenced blocks at any indentation or blockquote depth, plus any line
-    (inside a blockquote or not) indented by four spaces or a tab.
+    Lines between fence lines (a fence line may have any indentation or
+    blockquote depth), any line (inside a blockquote or not) indented by four
+    spaces or a tab, and every line of a <pre> block. Fence tracking is line
+    based, so input CommonMark reads differently can put it out of step;
+    EVAL_SHELL covers that case.
     """
-    inside: set[int] = set()
+    inside = _pre_lines(lines)
     fence = None
     for number, raw in enumerate(lines, 1):
         line = raw.rstrip("\r")
@@ -720,15 +737,64 @@ def _code_lines(lines: list[str]) -> set[int]:
     return inside
 
 
+def _pre_lines(lines: list[str]) -> set[int]:
+    """Lines from a <pre> tag through its </pre>, case-insensitive.
+
+    An unclosed <pre> runs to the end of the file.
+    """
+    inside: set[int] = set()
+    open_pre = False
+    for number, line in enumerate(lines, 1):
+        touched = open_pre
+        position = 0
+        while True:
+            tag = (PRE_CLOSE if open_pre else PRE_OPEN).search(line, position)
+            if tag is None:
+                break
+            touched = True
+            open_pre = not open_pre
+            position = tag.end()
+        if touched:
+            inside.add(number)
+    return inside
+
+
 def _eval_match(line: str, code: bool):
-    """`eval` in code. In Markdown prose only inline code spans count."""
+    """`eval` in code, or `eval` with a shell argument anywhere.
+
+    In Markdown prose, `eval` inside an inline code span counts too.
+    """
     if code:
         return EVAL.search(line)
+    match = EVAL_SHELL.search(line)
+    if match:
+        return match
     for span in INLINE_CODE.finditer(line):
         match = EVAL.search(span.group(1))
         if match:
             return _Hit(span.start(1) + match.start())
     return None
+
+
+def _eval_hit(
+    lines: list[str], first: int, last: int, joined: str, code: set[int] | None
+) -> tuple[int, int] | None:
+    """(line, 0-based column) of `eval` in a logical span, or None.
+
+    `code` is the set of Markdown code lines, or None for a file that is all
+    code. Each physical line is checked first so the finding names the line
+    the `eval` is on. The joined text is checked last, as code when any of
+    its physical lines is code.
+    """
+    for number in range(first, last + 1):
+        match = _eval_match(
+            lines[number - 1].rstrip("\r"), code is None or number in code
+        )
+        if match:
+            return number, match.start()
+    span_code = code is None or any(n in code for n in range(first, last + 1))
+    match = _eval_match(joined, span_code)
+    return (first, match.start()) if match else None
 
 
 def _pattern_findings(
@@ -739,18 +805,18 @@ def _pattern_findings(
     def add(number: int, column: int, rule: str, detail: str) -> None:
         found.setdefault((number, rule), Finding(label, number, column, rule, detail))
 
-    fenced = _code_lines(lines) if markdown else set()
+    code_lines = _code_lines(lines) if markdown else None
     downloads = False
     chmods: list[tuple[int, int]] = []
     saved: dict[str, int] = {}
-    for number, _, line in logical_spans(lines):
+    for number, last, line in logical_spans(lines):
         for detail, matcher in DOWNLOAD_EXECUTE:
             match = matcher(line)
             if match:
                 add(number, match.start() + 1, "download_execute", detail)
-        match = _eval_match(line, not markdown or number in fenced)
-        if match:
-            add(number, match.start() + 1, "download_execute", "uses eval")
+        hit = _eval_hit(lines, number, last, line, code_lines)
+        if hit:
+            add(hit[0], hit[1] + 1, "download_execute", "uses eval")
         for detail, matcher in ENCODED_PAYLOAD:
             match = matcher(line)
             if match:
