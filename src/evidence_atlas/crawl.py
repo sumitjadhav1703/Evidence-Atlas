@@ -2,9 +2,10 @@
 
 import asyncio
 import errno
+import json
 import os
 from collections import Counter
-from contextlib import ExitStack, nullcontext
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Annotated, Literal
 from uuid import uuid4
@@ -498,11 +499,27 @@ def _abandoned(stage: Path) -> bool:
 def _discard_abandoned(stage: Path) -> bool:
     """Remove a stage that holds no checkpoint and no observation."""
     directory_path(stage)
-    lock = locked(stage) if file_exists(stage / "lock") else nullcontext()
-    with lock:
+    if file_exists(stage / "lock"):
+        with locked(stage):
+            if not _abandoned(stage):
+                return False
+            removable = _retire(stage)
+    else:
+        # Nothing serializes the check and the rename, so another process may
+        # have staged a collection at this path in between. Check the moved
+        # directory again: no writer addresses it under its new name.
         if not _abandoned(stage):
             return False
-        removable = _retire(stage)
+        removable = stage.with_name(f".eatlas-retired-{uuid4().hex}")
+        os.rename(stage, removable)
+        if not _abandoned(removable):
+            if os.path.lexists(stage):
+                raise OutputExists(
+                    f"A collection staged at {stage} while an abandoned stage "
+                    f"was being removed was kept at {removable}"
+                )
+            os.rename(removable, stage)
+            return False
     clean_stage(removable)
     return True
 
@@ -657,15 +674,21 @@ async def _fetch_wave(
 
 
 def _saved_observation(path: Path) -> Observation | None:
-    # Containment errors propagate. An unreadable record is removed so that
-    # its page is fetched again rather than blocking the resume.
+    # Containment errors propagate. A damaged record (empty, truncated or
+    # not a JSON object) is removed so that its page is fetched again. A
+    # well-formed object that fails the schema, such as a record from
+    # another schema version, is kept and fails closed.
     if not file_exists(path):
         return None
+    data = path.read_bytes()
     try:
-        return Observation.model_validate_json(path.read_bytes())
+        damaged = not isinstance(json.loads(data), dict)
     except ValueError:
+        damaged = True
+    if damaged:
         path.unlink()
         return None
+    return Observation.model_validate_json(data)
 
 
 async def _process_waves(
@@ -747,7 +770,7 @@ async def collect(
     elif (published := _resume_published(run, stage, mode)) is not None:
         return run, published
     else:
-        _refuse_abandoned(stage)
+        _refuse_abandoned(run, stage)
     published_meanwhile = False
     with ExitStack() as held:
         try:
@@ -782,6 +805,9 @@ def _stage_new(run: Path, stage: Path, checkpoint: Checkpoint) -> None:
         # A crash before the first checkpoint leaves a stage with no state.
         try:
             discarded = _discard_abandoned(stage)
+        except OutputExists:
+            # Report where a racing collection's stage was kept.
+            raise
         except (OSError, ValueError):
             discarded = False
         if not discarded:
@@ -792,7 +818,7 @@ def _stage_new(run: Path, stage: Path, checkpoint: Checkpoint) -> None:
         raise OutputExists(message) from exc
 
 
-def _refuse_abandoned(stage: Path) -> None:
+def _refuse_abandoned(run: Path, stage: Path) -> None:
     state = stage / "run.json"
     if (
         os.path.lexists(stage)
@@ -800,6 +826,11 @@ def _refuse_abandoned(stage: Path) -> None:
         and not os.path.lexists(_backup(state))
         and _discard_abandoned(stage)
     ):
+        if file_exists(run / "MANIFEST.json"):
+            # The run was published after the caller's manifest check, and
+            # this was its partly removed stage. The caller's lock attempt
+            # then finds the stage gone and returns the published pack.
+            return
         raise ValueError(
             f"The collection staged at {stage} was abandoned before its first "
             "checkpoint and has been removed. Start a new collection."

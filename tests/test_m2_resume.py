@@ -358,6 +358,57 @@ def test_sh03_valid_but_mismatched_observation_still_fails_closed(
     assert not run.exists()
 
 
+@pytest.mark.parametrize(
+    "damage",
+    [b'["alpha"]', b"null", b"\xff\xfe{"],
+    ids=["array", "json-null", "not-utf8"],
+)
+def test_sh03_observation_that_is_not_a_json_object_is_refetched(
+    monkeypatch, tmp_path, damage
+) -> None:
+    run = tmp_path / "non-object observation"
+    calls = Counter()
+    _interrupt(monkeypatch, run, calls, hold=WET_B, saved=(WET_A,))
+    (_stage(run) / "observations" / "1.json").write_bytes(damage)
+
+    _, evidence = _resume(run, calls)
+
+    assert calls == {ROBOTS: 2, ALPHA: 2, BETA: 1, WET_A: 1, WET_B: 2}
+    assert [s.requested_url for s in evidence.sources] == [ALPHA, BETA, WET_A, WET_B]
+
+
+def _extra_field(record):
+    record["added_by_a_newer_schema"] = True
+
+
+def _missing_field(record):
+    del record["source"]
+
+
+@pytest.mark.parametrize(
+    "change", [_extra_field, _missing_field], ids=["extra-field", "missing-field"]
+)
+def test_sh03_well_formed_observation_failing_the_schema_fails_closed(
+    monkeypatch, tmp_path, change
+) -> None:
+    run = tmp_path / "other schema observation"
+    calls = Counter()
+    _interrupt(monkeypatch, run, calls, hold=WET_B, saved=(WET_A,))
+    saved = _stage(run) / "observations" / "1.json"
+    record = json.loads(saved.read_bytes())
+    change(record)
+    saved.write_bytes(json.dumps(record).encode())
+    before = Counter(calls)
+    damaged = saved.read_bytes()
+
+    with pytest.raises(ValueError, match="Observation"):
+        _resume(run, calls)
+
+    assert saved.read_bytes() == damaged
+    assert calls[ALPHA] == before[ALPHA] == 1
+    assert not run.exists()
+
+
 def test_sh03_resume_never_refetches_a_completed_observation(
     monkeypatch, tmp_path
 ) -> None:
@@ -669,3 +720,94 @@ def test_l3_locked_abandoned_stage_is_left_alone(tmp_path) -> None:
             _resume(run, Counter())
 
     assert (stage / "observations").is_dir()
+
+
+def _newer_state():
+    from evidence_atlas import crawl
+    from evidence_atlas.capture import captured_at
+
+    settings = _settings([ALPHA, BETA])
+    return crawl.Checkpoint(
+        collection_id="f" * 32,
+        settings=settings,
+        created_at=captured_at(),
+        frontier=list(crawl.Crawl(settings).pending.values()),
+    ).model_dump()
+
+
+@pytest.mark.parametrize("path", ["free", "taken"])
+def test_l3_unlocked_discard_never_removes_a_stage_created_in_the_window(
+    monkeypatch, tmp_path, path
+) -> None:
+    """Two collects race on a stage with no lock file to serialize them."""
+    import shutil
+
+    from evidence_atlas.collection_state import initialize
+    from evidence_atlas.storage import OutputExists
+
+    run = tmp_path / "racing collects"
+    stage = _abandoned_stage(run, ())
+    original = os.rename
+    newer = _newer_state()
+    moved = []
+
+    def race(source, target):
+        if ".eatlas-retired-" in os.fspath(target) and not moved:
+            # Between the check and the rename, process B stages a collection.
+            shutil.rmtree(stage)
+            initialize(stage, newer)
+            moved.append(target)
+            original(source, target)
+            if path == "taken":
+                # Process C stages yet another collection at the free path.
+                initialize(stage, {**newer, "collection_id": "e" * 32})
+            return
+        original(source, target)
+
+    monkeypatch.setattr(os, "rename", race)
+
+    with pytest.raises(OutputExists) as raised:
+        _resume_fresh(run, Counter())
+
+    assert moved
+    assert not run.exists()
+    retired = moved[0]
+    if path == "free":
+        assert "already staged" in str(raised.value)
+        saved = json.loads((stage / "run.json").read_bytes())
+        assert saved["collection_id"] == "f" * 32
+        assert not os.path.lexists(retired)
+    else:
+        assert os.fspath(retired) in str(raised.value)
+        saved = json.loads((retired / "run.json").read_bytes())
+        assert saved["collection_id"] == "f" * 32
+        assert json.loads((stage / "run.json").read_bytes())["collection_id"] == (
+            "e" * 32
+        )
+
+
+@pytest.mark.parametrize("layout", _ABANDONED.values(), ids=_ABANDONED.keys())
+def test_l3_resume_after_publication_reports_the_pack_not_an_abandoned_stage(
+    monkeypatch, tmp_path, layout
+) -> None:
+    """A resume in the post-publish cleanup window returns the published pack."""
+    from evidence_atlas import crawl
+
+    run = tmp_path / "cleanup window"
+    _, evidence = _resume_fresh(run, Counter())
+    # What a partly removed Windows stage leaves at its path.
+    _abandoned_stage(run, layout)
+    check = crawl._resume_published
+
+    def stale_check(*args):
+        # The resume looked for the manifest before it existed.
+        monkeypatch.setattr(crawl, "_resume_published", check)
+
+    monkeypatch.setattr(crawl, "_resume_published", stale_check)
+    calls = Counter()
+
+    _, resumed = _resume(run, calls)
+
+    assert resumed == evidence
+    assert calls == {}
+    assert not _stage(run).exists()
