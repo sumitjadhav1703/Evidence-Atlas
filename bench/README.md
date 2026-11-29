@@ -39,7 +39,7 @@ Changes in the audit fix run (task 5.2, see [docs/evidence/wave-5-task-2.md](../
 - On every docs page the four sidebar links are now labeled as chrome, and even-numbered docs pages no longer repeat them in a related-stories aside. Block recall, boilerplate precision and units kept did not change for either system.
 - The seeded citation summary now also counts injected errors reported with the wrong status.
 - Peak memory and CLI wall time are now read from a file the measuring wrapper writes, and the wall time covers only the CLI process.
-- Token counts were not measured in this run because the `cl100k_base` data file was not cached and the run had no network access. Rerun `quality` and `research` with tokens enabled to restore them.
+- Tokens were remeasured with `cl100k_base`. Research pack tokens dropped from 21,157 / 48,386 / 76,871 to 20,936 / 47,824 / 75,724 (quick / standard / deep), because the report is no longer counted.
 
 <!-- results:begin -->
 ### Extraction quality and token cost
@@ -61,7 +61,7 @@ Source: [results/quality.json](results/quality.json). 44 synthetic pages, `trafi
 
 Golden tables: 11 of 11 exact, 240 of 240 cells matched (row, column, spans, header flag, text).
 
-Tokens: not measured: disabled with --no-tokens.
+Tokens (cl100k_base, indicative): raw HTML 28,997; `evidence.md` 19,036 (0.656 of raw); Trafilatura Markdown 8,913 (0.307 of raw).
 
 ### Seeded citation errors
 
@@ -85,11 +85,11 @@ Source: [results/research.json](results/research.json). synthetic: ten generated
 
 | Depth | Topics | Sources collected | Relevance | Fact coverage | Claims verified | Mean seconds | Mean requests | INDEX tokens | Pack tokens |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| quick | 10 | 8.0 | 1.000 | 0.143 | 1.000 | 0.290 | 9.0 | n/a | n/a |
-| standard | 10 | 20.0 | 1.000 | 0.357 | 1.000 | 0.301 | 21.0 | n/a | n/a |
-| deep | 10 | 40.0 | 1.000 | 0.714 | 1.000 | 0.340 | 41.0 | n/a | n/a |
+| quick | 10 | 8.0 | 1.000 | 0.143 | 1.000 | 0.276 | 9.0 | 322 | 20936 |
+| standard | 10 | 20.0 | 1.000 | 0.357 | 1.000 | 0.264 | 21.0 | 743 | 47824 |
+| deep | 10 | 40.0 | 1.000 | 0.714 | 1.000 | 0.294 | 41.0 | 1477 | 75724 |
 
-Tokens: not measured: disabled with --no-tokens.
+Tokens: measured.
 
 ### Clean-profile install timing
 

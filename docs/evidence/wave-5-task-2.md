@@ -120,3 +120,11 @@ uv run --locked --group bench python bench/run.py research
 - The `select`-based PTY reader on Linux. The EIO path is unchanged, but this run was macOS only. The demo is POSIX only, as before.
 - The `CHANGELOG.md` scan in `tests/test_m5_release.py:60` still reads the whole file. That file is outside this task's ownership.
 - Parallel `run_quality` on Windows.
+
+## Coordinator follow-up
+
+- **M28, CHANGELOG scan:** `test_every_package_pin_in_skills_launchers_and_docs_matches` in `tests/test_m5_release.py` read all of `CHANGELOG.md`. On a version bump, older release sections would fail it. It now reads only the `[Unreleased]` section and the section for the current version. `test_changelog_pins_are_checked_only_in_the_current_sections` failed with `NameError` before the helper existed and passes now.
+- **Tokens:** `quality` and `research` were rerun with tokens enabled. That run downloaded the `cl100k_base` data file once, and tiktoken checked its SHA-256. `bench/render.py` regenerated the README tables.
+  - Research pack tokens went from 21,157 / 48,386 / 76,871 to 20,936 / 47,824 / 75,724 (quick / standard / deep), because `report.md` is no longer counted.
+  - INDEX tokens are 322 / 743 / 1,477.
+  - Quality tokens: raw HTML 28,997, `evidence.md` 19,036, Trafilatura Markdown 8,913.
