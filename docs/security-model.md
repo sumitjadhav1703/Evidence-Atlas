@@ -74,7 +74,8 @@ A report author (a person or a model) tries to make a fabricated quote pass `eat
 
 ### Exports
 
-- `render.escape_markdown` escapes anchor look-alikes such as `[S1#B1]` in source text, HTML-escapes `&`, `<` and `>`, backslash-escapes Markdown syntax, turns newlines and tabs into spaces, turns other control and bidi characters into numeric entities and breaks autolinks.
+- `render.escape_markdown` escapes anchor look-alikes such as `[S1#B1]` in source text, HTML-escapes `&`, `<` and `>`, backslash-escapes Markdown syntax, turns newlines and tabs into spaces, turns other control and bidi characters and the line and paragraph separators U+2028 and U+2029 into numeric entities and breaks autolinks (audit M11).
+- Paged `show` and human-mode `read` output escapes each block once and cuts pages only between whole escape pieces (`render.escape_pieces`), so an anchor look-alike or URL that crosses a page split stays escaped and the pages join to one escape of the block (audit H10). An escaped cursor that points inside an anchor look-alike is refused. The paging cache in `paging._load` repeats the run-path link and regular-file checks on every call, so a cached pack whose `evidence.json` becomes a link is refused, and it caches only validated evidence.
 - `docx_export.evidence_docx` builds the document only with paragraphs, headings, tables and runs. It creates no hyperlinks or fields. `_literal` writes XML-invalid characters as `\uXXXX` text, table sizes are capped (`_MAX_TABLE_*`) and ZIP timestamps are fixed.
 
 ### Local attackers racing the filesystem
