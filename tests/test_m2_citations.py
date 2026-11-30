@@ -700,3 +700,163 @@ def test_escaped_low_quote_is_literal(tmp_path: Path) -> None:
     result = check_report(run, '"printed \\\u201e here" [S1#B1]\n')
 
     assert statuses(result) == [("S1#B1", "printed \u201e here", "verified")]
+
+
+# --- Audit Wave 3, task 3.2a regressions (M10: approximate suggestions) ---
+
+
+def _vocabulary_words(randomizer: random.Random, count: int) -> list[str]:
+    syllables = ["ka", "lo", "mi", "ne", "su", "ta", "ri", "vo", "de", "pa", "zu"]
+    return [
+        "".join(randomizer.choice(syllables) for _ in range(randomizer.randint(2, 4)))
+        for _ in range(count)
+    ]
+
+
+def _mutate(word: str) -> str:
+    return word[:-1] + ("x" if word[-1] != "x" else "y")
+
+
+def test_m10_each_mismatched_quote_gets_its_own_suggestion(tmp_path: Path) -> None:
+    randomizer = random.Random(310_210)
+    paragraphs = [_vocabulary_words(randomizer, 90) for _ in range(16)]
+    run = capture_text(tmp_path, "\n\n".join(" ".join(words) for words in paragraphs))
+    cited = [2, 5, 8, 11, 14, 16]
+    lines = []
+    for block in cited:
+        words = paragraphs[block - 1][60:68]
+        words[3] = _mutate(words[3])
+        lines.append(f'"{" ".join(words)}" [S1#B{block}]')
+    result = check_report(
+        run, "\n\n".join(lines) + "\n", "--fuzzy", "0.85", expected_exit=4
+    )
+    assert result["status"] == "not_found"
+    assert [item["status"] for item in result["checks"]] == ["quote_mismatch"] * 6
+    assert [item["suggested_anchor"] for item in result["checks"]] == [None] * 6
+    assert [
+        item["approximate"] and item["approximate"]["anchor"]
+        for item in result["checks"]
+    ] == [f"S1#B{block}" for block in cited]
+
+
+def test_m10_quote_beyond_the_first_640_characters_gets_a_suggestion(
+    tmp_path: Path,
+) -> None:
+    words = _vocabulary_words(random.Random(77_031), 220)
+    run = capture_text(tmp_path, " ".join(words))
+    quote = words[180:188]
+    assert len(" ".join(words[:180])) > 640
+    quote[4] = _mutate(quote[4])
+    result = check_report(
+        run, f'"{" ".join(quote)}" [S1#B1]\n', "--fuzzy", "0.85", expected_exit=4
+    )
+    (item,) = result["checks"]
+    assert item["status"] == "quote_mismatch"
+    assert item["approximate"]["anchor"] == "S1#B1"
+    assert 0.85 <= item["approximate"]["score"] < 1
+
+
+@pytest.mark.parametrize(
+    ("block", "quote"),
+    [
+        (
+            "Field notes: the creek temperature rose sharply after noon on tuesday.",
+            "the creek temperature rose after noon",
+        ),
+        (
+            "Field notes: the creek temperature rose after noon on tuesday.",
+            "the creek temperature rose sharply after noon",
+        ),
+    ],
+    ids=["dropped-word", "added-word"],
+)
+def test_m10_windows_one_word_longer_or_shorter_are_compared(
+    tmp_path: Path, block: str, quote: str
+) -> None:
+    run = capture_text(tmp_path, block)
+    result = check_report(
+        run, f'"{quote}" [S1#B1]\n', "--fuzzy", "0.88", expected_exit=4
+    )
+    (item,) = result["checks"]
+    assert item["status"] == "quote_mismatch"
+    assert item["approximate"] is not None
+    assert item["approximate"]["anchor"] == "S1#B1"
+    assert item["approximate"]["score"] >= 0.88
+
+
+def _low_entropy_report(tmp_path: Path):
+    """A pack whose blocks share every character and most words with each quote.
+
+    120 blocks of 100 two-letter words over six letters, and 4,000 distinct
+    53-word (158-character) quotes, each cited to a block it does not match.
+    Almost every window clears a threshold of 0.01, so only the work budget
+    stops the fuzzy search.
+    """
+    randomizer = random.Random(3_210)
+    vocabulary = [a + b for a in "abcdef" for b in "abcdef"]
+    blocks = [
+        " ".join(randomizer.choice(vocabulary) for _ in range(100)) for _ in range(120)
+    ]
+    run = capture_text(tmp_path, "\n\n".join(blocks))
+    _, evidence, _ = load(run)
+    quotes: set[str] = set()
+    lines = []
+    while len(lines) < 4000:
+        quote = " ".join(randomizer.choice(vocabulary) for _ in range(53))
+        if quote not in quotes:
+            quotes.add(quote)
+            lines.append(f'"{quote}" [S1#B{1 + len(lines) % 120}]')
+    return evidence, "\n\n".join(lines) + "\n"
+
+
+def test_m10_low_entropy_report_reaches_the_cap_quickly(tmp_path: Path) -> None:
+    evidence, report = _low_entropy_report(tmp_path)
+    started = time.perf_counter()
+    plain = verify_report(evidence, report)
+    plain_elapsed = time.perf_counter() - started
+    started = time.perf_counter()
+    result = verify_report(evidence, report, 0.01)
+    fuzzy_elapsed = time.perf_counter() - started
+    assert fuzzy_elapsed < 4 * plain_elapsed + 4, (plain_elapsed, fuzzy_elapsed)
+    assert [item["status"] for item in result["checks"]] == [
+        item["status"] for item in plain["checks"]
+    ]
+    assert (
+        result["counts"]
+        == plain["counts"]
+        == {
+            "verified": 0,
+            "not_found": 0,
+            "anchor_missing": 0,
+            "quote_mismatch": 4000,
+        }
+    )
+    assert result["status"] == plain["status"] == "not_found"
+    suggested = [item["approximate"] is not None for item in result["checks"]]
+    # The early quotes get suggestions until the report budget runs out.
+    assert suggested[0] and not suggested[-1]
+    assert 0 < sum(suggested) < 4000
+
+
+def test_m10_fuzzy_ratio_work_is_capped_per_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Charge each ratio() call its character pairs, len(a) * len(b).
+
+    The total must not pass main's nominal worst case, 1,024 comparisons of
+    160 by 160 characters, whatever the shape of the pack.
+    """
+    from evidence_atlas import check
+
+    pairs = []
+
+    class Counting(check.SequenceMatcher):
+        def ratio(self) -> float:
+            pairs.append(len(self.a) * len(self.b))
+            return super().ratio()
+
+    monkeypatch.setattr(check, "SequenceMatcher", Counting)
+    evidence, report = _low_entropy_report(tmp_path)
+    verify_report(evidence, report, 0.01)
+    assert pairs
+    assert sum(pairs) <= 1024 * 160 * 160, (len(pairs), sum(pairs))

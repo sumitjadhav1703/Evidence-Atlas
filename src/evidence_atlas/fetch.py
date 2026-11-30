@@ -1,6 +1,8 @@
 """Bounded, robots-aware page transport for one research run."""
 
 import asyncio
+import random
+import ssl
 import time
 import zlib
 from collections import OrderedDict
@@ -34,11 +36,37 @@ _PAGE_TYPES = frozenset(
 )
 _TIME_EXPIRED = "The run deadline elapsed"
 _RETRY_EXCEEDS_DEADLINE = "Retry-After exceeds the run deadline"
+_BACKOFF_EXCEEDS_DEADLINE = "A retry would exceed the run deadline"
+_CIRCUIT_OPEN = "The origin circuit breaker is open after repeated temporary failures"
 _OUTSIDE_SCOPE = "The page URL is outside the crawl scope"
+# Retries: at most three attempts per hop, with exponential backoff and jitter.
+_RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
+_MAX_ATTEMPTS = 3
+_BACKOFF_BASE = 0.5
+_BACKOFF_CAP = 8.0
+# Per-origin circuit breaker: open after three consecutive temporary failures.
+_BREAKER_THRESHOLD = 3
+_BREAKER_OPEN_SECONDS = 15.0
+# A temporary robots.txt failure is retried after this many seconds.
+_ROBOTS_FAILURE_TTL = 10.0
 
 
-class _RetryAfterPending(TimeoutError):
-    pass
+class _Deferred(TimeoutError):
+    """Stop this fetch now and report it as deferred with ``reason``."""
+
+    reason = _TIME_EXPIRED
+
+
+class _RetryAfterPending(_Deferred):
+    reason = _RETRY_EXCEEDS_DEADLINE
+
+
+class _BackoffPastDeadline(_Deferred):
+    reason = _BACKOFF_EXCEEDS_DEADLINE
+
+
+class _CircuitOpen(_Deferred):
+    reason = _CIRCUIT_OPEN
 
 
 class Response(Protocol):
@@ -106,7 +134,14 @@ class _Origin:
     robots_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     rules: RobotsRules | None = None
     robots_failure: tuple[Outcome, str] | None = None
+    # Monotonic time at which a temporary robots failure expires (None: never).
+    robots_failure_until: float | None = None
     retry_at: float = 0
+    # Circuit breaker: consecutive temporary failures, the end of the open
+    # period, and whether the single half-open probe is in flight.
+    failures: int = 0
+    open_until: float = 0
+    probing: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,10 +156,44 @@ class _Reply:
     unsupported_encoding: bool = False
 
 
+# A reply and the monotonic time its Retry-After ends, if it sent one.
+_Hop = tuple[_Reply, float | None]
+
+
 @dataclass(slots=True)
 class _PageExchange:
-    task: asyncio.Task[tuple[_Reply, float | None]]
+    task: asyncio.Task[_Hop]
     waiters: int = 0
+
+
+def _transient_error(error: BaseException) -> bool:
+    """Whether a transport error is worth retrying on the same origin.
+
+    Destination-policy refusals, TLS and certificate failures, malformed URLs
+    and body decoding errors are never retried, even when aiohttp wraps them.
+    """
+    if not isinstance(
+        error,
+        (
+            aiohttp.ServerTimeoutError,
+            aiohttp.ClientConnectionError,
+            aiohttp.ClientPayloadError,
+        ),
+    ):
+        return False
+    if isinstance(error, (aiohttp.ClientSSLError, aiohttp.ServerFingerprintMismatch)):
+        return False
+    seen: set[int] = set()
+    cause: BaseException | None = error
+    while cause is not None and id(cause) not in seen:
+        seen.add(id(cause))
+        if isinstance(cause, (PolicyBlocked, ssl.SSLError, ssl.CertificateError)):
+            return False
+        os_error = getattr(cause, "os_error", None)
+        if isinstance(os_error, (PolicyBlocked, ssl.SSLError)):
+            return False
+        cause = cause.__cause__ or cause.__context__
+    return True
 
 
 def _retry_delay(value: str | None, wall_time: float) -> float | None:
@@ -163,6 +232,7 @@ class Fetcher:
         monotonic: Callable[[], float] = time.monotonic,
         wall_clock: Callable[[], float] = time.time,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        jitter: Callable[[], float] = random.random,
         share_page_replies: bool = False,
         canonicalize_page: Callable[[URL], URL] | None = None,
     ) -> None:
@@ -172,6 +242,7 @@ class Fetcher:
         self._monotonic = monotonic
         self._wall_clock = wall_clock
         self._sleep = sleep
+        self._jitter = jitter
         self._deadline: float | None = None
         self._session: aiohttp.ClientSession | None = None
         self._resolver: GuardedResolver | None = None
@@ -180,9 +251,7 @@ class Fetcher:
         self._share_page_replies = share_page_replies
         self._canonicalize_page = canonicalize_page
         self._page_exchanges: dict[URL, _PageExchange] = {}
-        self._recent_replies: OrderedDict[URL, tuple[_Reply, float | None]] = (
-            OrderedDict()
-        )
+        self._recent_replies: OrderedDict[URL, _Hop] = OrderedDict()
 
     async def __aenter__(self) -> Self:
         if self._deadline is not None:
@@ -267,16 +336,16 @@ class Fetcher:
                     redirect_lookup=redirect_lookup,
                 )
                 self._remaining()
-        except _RetryAfterPending:
-            return FetchResult(
-                "deferred", url, str(target), reason=_RETRY_EXCEEDS_DEADLINE
-            )
+        except _Deferred as exc:
+            return FetchResult("deferred", url, str(target), reason=exc.reason)
         except TimeoutError:
             return FetchResult("deferred", url, str(target), reason=_TIME_EXPIRED)
         return replace(result, requested_url=url)
 
     async def _attempt(self, url: URL, *, robots: bool) -> _Reply:
         origin = self._origin(url)
+        # An open origin fails fast, before it can queue for any slot.
+        self._admit(origin)
         # Never occupy a global slot while queued behind the same origin.
         async with origin.requests:
             while True:
@@ -286,31 +355,95 @@ class Fetcher:
                     if delay >= self._remaining():
                         raise _RetryAfterPending
                     await self._wait_cooldown(origin, until, delay)
+                self._admit(origin)
                 async with self._requests:
                     if origin.retry_at > self._monotonic():
                         continue
                     self._remaining()
-                    return await self._exchange(url, robots=robots)
+                    # No await separates the claim from the exchange, so only
+                    # one half-open probe can be in flight per origin.
+                    probe = self._admit(origin, claim=True)
+                    return await self._probed_exchange(origin, url, probe, robots)
 
-    async def _attempt_with_retry(
-        self, url: URL, *, robots: bool
-    ) -> tuple[_Reply, float | None]:
-        reply = await self._attempt(url, robots=robots)
-        delay = _retry_delay(reply.retry_after, self._wall_clock())
-        if self._is_unavailable(reply.status) and delay is not None:
-            origin = self._origin(url)
-            until = self._cooldown(origin, delay)
-            if delay < self._remaining():
-                await self._wait_cooldown(origin, until, delay)
+    async def _probed_exchange(
+        self, origin: _Origin, url: URL, probe: bool, robots: bool
+    ) -> _Reply:
+        try:
+            reply = await self._exchange(url, robots=robots)
+        except BaseException as exc:
+            if _transient_error(exc):
+                self._record_failure(origin)
+            raise
+        else:
+            if self._is_unavailable(reply.status):
+                self._record_failure(origin)
+            else:
+                origin.failures = 0
+            return reply
+        finally:
+            if probe:
+                origin.probing = False
+
+    def _admit(self, origin: _Origin, *, claim: bool = False) -> bool:
+        """Raise when the origin breaker is open; return True for a probe."""
+        if origin.failures < _BREAKER_THRESHOLD:
+            return False
+        if origin.probing or self._monotonic() < origin.open_until:
+            raise _CircuitOpen
+        if claim:
+            origin.probing = True
+        return claim
+
+    def _record_failure(self, origin: _Origin) -> None:
+        origin.failures += 1
+        if origin.failures >= _BREAKER_THRESHOLD:
+            origin.open_until = self._monotonic() + _BREAKER_OPEN_SECONDS
+
+    @classmethod
+    def _should_retry(cls, status: int, delay: float | None) -> bool:
+        # Other 5xx replies are retried only with a usable Retry-After.
+        return status in _RETRY_STATUSES or (
+            cls._is_unavailable(status) and delay is not None
+        )
+
+    def _backoff(self, attempt: int) -> float:
+        # Exponential backoff with jitter in [cap / 2, cap] (audit F-05).
+        cap = min(_BACKOFF_CAP, _BACKOFF_BASE * 2**attempt)
+        return cap * (0.5 + 0.5 * self._jitter())
+
+    async def _attempt_with_retry(self, url: URL, *, robots: bool) -> _Hop:
+        origin = self._origin(url)
+        attempt = 0
+        while True:
+            try:
                 reply = await self._attempt(url, robots=robots)
-                delay = _retry_delay(reply.retry_after, self._wall_clock())
-                if self._is_unavailable(reply.status) and delay is not None:
-                    self._cooldown(origin, delay)
-        return reply, delay
+            except Exception as exc:
+                if not _transient_error(exc) or attempt + 1 >= _MAX_ATTEMPTS:
+                    raise
+                wait = self._backoff(attempt)
+                if wait >= self._remaining():
+                    raise _BackoffPastDeadline from exc
+                attempt += 1
+                await self._sleep(wait)
+                continue
+            delay = _retry_delay(reply.retry_after, self._wall_clock())
+            until = None
+            if delay is not None:
+                until = self._monotonic() + delay
+            if not self._should_retry(reply.status, delay):
+                return reply, until
+            if delay is not None:
+                # Every request to this origin honors the Retry-After.
+                until = self._cooldown(origin, delay)
+            if attempt + 1 >= _MAX_ATTEMPTS:
+                return reply, until
+            wait = max(self._backoff(attempt), delay or 0)
+            if wait >= self._remaining():
+                return reply, until
+            attempt += 1
+            await self._wait_cooldown(origin, until, wait)
 
-    async def _page_reply(
-        self, url: URL, *, robots: bool
-    ) -> tuple[_Reply, float | None]:
+    async def _page_reply(self, url: URL, *, robots: bool) -> _Hop:
         if robots or not self._share_page_replies:
             return await self._attempt_with_retry(url, robots=robots)
         if cached := self._recent_replies.get(url):
@@ -324,11 +457,14 @@ class Fetcher:
         exchange.waiters += 1
         try:
             reply = await asyncio.shield(exchange.task)
-            # Bridge the interval between network completion and durable parsing.
-            self._recent_replies[url] = reply
-            self._recent_replies.move_to_end(url)
-            if len(self._recent_replies) > self.limits.max_requests:
-                self._recent_replies.popitem(last=False)
+            # Bridge the interval between network completion and durable
+            # parsing. Temporary failures are not kept, so a later fetch asks
+            # the origin again (audit M2).
+            if not self._is_unavailable(reply[0].status):
+                self._recent_replies[url] = reply
+                self._recent_replies.move_to_end(url)
+                if len(self._recent_replies) > self.limits.max_requests:
+                    self._recent_replies.popitem(last=False)
             return reply
         finally:
             exchange.waiters -= 1
@@ -377,6 +513,9 @@ class Fetcher:
             return None
         origin = self._origin(url)
         async with origin.robots_lock:
+            expires = origin.robots_failure_until
+            if expires is not None and self._monotonic() >= expires:
+                origin.robots_failure = origin.robots_failure_until = None
             if origin.rules is None and origin.robots_failure is None:
                 response = await self._follow(
                     url.origin().with_path(ROBOTS_PATH), robots=True
@@ -408,6 +547,12 @@ class Fetcher:
                         else "deferred"
                     )
                     origin.robots_failure = (outcome, f"robots.txt: {response.reason}")
+                    if outcome == "deferred":
+                        # A temporary failure must not defer the origin for
+                        # the whole run (audit F-05).
+                        origin.robots_failure_until = (
+                            self._monotonic() + _ROBOTS_FAILURE_TTL
+                        )
             if origin.robots_failure is not None:
                 return origin.robots_failure
             if not origin.rules.allows(url):
@@ -449,7 +594,7 @@ class Fetcher:
                 outcome, reason = failure
                 return replace(result, outcome=outcome, reason=reason)
             try:
-                reply, delay = await self._page_reply(url, robots=robots)
+                reply, retry_until = await self._page_reply(url, robots=robots)
             except (PolicyBlocked, aiohttp.InvalidURL) as exc:
                 return replace(result, outcome="blocked_policy", reason=str(exc))
             except aiohttp.ServerTimeoutError:
@@ -487,7 +632,9 @@ class Fetcher:
                 return replace(result, outcome="blocked_policy", reason=_OUTSIDE_SCOPE)
             if next_url == first or str(next_url) in chain:
                 return replace(result, reason="Redirect loop detected")
-            if delay is not None and delay > 0:
+            # Retry-After is absolute, so a reused reply never sleeps again.
+            delay = 0 if retry_until is None else retry_until - self._monotonic()
+            if delay > 0:
                 if delay >= self._remaining():
                     return replace(
                         result,
@@ -503,10 +650,12 @@ class Fetcher:
         origin.retry_at = max(origin.retry_at, until)
         return until
 
-    async def _wait_cooldown(self, origin: _Origin, until: float, delay: float) -> None:
+    async def _wait_cooldown(
+        self, origin: _Origin, until: float | None, delay: float
+    ) -> None:
         if delay > 0:
             await self._sleep(delay)
-        if origin.retry_at == until:
+        if until is not None and origin.retry_at == until:
             origin.retry_at = 0
 
     @staticmethod

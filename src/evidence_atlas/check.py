@@ -3,10 +3,10 @@
 import re
 from bisect import bisect_right
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from difflib import SequenceMatcher
-from heapq import merge
-from itertools import chain
+from heapq import merge, nsmallest
+from itertools import chain, product
 from string import punctuation
 
 from markdown_it import MarkdownIt
@@ -29,10 +29,21 @@ _ITEM = re.compile(
 )
 # Trivial punctuation that may sit between a closing quote and its anchor.
 _LINK_GAP = re.compile(r"[\s.,;:()\u2014\u2013-]*")
+# Approximate suggestions are advisory and bounded (audit M10). Each quote
+# gets its own work and shared-word budgets, capped again per report.
 _MAX_FUZZY_QUOTE = 160
-_MAX_FUZZY_PREFIX = 640
+_MAX_FUZZY_SAMPLE = 2 * _MAX_FUZZY_QUOTE
 _MAX_FUZZY_BLOCKS = 64
-_MAX_FUZZY_COMPARISONS = 1024
+_MAX_FUZZY_ALIGNMENTS = 4  # best word alignments tried in each block
+# Work is counted in characters. Pre-checking quote a against window b
+# costs len(a) + len(b); SequenceMatcher.ratio() costs len(a) * len(b),
+# which tracks its running time on low-entropy text. The report cap is
+# below main's nominal worst case of 1,024 ratios of 160 by 160 characters.
+_MAX_FUZZY_WORK = 1 << 20  # per quote: about 40 ratios of 160 by 160
+_MAX_FUZZY_REPORT_WORK = 1 << 24
+_MAX_FUZZY_VOTES = 8_192  # shared-word positions examined per quote
+_MAX_FUZZY_REPORT_VOTES = 262_144
+_WORD_EDGES = punctuation + "“”‘’"
 
 
 class _Quotes:
@@ -245,42 +256,118 @@ def _matches(blocks: dict[str, str], phrase: str):
         yield from (key for key, text in blocks.items() if phrase in text)
 
 
+def _fold(word: str) -> str:
+    return word.strip(_WORD_EDGES).casefold()
+
+
 @dataclass
 class _Approximate:
+    """Suggest the block whose word window best matches a failed quote.
+
+    Windows are aligned on words the quote shares with a block, anywhere in
+    the block, and are one word shorter, equal and one word longer than the
+    quote. ``real_quick_ratio()`` and ``quick_ratio()`` discard a window
+    before the costly ``ratio()``. Every quote has its own budget, so one
+    mismatch cannot starve the rest of the report. A suggestion never
+    changes a status.
+    """
+
     threshold: float
-    remaining: int = _MAX_FUZZY_COMPARISONS
+    work: int = _MAX_FUZZY_REPORT_WORK
+    votes: int = _MAX_FUZZY_REPORT_VOTES
+    _words: dict[str, tuple[list[str], dict[str, list[int]]]] = field(
+        default_factory=dict
+    )
+    _seen: dict[tuple[str, str | None], dict | None] = field(default_factory=dict)
+
+    def _indexed(self, key: str, text: str) -> tuple[list[str], dict[str, list[int]]]:
+        cached = self._words.get(key)
+        if cached is None:
+            words = text.split()
+            positions: dict[str, list[int]] = defaultdict(list)
+            for position, word in enumerate(words):
+                positions[_fold(word)].append(position)
+            cached = self._words[key] = (words, dict(positions))
+        return cached
 
     def suggest(
         self, phrase: str, cited: str | None, blocks: dict[str, str]
     ) -> dict | None:
-        if not 0 < len(phrase) <= _MAX_FUZZY_QUOTE or not self.remaining:
+        if not 0 < len(phrase) <= _MAX_FUZZY_QUOTE:
             return None
+        if (phrase, cited) in self._seen:
+            return self._seen[phrase, cited]
+        if self.work <= 0:
+            return None
+        quote = phrase.split()
+        count = len(quote)
+        offsets: dict[str, list[int]] = defaultdict(list)
+        for offset, word in enumerate(quote):
+            if folded := _fold(word):
+                offsets[folded].append(offset)
+        widths = [count] + ([count - 1] if count > 1 else []) + [count + 1]
+        budget = work_left = min(_MAX_FUZZY_WORK, self.work)
+        votes_left = min(_MAX_FUZZY_VOTES, self.votes)
         candidates = blocks.items()
         if cited in blocks:
             candidates = chain(((cited, blocks[cited]),), candidates)
-        count = phrase.count(" ") + 1
         best = None
         best_score = self.threshold
         matcher = SequenceMatcher(None, phrase, autojunk=False)
         for index, (key, text) in enumerate(candidates):
-            if index >= _MAX_FUZZY_BLOCKS or self.remaining == 0:
+            if index >= _MAX_FUZZY_BLOCKS or work_left <= 0:
                 break
             if index and key == cited:
                 continue
-            words = text[:_MAX_FUZZY_PREFIX].split()
-            for start in range(max(1, len(words) - count + 1)):
-                sample = " ".join(words[start : start + count])
-                if len(sample) > _MAX_FUZZY_QUOTE:
+            words, positions = self._indexed(key, text)
+            # Vote for the alignment each shared word implies, rarest word
+            # first, so common words cannot exhaust the budget.
+            alignment: dict[int, int] = defaultdict(int)
+            shared = sorted(
+                (len(positions[word]), word) for word in offsets if word in positions
+            )
+            for _, word in shared:
+                for position in positions[word]:
+                    if votes_left < len(offsets[word]):
+                        break
+                    votes_left -= len(offsets[word])
+                    for offset in offsets[word]:
+                        alignment[max(0, position - offset)] += 1
+            starts = nsmallest(
+                _MAX_FUZZY_ALIGNMENTS,
+                alignment,
+                key=lambda start: (-alignment[start], start),
+            )
+            if not starts and len(words) <= count + 1:
+                starts = [0]
+            for start, width in product(starts, widths):
+                sample = " ".join(words[start : start + width])
+                if not sample or len(sample) > _MAX_FUZZY_SAMPLE:
                     continue
-                self.remaining -= 1
-                matcher.set_seq2(sample)
-                if matcher.quick_ratio() >= best_score:
-                    score = matcher.ratio()
-                    if score > best_score or (best is None and score == best_score):
-                        best = {"anchor": key, "score": score}
-                        best_score = score
-                if self.remaining == 0:
+                # A window the budget cannot pay for ends this quote's search.
+                cost = len(phrase) + len(sample)
+                if work_left < cost:
+                    work_left = 0
                     break
+                work_left -= cost
+                matcher.set_seq2(sample)
+                if (
+                    matcher.real_quick_ratio() < best_score
+                    or matcher.quick_ratio() < best_score
+                ):
+                    continue
+                cost = len(phrase) * len(sample)
+                if work_left < cost:
+                    work_left = 0
+                    break
+                work_left -= cost
+                score = matcher.ratio()
+                if score > best_score or (best is None and score == best_score):
+                    best = {"anchor": key, "score": score}
+                    best_score = score
+        self.work -= budget - work_left
+        self.votes -= min(_MAX_FUZZY_VOTES, self.votes) - votes_left
+        self._seen[phrase, cited] = best
         return best
 
 
