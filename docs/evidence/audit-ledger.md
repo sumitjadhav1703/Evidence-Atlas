@@ -29,7 +29,7 @@ The owner stated that all 67 findings were verified against `main` at `8e81b30`.
 | H20 | 5.2 | `test_m4_bench_corpus.py::test_every_chrome_string_in_the_html_is_labeled_boilerplate`, `::test_no_chrome_string_is_repeated_on_a_page` | 20 unlabeled sidebar strings on odd docs pages and 24 repeated strings on even pages | FIXED (corpus regenerated) | wave 5.2 |
 | H21 | 5.2 | `test_m2_fetch.py::test_h21_*` (44 tests) | None: coverage only. Every `http_body.py` branch and bound passes, and no src bug was found | COVERAGE_ADDED | wave 5.2 |
 | M1 | 1.2 | `test_m2_fetch.py::test_m1_*` | robots.txt over 500 KiB deferred the origin (`deferred` instead of `blocked_robots`); HTTP 400, 405, 418 and 451 on robots.txt deferred the origin | FIXED | 2 |
-| M2 | 3.2a | | | OPEN | |
+| M2 | 3.2a | `test_m11_fetch_resilience.py::test_m2_*` | A cached 503 was reused 20 s later without a new request, and a cached redirect slept its full Retry-After again | FIXED: 429 and 5xx replies are not cached, and Retry-After is stored as an absolute deadline | wave 3.2a |
 | M3 | 1.2 | `test_m2_fetch.py::test_m3_guarded_urls_round_trip_to_the_same_canonical_key` | The blank `ok` source did not reproduce. No input was found where `redirect_lookup` hits and the reuse check then misses: a 200,000-case fuzz of absolute URLs, review's 150,000-case fuzz, and a collect probe with `%7E` and `%2F` aliases. Review did find a related key mismatch, logged as R1 below | NOT_REPRODUCED | 2 |
 | M4 | 1.3 | `test_m1_capture.py::test_m4_*` | `<span class="ad">` split the paragraph into two blocks | FIXED | wave 1.3 |
 | M5 | 1.3 | `test_m1_capture.py::test_m5_*` | A comment between rows split the row groups, and an oversized rowspan was not clamped | FIXED | wave 1.3 |
@@ -37,7 +37,7 @@ The owner stated that all 67 findings were verified against `main` at `8e81b30`.
 | M7 | 1.3 | `test_m1_capture.py::test_m7_*` | An injection phrase split across two `<p>` elements was not flagged | FIXED | wave 1.3 |
 | M8 | 1.3 | `test_m1_decode.py::test_m8_*`, `::test_review5_*` | `utf-7` decoded `+IKw-` as `€`, and `punycode` was accepted. Review: the label table now follows WHATWG | FIXED | wave 1.3 |
 | M9 | 1.1 | `test_m2_citations.py::test_m9_*` | `„…“` and `„…”` quotes were ignored, leaving a bare anchor only. Nested `“outer “inner” outer”` was cut at the inner quote | FIXED. Unclosed curly and low quotes now fail closed (see the wave-1-task-1 note, fourth review) | 1 |
-| M10 | 3.2a | | | OPEN | |
+| M10 | 3.2a | `test_m2_citations.py::test_m10_*` | Only the first mismatched quote got a suggestion. Text beyond 640 characters and windows one word longer or shorter were never compared | FIXED: a per-quote and a per-report work budget counted in characters, a search over whole blocks, and windows of the quote length ±1. Advisory only | wave 3.2a |
 | M11 | 3.1 | | | OPEN | |
 | M12 | 2.2 | `test_m8_selfheal.py::test_m12_*`, `::test_review_cap_*` | `load` had no size cap, raw bytes were always named `S1.bin`, `S7.md` survived a rebuild, and `MANIFEST.json` was written first | FIXED: a derived cap, files named by source id, stale-file pruning, and `MANIFEST.json` written last | wave 2.2 |
 | M13 | 2.2 | `test_m8_selfheal.py::test_m13_*` | Invalid headings, table cells, `reached_from` values and timestamps raised nothing, and the schema accepted them | FIXED: the model and schema enforce them, and every existing pack still loads | wave 2.2 |
@@ -62,7 +62,7 @@ The owner stated that all 67 findings were verified against `main` at `8e81b30`.
 | L4 | 1.3 | `test_m1_capture.py::test_l4_*` | When the root collapsed to `body`, no fallback diagnostic was emitted and links were marked outside main | FIXED | wave 1.3 |
 | L5 | 1.3 | `test_m1_capture.py::test_l5_*` | Relative links stayed unresolved when `final_url` was None | FIXED | wave 1.3 |
 | L6 | 1.1 | `test_m2_citations.py::test_l6_line_numbers_count_every_line_ending_style` | `verify_report` on a CR-only report put the second claim at line 1, column 24 instead of line 3, column 1. Not reachable through `eatlas check`, which reads with universal newlines, so the regression calls the API directly | FIXED | 1 |
-| L7 | 3.2a | | | OPEN | |
+| L7 | 3.2a | `test_m11_docx.py::test_l7_*` | DOCX wrote only the outcome, with one run per block | FIXED: requested and final URLs, fetch time, an injection warning and inline marks, as inert formatting with no hyperlinks | wave 3.2a |
 | L8 | 4.2 | | | OPEN | |
 | L9 | 4.2 | | | OPEN | |
 | L10 | 4.1 | | | OPEN | |
