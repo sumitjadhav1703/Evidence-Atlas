@@ -2,7 +2,7 @@
 
 This page tracks progress on the [code audit](audit/evidence-atlas-audit.md), Waves 1–5. The [audit ledger](evidence/audit-ledger.md) has the per-finding detail, including the regression test and the failure observed before each fix. Each PR's evidence note is under [docs/evidence/](evidence/) (index: [docs/evidence/README.md](evidence/README.md)). Waves 6–8 (HTML5 engine, sharding and scaling, distributed crawl, installer and root plugin, market features) will get a fresh spec after Wave 5 lands; see [docs/roadmap.md](roadmap.md).
 
-Last updated after PR #20 (`main` at `059639c`): 1,346 offline tests passed, 14 skipped. The loopback suite passed 5.
+Last updated after PR #23 (`main` at `ebc39f3`): 1,462 offline tests passed, 14 skipped. The loopback suite passed 5.
 
 ## Progress
 
@@ -10,12 +10,12 @@ The audit lists 67 findings. Counts come from the Status column of the [audit le
 
 | Status | Count |
 | --- | --- |
-| Fixed | 49 |
+| Fixed | 54 |
 | Coverage added | 1 (H21) |
 | Not reproduced | 1 (M3) |
 | Deferred | 1 (H8) |
 | Partial | 0 (M28 is now fixed) |
-| Open | 15 (H10, H12, M2, M10, M11, M15–M18, M22, L7–L11) |
+| Open | 10 (H12, M15–M18, M22, L8–L11) |
 
 ## Done
 
@@ -29,6 +29,8 @@ The audit lists 67 findings. Counts come from the Status column of the [audit le
 | #18 | 5.2 Benchmarks and missing tests | H19, H20, L17, the bench and test items of M28 fixed. H21 coverage added |
 | #19 | 2.3 Crawl wave isolation and self-healing resume | F-01, SH-03, review item R1 (except the in-flight race below), and the L3 stage race |
 | #20 | 2.2 Self-healing doctor, pack, storage, models | H11, H13, M12, M13, M14, M21, L3, SH-02, SH-04, orphan clean-up, and the uninstall staging index |
+| #22 | 3.1 Paging performance and boundary-safe escaping | H10, M11, perf P0 items 1–2 (paging cache, linear page fitting) |
+| #23 | 3.2a Fetch, fuzzy and DOCX behavior | M2, M10, L7, F-05 (retries, circuit breaker, robots TTL), F-06 (DOCX fallback) |
 
 ## Still to do
 
@@ -36,14 +38,12 @@ Tasks that own different files can run in parallel.
 
 | Spec task | Findings | Main files | Can run with |
 | --- | --- | --- | --- |
-| 3.1 Paging performance and boundary-safe escaping | H10, M11, perf P0 items 1–2 | `paging.py`, `render.py` | 3.2a |
-| 3.2a Fetch, fuzzy and DOCX behavior | M2, M10, L7, F-05, F-06 | `fetch.py`, `check.py`, `docx_export.py` | 3.1 |
-| 3.2b Pure performance refactors | Remaining perf P0, P1 and P2 items | many hot paths | after 3.1 and 3.2a |
-| 4.1 CLI machine contract and injection fencing | H12, M15, M16, M17, M18, M22, L10, L11 | `cli.py`, `errors.py`, `render.py`, `paging.py`, `schemas/` | after 3.1 |
+| 3.2b Pure performance refactors | Remaining perf P0 items 3–6, P1 and P2 | `check.py`, `html_capture.py`, `crawl.py`, `pack.py`, `robots.py`, `frontier.py`, `anchors.py`, `docx_export.py`, `fetch.py`, `decode.py` | 4.1, if 3.2b leaves `render.py` and `paging.py` alone |
+| 4.1 CLI machine contract and injection fencing | H12, M15, M16, M17, M18, M22, L10, L11 | `cli.py`, `errors.py`, `render.py`, `paging.py`, `schemas/` | 3.2b |
 | 4.2 Stdlib MCP server, skills and plugin parity | L8, L9, MCP server | new `mcp_server.py`, skills, launchers, manifests | after 4.1 |
 | Final docs pass (after Wave 5 is green) | None: documentation | `docs/` handbook, `README.md` | after every task above |
 
-With 2.2 merged, 3.1 and 3.2a can run together.
+Next batch: 3.2b and 4.1 together. 4.2 follows 4.1.
 
 The final docs pass re-verifies every handbook doc listed in [docs/README.md](README.md) against `main`, regenerates the CLI command and flag tables in [docs/cli-and-mcp.md](cli-and-mcp.md) from `src/evidence_atlas/cli.py`, updates the diagrams in [docs/architecture.md](architecture.md) and [docs/data-flow.md](data-flow.md), removes "Planned" labels for features that landed (and adds them for anything that did not), and runs the doc gates: `tests/test_docs_links.py`, `tests/test_repo_docs.py`, ruff, the full pytest suite and `tools/skill_scan.py`.
 
@@ -86,6 +86,14 @@ Each PR that changes behavior, a CLI or MCP contract, or the architecture update
 - [ ] Skill scanner gaps that are accepted for now: `eval` followed only by literal words, ``eval echo `cat ./local` `` in prose, and `| nice sh`, `| stdbuf sh` and `| busybox sh`.
 - [ ] Install smoke fails when the `--constraints` path contains a space. This happens on `main` too.
 - [ ] gb18030 decoding has small differences from the WHATWG decoder on malformed four-byte prefixes.
+
+## Follow-ups from waves 3.1 and 3.2a
+
+- [ ] **Paging cache tests:** nothing yet covers threaded access or the 128 MiB byte bound (`paging.py`). A single CLI call gains only about 13%, because each process starts with an empty cache. The planned MCP server is the long-lived caller that benefits.
+- [ ] **Small escaped budgets:** an escaped page must hold a whole anchor look-alike. Budgets from about 77 to 99 now fail with `Token budget is too small for one evidence entry` instead of showing half an anchor. Task 4.1 could raise the minimum for `--max-tokens` in escaped mode.
+- [ ] **Fetch retry load:** an origin that alternates failures and successes never trips the breaker. It can receive up to 18 page requests per URL (6 hops × 3 attempts), and robots.txt can add the same again.
+- [ ] **Fuzzy report cap:** on adversarial reports, later quotes may get no approximate suggestion once the per-report work budget is spent. This is documented in `docs/data-flow.md`.
+- [ ] **In-flight redirect race (from R1):** still open in `fetch.py`. Shared hops are keyed by the URL object, so `a%3Ab` and `a:b` can each send a request.
 
 ## Product follow-ups (pre-audit)
 

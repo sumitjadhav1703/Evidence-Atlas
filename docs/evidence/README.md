@@ -22,6 +22,8 @@
 | [wave-2-task-1.md](wave-2-task-1.md) | Audit task 2.1, transactional setup and staged uninstall (PR #13). | Branched from `fc47009` | Historical |
 | [wave-2-task-2.md](wave-2-task-2.md) | Audit task 2.2, self-healing doctor, packs, storage and models (PR #20). | Branched from `ffc3c7e` | Historical |
 | [wave-2-task-3.md](wave-2-task-3.md) | Audit task 2.3, crawl wave isolation, self-healing resume, redirect keys (PR #19). | Branched from `ffc3c7e` | Historical |
+| [wave-3-task-1.md](wave-3-task-1.md) | Audit task 3.1, paging escaping, separators, paging cache and linear fitting (PR #22). | Branched from `d27efa0` | Historical |
+| [wave-3-task-2a.md](wave-3-task-2a.md) | Audit task 3.2a, fetch retries, circuit breaker, fuzzy budgets, DOCX fallback and metadata (PR #23). | Branched from `d27efa0` | Historical |
 | [wave-5-task-1.md](wave-5-task-1.md) | Audit task 5.1, release tooling, CI and skill scanner (PR #15). | Branched from `fc47009` | Historical |
 | [wave-5-task-2.md](wave-5-task-2.md) | Audit task 5.2, benchmarks and missing tests (PR #18). | Branched from `ffc3c7e` | Historical |
 
