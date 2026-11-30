@@ -649,6 +649,9 @@ def test_p0_racy_entry_is_rehashed_even_when_stat_cannot_see_a_change(
 
 
 def test_p0_settled_entry_is_served_without_reading_the_file(tmp_path, monkeypatch):
+    # The no-read hit needs a change time (POSIX); Windows re-hashes every hit
+    # (test_review_without_ctime_every_hit_is_rehashed).
+    monkeypatch.setattr(paging, "_CHANGE_TIME", True)
     run = write_pack(tmp_path / "run", [["Settled text."] * 3])
     path = run / "evidence.json"
     old = path.stat().st_mtime_ns
