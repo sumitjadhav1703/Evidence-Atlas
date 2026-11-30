@@ -62,15 +62,26 @@ def _now_ns() -> int:
     return time.time_ns()
 
 
+# Whether st_ctime is a change time (POSIX) rather than a creation time.
+_CHANGE_TIME = os.name == "posix"
+
+
 def _stat_key(info: os.stat_result) -> tuple:
     # On Windows st_ctime is the creation time, so it adds nothing there.
-    change = info.st_ctime_ns if os.name == "posix" else 0
+    change = info.st_ctime_ns if _CHANGE_TIME else 0
     return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, change)
 
 
 def _settled(info: os.stat_result, read_ns: int) -> bool:
-    """True when a change after ``read_ns`` must alter the stat key."""
-    changed = max(info.st_mtime_ns, info.st_ctime_ns if os.name == "posix" else 0)
+    """True when a change after ``read_ns`` must alter the stat key.
+
+    Without a change time (Windows), an in-place rewrite that restores the
+    modification time keeps the key, so no entry counts as settled there and
+    every hit re-hashes the bytes before reusing the parse.
+    """
+    if not _CHANGE_TIME:
+        return False
+    changed = max(info.st_mtime_ns, info.st_ctime_ns)
     return read_ns - changed > _RACY_NS
 
 

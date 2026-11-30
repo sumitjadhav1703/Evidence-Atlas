@@ -108,3 +108,20 @@ The 14 skips are the same platform skips as on main. `tests/test_m10_paging.py` 
 - A pack larger than the 128 MiB byte bound is never cached; only the entry-count bound has a test.
 - The CLI is one process per page, so no CLI test shows the cache; the cache tests call `paging.read_page` directly.
 - `docs/development.md` does not list `tests/test_m10_paging.py` yet (outside this task's file ownership).
+
+## Review
+
+The read-only `semantic_reviewer` returned **APPROVE** with no blocking findings. Its probes:
+- 20,000 random texts, checked at every offset;
+- 2,700 `read_page` walks in both modes, with budgets from 1 to 4,000;
+- stale-cache probes: in-place rewrites, rename-over, hard links and symlinks, and several spellings of the same path;
+- 16 reader threads with 1 writer.
+
+None found a live token, a page over budget, a loop, or a stale cache paired with a new cursor. Raw mode matched `main` on every walk.
+
+Notes applied:
+- **Windows rehash.** On Windows, `st_ctime` is the creation time, so a same-size rewrite that restored the modification time was served from the cache. Without a change time, every cache hit now re-hashes the bytes and reuses only the parse. `test_review_without_ctime_every_hit_is_rehashed` patches `os.name` to `nt`; it failed before the change and passes now.
+- **Small escaped budgets.** An anchor look-alike is never split, so an escaped page must have room for the whole escaped anchor. On main, a budget of 77–99 split the anchor and emitted a bare `\[`. Now it fails cleanly with `Token budget is too small for one evidence entry`, and a larger `--max-tokens` continues from the same cursor. This is intended, and `test_review_escaped_budget_too_small_for_an_anchor_is_a_clean_error` pins it. In the reviewer's random walks, 133 of 2,700 escaped walks hit this error.
+- **Handbook wording.** `docs/cli-and-mcp.md` no longer says a page never ends inside a URL or email. The text is defanged before it is cut, so a page can end inside one but never shows it live.
+
+Still open: no test covers threaded access or the 128 MiB byte bound.

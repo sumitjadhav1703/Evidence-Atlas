@@ -759,3 +759,38 @@ def test_selected_source_and_block_errors_are_unchanged(tmp_path):
     assert [e["anchor"] for e in page["entries"]] == ["S2#B2"]
     page = paging.read_page(run, "S2", None, 4000, None, escaped=False)
     assert [e["anchor"] for e in page["entries"]] == ["S2#B1", "S2#B2"]
+
+
+def test_review_without_ctime_every_hit_is_rehashed(tmp_path, monkeypatch):
+    # Review note: on Windows st_ctime is the creation time, so a same-size
+    # rewrite that restores mtime was served stale. Without a change time the
+    # cache keeps only the parse and checks the bytes on every hit.
+    monkeypatch.setattr(paging, "_CHANGE_TIME", False)
+    run = write_pack(tmp_path / "run", [["Version A of the text."]])
+    path = run / "evidence.json"
+    old = time.time_ns() - 10_000_000_000
+    os.utime(path, ns=(old, old))
+    before = path.stat()
+    paging.read_page(run, None, None, 4000, None, escaped=False)
+    data = path.read_bytes().replace(b"Version A", b"Version B")
+    with path.open("r+b") as stream:
+        stream.write(data)
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    page = paging.read_page(run, None, None, 4000, None, escaped=False)
+    assert page["entries"][0]["text"] == "Version B of the text."
+
+
+def test_review_escaped_budget_too_small_for_an_anchor_is_a_clean_error(tmp_path):
+    # An anchor look-alike is never split, so an escaped page needs room for
+    # the whole escaped anchor; a smaller budget fails with a clear message
+    # and a larger --max-tokens continues from the same cursor.
+    run = write_pack(tmp_path / "run", [["a [S1#B1] b"]])
+    with pytest.raises(ValueError, match="Token budget is too small"):
+        cursor = None
+        for _ in range(20):
+            page = paging.read_page(run, None, None, 78, cursor, escaped=True)
+            cursor = page.get("next_cursor")
+            if cursor is None:
+                break
+    whole = paging.read_page(run, None, None, 4000, None, escaped=True)
+    assert "\\[S1#B1]" in whole["entries"][0]["text"]
