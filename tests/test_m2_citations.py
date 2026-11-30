@@ -700,3 +700,108 @@ def test_escaped_low_quote_is_literal(tmp_path: Path) -> None:
     result = check_report(run, '"printed \\\u201e here" [S1#B1]\n')
 
     assert statuses(result) == [("S1#B1", "printed \u201e here", "verified")]
+
+
+# --- Audit Wave 3, task 3.2a regressions (M10: approximate suggestions) ---
+
+
+def _vocabulary_words(randomizer: random.Random, count: int) -> list[str]:
+    syllables = ["ka", "lo", "mi", "ne", "su", "ta", "ri", "vo", "de", "pa", "zu"]
+    return [
+        "".join(randomizer.choice(syllables) for _ in range(randomizer.randint(2, 4)))
+        for _ in range(count)
+    ]
+
+
+def _mutate(word: str) -> str:
+    return word[:-1] + ("x" if word[-1] != "x" else "y")
+
+
+def test_m10_each_mismatched_quote_gets_its_own_suggestion(tmp_path: Path) -> None:
+    randomizer = random.Random(310_210)
+    paragraphs = [_vocabulary_words(randomizer, 90) for _ in range(16)]
+    run = capture_text(tmp_path, "\n\n".join(" ".join(words) for words in paragraphs))
+    cited = [2, 5, 8, 11, 14, 16]
+    lines = []
+    for block in cited:
+        words = paragraphs[block - 1][60:68]
+        words[3] = _mutate(words[3])
+        lines.append(f'"{" ".join(words)}" [S1#B{block}]')
+    result = check_report(
+        run, "\n\n".join(lines) + "\n", "--fuzzy", "0.85", expected_exit=4
+    )
+    assert result["status"] == "not_found"
+    assert [item["status"] for item in result["checks"]] == ["quote_mismatch"] * 6
+    assert [item["suggested_anchor"] for item in result["checks"]] == [None] * 6
+    assert [
+        item["approximate"] and item["approximate"]["anchor"]
+        for item in result["checks"]
+    ] == [f"S1#B{block}" for block in cited]
+
+
+def test_m10_quote_beyond_the_first_640_characters_gets_a_suggestion(
+    tmp_path: Path,
+) -> None:
+    words = _vocabulary_words(random.Random(77_031), 220)
+    run = capture_text(tmp_path, " ".join(words))
+    quote = words[180:188]
+    assert len(" ".join(words[:180])) > 640
+    quote[4] = _mutate(quote[4])
+    result = check_report(
+        run, f'"{" ".join(quote)}" [S1#B1]\n', "--fuzzy", "0.85", expected_exit=4
+    )
+    (item,) = result["checks"]
+    assert item["status"] == "quote_mismatch"
+    assert item["approximate"]["anchor"] == "S1#B1"
+    assert 0.85 <= item["approximate"]["score"] < 1
+
+
+@pytest.mark.parametrize(
+    ("block", "quote"),
+    [
+        (
+            "Field notes: the creek temperature rose sharply after noon on tuesday.",
+            "the creek temperature rose after noon",
+        ),
+        (
+            "Field notes: the creek temperature rose after noon on tuesday.",
+            "the creek temperature rose sharply after noon",
+        ),
+    ],
+    ids=["dropped-word", "added-word"],
+)
+def test_m10_windows_one_word_longer_or_shorter_are_compared(
+    tmp_path: Path, block: str, quote: str
+) -> None:
+    run = capture_text(tmp_path, block)
+    result = check_report(
+        run, f'"{quote}" [S1#B1]\n', "--fuzzy", "0.88", expected_exit=4
+    )
+    (item,) = result["checks"]
+    assert item["status"] == "quote_mismatch"
+    assert item["approximate"] is not None
+    assert item["approximate"]["anchor"] == "S1#B1"
+    assert item["approximate"]["score"] >= 0.88
+
+
+def test_m10_adversarial_report_stays_bounded_and_advisory(tmp_path: Path) -> None:
+    randomizer = random.Random(5_551)
+    vocabulary = ["alpha", "beta", "gamma", "delta", "omega"]
+    blocks = [
+        " ".join(randomizer.choice(vocabulary) for _ in range(400)) for _ in range(80)
+    ]
+    run = capture_text(tmp_path, "\n\n".join(blocks))
+    _, evidence, _ = load(run)
+    quotes = []
+    for index in range(3000):
+        words = [randomizer.choice(vocabulary) for _ in range(24)]
+        words[randomizer.randrange(24)] = f"token{index}"
+        quotes.append(f'"{" ".join(words)}" [S1#B{1 + index % 80}]')
+    report = "\n\n".join(quotes) + "\n"
+    started = time.perf_counter()
+    result = verify_report(evidence, report, 0.5)
+    elapsed = time.perf_counter() - started
+    assert elapsed < 15, elapsed
+    assert len(result["checks"]) == 3000
+    assert {item["status"] for item in result["checks"]} == {"quote_mismatch"}
+    assert result["status"] == "not_found"

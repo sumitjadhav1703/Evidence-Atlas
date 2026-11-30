@@ -183,7 +183,7 @@ Exit codes: 0, or 2 for any of the errors above. A missing or invalid pack also 
 | --- | --- | --- | --- |
 | `REPORT` | existing file path | required | A regular Markdown file, read as UTF-8 (a BOM is ignored). A file that is not valid UTF-8 is a usage error. |
 | `--run` | directory path | required | The pack the report cites. |
-| `--fuzzy` | float range (0, 1] | off | Minimum similarity for approximate suggestions. Suggestions are bounded: quotes up to 160 normalized characters, the first 640 characters of each block, 64 blocks and 1,024 comparisons per report. |
+| `--fuzzy` | float range (0, 1] | off | Minimum similarity for approximate suggestions. Suggestions search whole blocks around words shared with the quote, with windows one word shorter than, equal to and one word longer than the quote. Bounds: quotes up to 160 normalized characters, 64 blocks and 768 comparisons per quote, and 16,384 comparisons per report. Suggestions never change a status. |
 | `--json` | flag | off | Machine mode. |
 
 The checker finds anchors such as `[S3#B12]` and quotes in `"..."`, `“...”` or `„...“` style. A quote binds to the anchor that follows it, with only whitespace or `.,;:()`, en or em dashes, or hyphens between them. Code spans, code blocks and HTML comments are ignored. Quotes and block text are compared after Unicode NFKC normalization, removal of invisible format characters, folding of curly quotes and dashes, and whitespace collapsing (`anchors.normalize_text`).
@@ -236,6 +236,8 @@ What happens depends on the format and the mode:
 | `json` | Prints the bytes of `evidence.json` to stdout. Writes nothing. | Prints `{"path": "<run>/evidence.json"}`. Writes nothing. |
 | `md` | Prints the rendered Markdown to stdout. Writes nothing. | Writes `<run>/evidence.md` atomically and prints `{"path": "<run>/evidence.md"}`. |
 | `docx` | Writes `<run>/evidence.docx` atomically and prints its path. | Writes `<run>/evidence.docx` and prints `{"path": "<run>/evidence.docx"}`. |
+
+For each source, the Word document lists its outcome, requested URL, final URL (when different), fetch time and, for a flagged source, a prompt-injection warning. Block text keeps bold, italic, code, strike, subscript and superscript marks as run formatting. Link text is underlined, and the document contains no hyperlinks or fields. A table that cannot be built as a Word grid is shown as labeled cells after the line `Table shown as labeled cells.`. A pack captured with `EATLAS_FIXED_CLOCK` exports to the same bytes every time.
 
 Because a pipe turns on machine mode, `eatlas export RUN --to md > file.md` writes a JSON path object into `file.md`, not Markdown. This is tracked as audit finding H12 in [docs/todo.md](todo.md).
 
