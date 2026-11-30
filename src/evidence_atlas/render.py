@@ -2,6 +2,7 @@
 
 import re
 from collections import Counter, defaultdict
+from collections.abc import Iterator
 from urllib.parse import urlsplit
 
 from .anchors import anchor
@@ -12,7 +13,7 @@ _NOTICE = (
 )
 _MARKDOWN = re.compile(
     r"(\[(?:S[1-9][0-9]{0,8})#(?:B[1-9][0-9]{0,8})\])|"
-    r"([\\&<>\[\]`*_!|~$])|([\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069])|"
+    r"([\\&<>\[\]`*_!|~$])|([\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069])|"
     r"(:)(?=//)|(\.)(?<=www\.)(?=\w)|(@)(?=[\w.-]+\.[A-Za-z]{2})",
     re.IGNORECASE,
 )
@@ -23,20 +24,57 @@ _NEXT_STEPS = [
 ]
 
 
+# The longest anchor lookalike, "[S123456789#B123456789]", the only
+# escapable token longer than one character.
+_LONGEST_TOKEN = 23
+
+
+def _replace(match: re.Match[str]) -> str:
+    value = match[0]
+    if match[1]:
+        return "\\" + value
+    if match[2]:
+        return _ENTITIES.get(value, "\\" + value)
+    if value in {"\r", "\n", "\t"}:
+        return " "
+    return f"&#{ord(value)};"
+
+
 def escape_markdown(text: str) -> str:
     """Keep an excerpt on one line without introducing Markdown constructs."""
+    return _MARKDOWN.sub(_replace, text)
 
-    def replace(match: re.Match[str]) -> str:
-        value = match[0]
-        if match[1]:
-            return "\\" + value
-        if match[2]:
-            return _ENTITIES.get(value, "\\" + value)
-        if value in {"\r", "\n", "\t"}:
-            return " "
-        return f"&#{ord(value)};"
 
-    return _MARKDOWN.sub(replace, text)
+def escape_boundary(text: str, offset: int) -> bool:
+    """True when ``offset`` does not fall inside an escapable token of ``text``.
+
+    Only an anchor lookalike spans more than one character. It contains no
+    ``[``, so the last ``[`` before ``offset`` is where one would start.
+    """
+    start = text.rfind("[", max(0, offset - _LONGEST_TOKEN + 1), offset)
+    if start < 0:
+        return True
+    match = _MARKDOWN.match(text, start)
+    return not (match and match[1] and match.end() > offset)
+
+
+def escape_pieces(text: str, start: int = 0) -> Iterator[tuple[int, str]]:
+    """Yield ``(end, piece)`` for ``text[start:]`` as part of one escape of ``text``.
+
+    Each piece is one character or one whole escapable token, escaped with
+    its full context, and ``end`` is the source offset just after it. The
+    pieces from 0 join to ``escape_markdown(text)``, so a page that ends
+    between pieces never splits a token. ``start`` must satisfy
+    ``escape_boundary``; lookbehinds still see the text before it.
+    """
+    position = start
+    for match in _MARKDOWN.finditer(text, start):
+        for index in range(position, match.start()):
+            yield index + 1, text[index]
+        yield match.end(), _replace(match)
+        position = match.end()
+    for index in range(position, len(text)):
+        yield index + 1, text[index]
 
 
 def _short(text: str, maximum: int) -> str:
@@ -74,7 +112,11 @@ def _simple_tables(blocks: list[Block]) -> dict[str, list[str]]:
         else:
             widths = {len(row) for row in rows.values()}
             if len(widths) == 1 and len(rows) >= 2:
-                row_list = list(rows.values())
+                # Cells may be stored out of document order; spans place them.
+                row_list = [
+                    sorted(rows[number], key=lambda cell: cell.spans.col)
+                    for number in sorted(rows)
+                ]
                 if all(cell.spans and cell.spans.header for cell in row_list[0]):
                     table = [
                         "| "

@@ -4,14 +4,38 @@ import base64
 import binascii
 import hashlib
 import json
+import os
+import threading
+import time
+from collections import OrderedDict
+from collections.abc import Iterator
 from pathlib import Path
-from typing import TypedDict
+from typing import NamedTuple, TypedDict
 
 from .anchors import anchor
-from .pack import json_bytes, load
-from .render import escape_markdown
+from .models import Evidence
+from .pack import _read_capped, json_bytes
+from .render import escape_boundary, escape_markdown, escape_pieces
+from .storage import _inspect, directory_path
 
 MAX_TOKENS = 4000
+
+# Parsed packs kept by this process, most recently used last. Both bounds
+# apply: a long-lived caller, such as an MCP server, holds at most this many
+# packs and this many evidence.json bytes. A larger pack is not kept. A
+# parsed pack takes about 2.2 times its file size in memory.
+_CACHE_ENTRIES = 8
+_CACHE_BYTES = 128 * 1024 * 1024
+# A file read less than this long after its last change may change again
+# without a visible stat change: FAT keeps modification times to 2 seconds,
+# and other file systems round to a second. Such "racy" entries are hashed
+# again on every hit, the rule Git applies to its index.
+_RACY_NS = 2 * 10**9
+_INVALID_CURSOR = "Invalid cursor or cursor belongs to different evidence or selector"
+# UTF-8 bytes json.dumps(ensure_ascii=False) writes for each ASCII character.
+_ASCII_JSON_BYTES = tuple(
+    len(json.dumps(chr(code), ensure_ascii=False)) - 2 for code in range(128)
+)
 
 
 class Entry(TypedDict):
@@ -20,6 +44,93 @@ class Entry(TypedDict):
     anchor: str
     text: str
     offset: int
+
+
+class _Cached(NamedTuple):
+    key: tuple
+    read_ns: int
+    size: int
+    digest: str
+    evidence: Evidence
+
+
+_CACHE: "OrderedDict[Path, _Cached]" = OrderedDict()
+_LOCK = threading.Lock()
+
+
+def _now_ns() -> int:
+    return time.time_ns()
+
+
+def _stat_key(info: os.stat_result) -> tuple:
+    # On Windows st_ctime is the creation time, so it adds nothing there.
+    change = info.st_ctime_ns if os.name == "posix" else 0
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, change)
+
+
+def _settled(info: os.stat_result, read_ns: int) -> bool:
+    """True when a change after ``read_ns`` must alter the stat key."""
+    changed = max(info.st_mtime_ns, info.st_ctime_ns if os.name == "posix" else 0)
+    return read_ns - changed > _RACY_NS
+
+
+def _cached(path: Path, key: tuple) -> _Cached | None:
+    with _LOCK:
+        entry = _CACHE.get(path)
+        if entry is None or entry.key != key:
+            _CACHE.pop(path, None)
+            return None
+        _CACHE.move_to_end(path)
+        return entry
+
+
+def _remember(path: Path, entry: _Cached | None) -> None:
+    """Store ``entry`` for ``path``, or forget ``path`` when it is None."""
+    with _LOCK:
+        _CACHE.pop(path, None)
+        if entry is None or entry.size > _CACHE_BYTES:
+            return
+        _CACHE[path] = entry
+        while (
+            len(_CACHE) > _CACHE_ENTRIES
+            or sum(item.size for item in _CACHE.values()) > _CACHE_BYTES
+        ):
+            _CACHE.popitem(last=False)
+
+
+def _load(run: Path) -> tuple[Evidence, str]:
+    """The validated evidence of ``run`` and the SHA-256 of its bytes.
+
+    The run folder and evidence.json pass the same link and file checks as
+    ``pack.load`` on every call. A cached pack is reused while the file's
+    stat key is unchanged; a racy entry is reused only when its bytes still
+    hash the same. Only evidence that passed validation is cached.
+    """
+    run = directory_path(run)
+    path = run / "evidence.json"
+    info = _inspect(path, directory=False)
+    if info is None:
+        _remember(path, None)
+        raise ValueError(f"Evidence pack has no evidence.json: {run}")
+    key = _stat_key(info)
+    cached = _cached(path, key)
+    if cached is not None and _settled(info, cached.read_ns):
+        return cached.evidence, cached.digest
+    read_ns = _now_ns()
+    data = _read_capped(path)
+    digest = hashlib.sha256(data).hexdigest()
+    if cached is not None and cached.digest == digest:
+        evidence = cached.evidence
+    else:
+        _remember(path, None)
+        evidence = Evidence.model_validate_json(data)
+    # Keep the bytes only if the file still has the stat key read before.
+    after = _inspect(path, directory=False)
+    if after is not None and _stat_key(after) == key:
+        _remember(path, _Cached(key, read_ns, len(data), digest, evidence))
+    else:
+        _remember(path, None)
+    return evidence, digest
 
 
 def _encode_cursor(scope: list[str | None], index: int, offset: int) -> str:
@@ -45,9 +156,20 @@ def _decode_cursor(cursor: str, scope: list[str | None]) -> tuple[int, int]:
             return index, offset
     except (ValueError, TypeError, binascii.Error):
         pass
-    raise ValueError(
-        "Invalid cursor or cursor belongs to different evidence or selector"
+    raise ValueError(_INVALID_CURSOR)
+
+
+def _json_size(text: str) -> int:
+    """len(json_bytes(text, pretty=False)) - 2, one pass, no serialization."""
+    return sum(
+        _ASCII_JSON_BYTES[code] if (code := ord(char)) < 128 else len(char.encode())
+        for char in text
     )
+
+
+def _raw_pieces(text: str, start: int) -> Iterator[tuple[int, str]]:
+    for index in range(start, len(text)):
+        yield index + 1, text[index]
 
 
 def read_page(
@@ -59,7 +181,14 @@ def read_page(
     *,
     escaped: bool,
 ) -> dict:
-    _, evidence, data = load(run)
+    """One page of entries whose compact JSON fits in ``max_tokens`` bytes.
+
+    Escaped text is cut from one escape of the whole block, between pieces
+    from ``escape_pieces``, so pages join to ``escape_markdown(block.text)``
+    and no page holds part of an escapable token. Offsets and cursors count
+    source characters in both modes.
+    """
+    evidence, digest = _load(run)
     sources = [
         source
         for source in evidence.sources
@@ -75,22 +204,21 @@ def read_page(
     ]
     if block_id is not None and not blocks:
         raise ValueError(f"Unknown block: {block_id}")
-    scope = [
-        hashlib.sha256(data).hexdigest(),
-        source_id,
-        block_id,
-        "escaped" if escaped else "raw",
-    ]
+    scope = [digest, source_id, block_id, "escaped" if escaped else "raw"]
     index, offset = (0, 0)
     if cursor is not None:
         index, offset = _decode_cursor(cursor, scope)
         if index >= len(blocks) or offset >= max(1, len(blocks[index][2])):
             raise ValueError("Cursor position is outside the evidence")
+        if escaped and not escape_boundary(blocks[index][2], offset):
+            raise ValueError(_INVALID_CURSOR)
 
     entries: list[Entry] = []
     total = 2
     while index < len(blocks):
         current_source, current_block, text = blocks[index]
+        separator = bool(entries)
+        available = max_tokens - total - separator
         entry: Entry = {
             "source_id": current_source,
             "block_id": current_block,
@@ -98,25 +226,43 @@ def read_page(
             "text": "",
             "offset": offset,
         }
-        separator = bool(entries)
-        available = max_tokens - total - separator
-        low, high = 0, min(len(text) - offset, available)
-        while low < high:
-            size = (low + high + 1) // 2
-            candidate = text[offset : offset + size]
-            entry["text"] = escape_markdown(candidate) if escaped else candidate
-            if len(json_bytes(entry, pretty=False)) <= available:
-                low = size
+        end = len(text)
+        # Fast path: every character costs at least one byte, so only a rest
+        # this short can fit. One serialization prices the whole entry.
+        if end - offset <= available:
+            if not escaped:
+                entry["text"] = text[offset:]
+            elif offset == 0:
+                entry["text"] = escape_markdown(text)
             else:
-                high = size - 1
-        piece = text[offset : offset + low]
-        entry["text"] = escape_markdown(piece) if escaped else piece
-        cost = len(json_bytes(entry, pretty=False))
-        if cost > available or (text and low == 0):
-            break
+                entry["text"] = "".join(p for _, p in escape_pieces(text, offset))
+            cost = len(json_bytes(entry, pretty=False))
+            fits = cost <= available
+            if not fits:
+                base = cost - _json_size(entry["text"])
+        else:
+            fits = False
+            base = len(json_bytes(entry, pretty=False))
+        if not fits:
+            # Split block: add whole pieces while they fit, one pass.
+            pieces = (
+                escape_pieces(text, offset) if escaped else _raw_pieces(text, offset)
+            )
+            room, used, end, parts = available - base, 0, offset, []
+            for piece_end, piece in pieces:
+                size = _json_size(piece)
+                if used + size > room:
+                    break
+                used += size
+                end = piece_end
+                parts.append(piece)
+            entry["text"] = "".join(parts)
+            cost = base + used
+            if cost > available or (text and end == offset):
+                break
         total += cost + separator
         entries.append(entry)
-        offset += low
+        offset = end
         if offset < len(text):
             break
         index += 1
