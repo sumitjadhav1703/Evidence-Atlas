@@ -75,6 +75,9 @@ The prefix gives the milestone or audit wave that added the module.
 | m7 audit wave 5.1 | `test_m7_workflows.py` | CI and Dependabot properties: no expression interpolation, pinned uv, hash-locked builds, 12 lanes. |
 | m8 self-heal | `test_m8_selfheal.py` | Audit task 2.2: doctor manifest rebuild, quarantine, pack hygiene, storage links and junctions, directory fsync. |
 | m9 bench audit | `test_m9_bench_audit.py` | Audit task 5.2: benchmark harness regressions (H19, L17, M28) with no network beyond loopback. |
+| m10 paging | `test_m10_paging.py` | Audit task 3.1: page escaping across boundaries (H10), separators and table order (M11), the paging cache and linear fitting, and characterization against the previous output. |
+| m11 fetch resilience | `test_m11_fetch_resilience.py` | Audit task 3.2a: retries with jittered backoff, the per-origin circuit breaker, the robots.txt failure TTL and the reply cache (M2, F-05), using scripted requests only. |
+| m11 DOCX | `test_m11_docx.py` | Audit task 3.2a: DOCX table and style fallbacks (F-06), and source metadata and inline marks as inert formatting (L7). |
 | Distribution | `test_distribution_marketplace.py` | Claude Code and Codex marketplaces publish one plugin named `evidence-atlas`. |
 | Distribution | `test_distribution_metadata.py` | PyPI metadata and dependency ranges in `pyproject.toml`. |
 | Distribution | `test_distribution_readme.py` | README contracts: pitch, recorded example, install paths, agent table against `setup._AGENT_ROOTS`, sourced numbers, PyPI-safe links. |
