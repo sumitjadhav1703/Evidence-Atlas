@@ -8,6 +8,7 @@ from zipfile import ZipFile
 import pytest
 from click.testing import CliRunner
 from docx import Document
+from docx.exceptions import InvalidSpanError
 
 from evidence_atlas import docx_export
 from evidence_atlas.cli import main
@@ -71,7 +72,10 @@ def paragraphs(data: bytes) -> list[str]:
 # --- F-06: table geometry errors fall back to labeled cells ---
 
 
-@pytest.mark.parametrize("error", [ValueError, IndexError, KeyError, RecursionError])
+@pytest.mark.parametrize(
+    "error",
+    [ValueError, IndexError, KeyError, RecursionError, InvalidSpanError],
+)
 def test_f06_merge_error_falls_back_to_labeled_cells(
     tmp_path: Path, monkeypatch, error
 ) -> None:
@@ -97,6 +101,42 @@ def test_f06_merge_error_falls_back_to_labeled_cells(
         "[S1#B9] Cell r3 c2 (1×1) 20",
         "[S1#B10] Cell r3 c3 (1×1) 23",
     ]
+    assert text[-1] == "[S1#B11] Following observation."
+
+
+def test_f06_non_rectangular_merge_falls_back_to_labeled_cells(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A real python-docx InvalidSpanError, which is not a ValueError.
+
+    ``_grid_size`` already refuses overlapping or out-of-order spans, so the
+    test disables that pre-check to reach python-docx's own span check.
+    """
+    evidence = load(capture(tmp_path, STRUCTURED))
+    (source,) = evidence.sources
+    # "Temperature" (r1 c2, 1x2) moves onto r1 c1, which "Station" (2x1)
+    # has already merged down to r2: the two merges form an inverted L.
+    blocks = [
+        block.model_copy(update={"spans": block.spans.model_copy(update={"col": 1})})
+        if block.id == "B5"
+        else block
+        for block in source.blocks
+    ]
+    evidence = evidence.model_copy(
+        update={"sources": [source.model_copy(update={"blocks": blocks})]}
+    )
+    monkeypatch.setattr(docx_export, "_grid_size", lambda cells, remaining: (3, 3))
+    table = Document().add_table(2, 2)
+    grid = [row.cells for row in table.rows]
+    grid[0][0].merge(grid[1][0])
+    with pytest.raises(InvalidSpanError):
+        grid[0][0].merge(grid[0][1])
+
+    data = evidence_docx(evidence)
+    assert "tbl" not in body_tags(data)
+    text = paragraphs(data)
+    assert "Table shown as labeled cells." in text
+    assert "[S1#B5] Cell r1 c1 (1×2) Temperature" in text
     assert text[-1] == "[S1#B11] Following observation."
 
 

@@ -183,7 +183,7 @@ Exit codes: 0, or 2 for any of the errors above. A missing or invalid pack also 
 | --- | --- | --- | --- |
 | `REPORT` | existing file path | required | A regular Markdown file, read as UTF-8 (a BOM is ignored). A file that is not valid UTF-8 is a usage error. |
 | `--run` | directory path | required | The pack the report cites. |
-| `--fuzzy` | float range (0, 1] | off | Minimum similarity for approximate suggestions. Suggestions search whole blocks around words shared with the quote, with windows one word shorter than, equal to and one word longer than the quote. Bounds: quotes up to 160 normalized characters, 64 blocks and 768 comparisons per quote, and 16,384 comparisons per report. Suggestions never change a status. |
+| `--fuzzy` | float range (0, 1] | off | Minimum similarity for approximate suggestions. Suggestions search whole blocks around words shared with the quote, with windows one word shorter than, equal to and one word longer than the quote. Bounds: quotes up to 160 normalized characters and 64 blocks per quote, with a character-based work budget per quote and per report (see [data flow](data-flow.md)); once the report budget is spent, later quotes get no approximate suggestion. Suggestions never change a status. |
 | `--json` | flag | off | Machine mode. |
 
 The checker finds anchors such as `[S3#B12]` and quotes in `"..."`, `“...”` or `„...“` style. A quote binds to the anchor that follows it, with only whitespace or `.,;:()`, en or em dashes, or hyphens between them. Code spans, code blocks and HTML comments are ignored. Quotes and block text are compared after Unicode NFKC normalization, removal of invisible format characters, folding of curly quotes and dashes, and whitespace collapsing (`anchors.normalize_text`).

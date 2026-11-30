@@ -784,24 +784,79 @@ def test_m10_windows_one_word_longer_or_shorter_are_compared(
     assert item["approximate"]["score"] >= 0.88
 
 
-def test_m10_adversarial_report_stays_bounded_and_advisory(tmp_path: Path) -> None:
-    randomizer = random.Random(5_551)
-    vocabulary = ["alpha", "beta", "gamma", "delta", "omega"]
+def _low_entropy_report(tmp_path: Path):
+    """A pack whose blocks share every character and most words with each quote.
+
+    120 blocks of 100 two-letter words over six letters, and 4,000 distinct
+    53-word (158-character) quotes, each cited to a block it does not match.
+    Almost every window clears a threshold of 0.01, so only the work budget
+    stops the fuzzy search.
+    """
+    randomizer = random.Random(3_210)
+    vocabulary = [a + b for a in "abcdef" for b in "abcdef"]
     blocks = [
-        " ".join(randomizer.choice(vocabulary) for _ in range(400)) for _ in range(80)
+        " ".join(randomizer.choice(vocabulary) for _ in range(100)) for _ in range(120)
     ]
     run = capture_text(tmp_path, "\n\n".join(blocks))
     _, evidence, _ = load(run)
-    quotes = []
-    for index in range(3000):
-        words = [randomizer.choice(vocabulary) for _ in range(24)]
-        words[randomizer.randrange(24)] = f"token{index}"
-        quotes.append(f'"{" ".join(words)}" [S1#B{1 + index % 80}]')
-    report = "\n\n".join(quotes) + "\n"
+    quotes: set[str] = set()
+    lines = []
+    while len(lines) < 4000:
+        quote = " ".join(randomizer.choice(vocabulary) for _ in range(53))
+        if quote not in quotes:
+            quotes.add(quote)
+            lines.append(f'"{quote}" [S1#B{1 + len(lines) % 120}]')
+    return evidence, "\n\n".join(lines) + "\n"
+
+
+def test_m10_low_entropy_report_reaches_the_cap_quickly(tmp_path: Path) -> None:
+    evidence, report = _low_entropy_report(tmp_path)
     started = time.perf_counter()
-    result = verify_report(evidence, report, 0.5)
-    elapsed = time.perf_counter() - started
-    assert elapsed < 15, elapsed
-    assert len(result["checks"]) == 3000
-    assert {item["status"] for item in result["checks"]} == {"quote_mismatch"}
-    assert result["status"] == "not_found"
+    plain = verify_report(evidence, report)
+    plain_elapsed = time.perf_counter() - started
+    started = time.perf_counter()
+    result = verify_report(evidence, report, 0.01)
+    fuzzy_elapsed = time.perf_counter() - started
+    assert fuzzy_elapsed < 4 * plain_elapsed + 4, (plain_elapsed, fuzzy_elapsed)
+    assert [item["status"] for item in result["checks"]] == [
+        item["status"] for item in plain["checks"]
+    ]
+    assert (
+        result["counts"]
+        == plain["counts"]
+        == {
+            "verified": 0,
+            "not_found": 0,
+            "anchor_missing": 0,
+            "quote_mismatch": 4000,
+        }
+    )
+    assert result["status"] == plain["status"] == "not_found"
+    suggested = [item["approximate"] is not None for item in result["checks"]]
+    # The early quotes get suggestions until the report budget runs out.
+    assert suggested[0] and not suggested[-1]
+    assert 0 < sum(suggested) < 4000
+
+
+def test_m10_fuzzy_ratio_work_is_capped_per_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Charge each ratio() call its character pairs, len(a) * len(b).
+
+    The total must not pass main's nominal worst case, 1,024 comparisons of
+    160 by 160 characters, whatever the shape of the pack.
+    """
+    from evidence_atlas import check
+
+    pairs = []
+
+    class Counting(check.SequenceMatcher):
+        def ratio(self) -> float:
+            pairs.append(len(self.a) * len(self.b))
+            return super().ratio()
+
+    monkeypatch.setattr(check, "SequenceMatcher", Counting)
+    evidence, report = _low_entropy_report(tmp_path)
+    verify_report(evidence, report, 0.01)
+    assert pairs
+    assert sum(pairs) <= 1024 * 160 * 160, (len(pairs), sum(pairs))

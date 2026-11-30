@@ -470,6 +470,57 @@ def test_f05_failed_probe_reopens_the_breaker() -> None:
     assert recovered.outcome == "ok"
 
 
+@pytest.mark.parametrize(
+    ("make_error", "outcome"),
+    [
+        (_policy, "blocked_policy"),
+        (lambda: aiohttp.InvalidURL("https://evidence.test:bad"), "blocked_policy"),
+        (lambda: zlib.error("invalid stored block lengths"), "network_error"),
+    ],
+    ids=["policy", "invalid-url", "zlib"],
+)
+def test_f05_probe_with_a_non_temporary_error_leaves_the_breaker_half_open(
+    make_error, outcome
+) -> None:
+    """Such a probe frees the slot; the next request is the next probe."""
+    one, two, three, four = (
+        f"{ORIGIN}/{name}" for name in ("one", "two", "three", "four")
+    )
+    clock = Clock()
+    script = _open_breaker({one: [make_error()], two: [Response()], four: [Response()]})
+
+    async def run():
+        release = asyncio.Event()
+        probing = asyncio.Event()
+
+        @asynccontextmanager
+        async def request(url):
+            if str(url) == two:
+                probing.set()
+                await release.wait()
+            async with script(url) as response:
+                yield response
+
+        async with fetcher(request, clock) as active:
+            assert (await active.fetch(PAGE)).outcome == "deferred"
+            clock.now += 16
+            first_probe = await active.fetch(one)
+            # No time passes: the breaker neither reopened nor closed.
+            second_probe = asyncio.create_task(active.fetch(two))
+            await asyncio.wait_for(probing.wait(), timeout=2)
+            blocked = await asyncio.wait_for(active.fetch(three), timeout=2)
+            release.set()
+            return first_probe, blocked, await second_probe, await active.fetch(four)
+
+    first_probe, blocked, second_probe, closed = asyncio.run(run())
+    assert first_probe.outcome == outcome
+    assert blocked.outcome == "deferred"
+    assert "circuit breaker" in blocked.reason
+    assert three not in script.calls
+    assert (second_probe.outcome, closed.outcome) == ("ok", "ok")
+    assert [script.calls.count(url) for url in (one, two, four)] == [1, 1, 1]
+
+
 def test_f05_cancelled_probe_releases_the_half_open_slot() -> None:
     one, two = f"{ORIGIN}/one", f"{ORIGIN}/two"
     clock = Clock()
