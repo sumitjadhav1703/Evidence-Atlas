@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tomllib
@@ -210,3 +211,177 @@ def test_doctor_explains_how_to_reach_eatlas_off_path_without_failing(
     assert check["status"] == "info"
     assert "uv tool update-shell" in check["next_action"]
     assert "full path" in check["next_action"]
+
+
+# --- Audit L8 and L9: a failed or blank `uv tool dir --bin` is not a path ----
+
+
+def answering_uv(bin_dir: Path, answer: str, status: int) -> Path:
+    """A fake uv whose `tool dir --bin` prints `answer` verbatim and exits `status`.
+
+    The answer is read from a file so blank and whitespace answers survive the
+    shell. On Windows the stub is a .cmd file, which Get-Command finds as an
+    application through PATHEXT.
+    """
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    (bin_dir / "answer.txt").write_text(answer, encoding="utf-8", newline="\n")
+    if os.name == "nt":
+        path = bin_dir / "uv.cmd"
+        path.write_text(
+            "@echo off\r\n"
+            'if not "%1 %2 %3"=="tool dir --bin" exit /b 9\r\n'
+            'type "%~dp0answer.txt"\r\n'
+            f"exit /b {status}\r\n",
+            encoding="utf-8",
+            newline="",
+        )
+        return path
+    path = bin_dir / "uv"
+    path.write_text(
+        '#!/bin/sh\n[ "$1 $2 $3" = "tool dir --bin" ] || exit 9\n'
+        f'cat "$(dirname "$0")/answer.txt"\nexit {status}\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    path.chmod(0o755)
+    return path
+
+
+def tool_bin_with_eatlas(root: Path) -> Path:
+    tools = root / "tool-bin"
+    stub(tools / "eatlas", "uv-bin")
+    return tools
+
+
+@POSIX
+def test_l9_a_failing_uv_tool_dir_is_not_used(tmp_path):
+    # uv printed a directory but failed: the launcher must not trust the output.
+    tools = tool_bin_with_eatlas(tmp_path)
+    uv_dir = tmp_path / "uv"
+    answering_uv(uv_dir, f"{tools}\n", status=1)
+    result = run_sh(tmp_path / "home", [uv_dir], "--version")
+    assert result.returncode == 5, (result.stdout, result.stderr)
+    assert json.loads(result.stderr)["code"] == "CLI_MISSING"
+    assert result.stdout == ""
+
+
+@POSIX
+def test_l9_a_failing_uv_falls_through_to_the_default_location(tmp_path):
+    tools = tool_bin_with_eatlas(tmp_path)
+    uv_dir = tmp_path / "uv"
+    answering_uv(uv_dir, f"{tools}\n", status=2)
+    home = tmp_path / "home"
+    stub(home / ".local" / "bin" / "eatlas", "default")
+    result = run_sh(home, [uv_dir], "--version")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "default --version"
+
+
+@POSIX
+@pytest.mark.parametrize("answer", ["", "\n", "   \n"])
+def test_l9_blank_uv_output_never_resolves_to_a_root_eatlas(tmp_path, answer):
+    uv_dir = tmp_path / "uv"
+    answering_uv(uv_dir, answer, status=0)
+    result = run_sh(tmp_path / "home", [uv_dir], "--version")
+    assert result.returncode == 5, (result.stdout, result.stderr)
+    assert json.loads(result.stderr)["code"] == "CLI_MISSING"
+
+
+def test_l9_run_sh_checks_the_uv_exit_status_structurally():
+    # Runs on every OS, so Windows CI also guards the POSIX launcher text.
+    text = (SCRIPTS / "run.sh").read_text(encoding="utf-8")
+    assert 'if bin=$(uv tool dir --bin 2>/dev/null) && [ -n "$bin" ]' in text
+
+
+def run_ps1(home: Path, path_dirs: list[Path], *args: str):
+    system = os.environ.get("SYSTEMROOT", "")
+    base = system + r"\System32" if os.name == "nt" else "/usr/bin:/bin"
+    env = {
+        "HOME": str(home),
+        "USERPROFILE": str(home),
+        "PATH": os.pathsep.join([*map(str, path_dirs), base]),
+        "SYSTEMROOT": system,
+    }
+    if os.name == "nt":
+        env["PATHEXT"] = os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD")
+        env["COMSPEC"] = os.environ.get("COMSPEC", system + r"\System32\cmd.exe")
+    return subprocess.run(
+        [
+            POWERSHELL,
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(SCRIPTS / "run.ps1"),
+            *args,
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+
+
+def assert_only_cli_missing(result) -> None:
+    # Strict parse: a PowerShell error about an empty or rooted path fails here.
+    assert result.returncode == 5, (result.stdout, result.stderr)
+    assert json.loads(result.stderr.strip())["code"] == "CLI_MISSING", result.stderr
+    assert result.stdout.strip() == ""
+
+
+@pytest.mark.skipif(POWERSHELL is None, reason="PowerShell is not installed")
+@pytest.mark.parametrize("answer", ["   \r\n", "\t\n", "\n"])
+def test_l8_whitespace_uv_bin_is_not_a_path(tmp_path, answer):
+    home = tmp_path / "home"
+    home.mkdir()
+    uv_dir = tmp_path / "uv"
+    answering_uv(uv_dir, answer, status=0)
+    assert_only_cli_missing(run_ps1(home, [uv_dir], "--version"))
+
+
+@pytest.mark.skipif(POWERSHELL is None, reason="PowerShell is not installed")
+def test_l8_a_failing_uv_tool_dir_is_not_used_by_powershell(tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    tools = tool_bin_with_eatlas(tmp_path)
+    (tools / "eatlas.exe").write_bytes(b"not a program")
+    uv_dir = tmp_path / "uv"
+    answering_uv(uv_dir, f"{tools}\n", status=1)
+    assert_only_cli_missing(run_ps1(home, [uv_dir], "--version"))
+
+
+@pytest.mark.skipif(POWERSHELL is None, reason="PowerShell is not installed")
+@pytest.mark.skipif(os.name != "nt", reason="extensionless names are valid on POSIX")
+def test_l8_windows_never_runs_an_extensionless_eatlas(tmp_path):
+    home = tmp_path / "home"
+    stub(home / ".local" / "bin" / "eatlas", "default")
+    tools = tool_bin_with_eatlas(tmp_path)
+    uv_dir = tmp_path / "uv"
+    answering_uv(uv_dir, f"{tools}\r\n", status=0)
+    assert_only_cli_missing(run_ps1(home, [uv_dir], "--version"))
+
+
+def ps1_lines() -> list[str]:
+    return (SCRIPTS / "run.ps1").read_text(encoding="utf-8").splitlines()
+
+
+def test_l8_run_ps1_trims_bin_before_testing_it():
+    lines = ps1_lines()
+    [assign] = [i for i, line in enumerate(lines) if line.strip().startswith("$Bin =")]
+    assert ".Trim()" in lines[assign], lines[assign]
+    tests = [i for i, line in enumerate(lines) if re.search(r"-and \$Bin\b", line)]
+    assert tests and all(i > assign for i in tests)
+    assert not any("$Bin.Trim()" in line for line in lines[assign + 1 :])
+
+
+def test_l8_run_ps1_uses_only_eatlas_exe_on_windows():
+    text = "\n".join(ps1_lines())
+    assert "@('eatlas.exe', 'eatlas')" not in text
+    assert "$OnWindows = [System.Environment]::OSVersion.Platform -eq 'Win32NT'" in text
+    assert "$Name = if ($OnWindows) { 'eatlas.exe' } else { 'eatlas' }" in text
+    # Every lookup uses $Name, never a literal extensionless name.
+    assert "Get-Command $Name -CommandType Application" in text
+    assert "Get-Command eatlas " not in text
+    assert text.count("Join-Path $Bin $Name") == 1
+    assert text.count("Join-Path $Dir $Name") == 1

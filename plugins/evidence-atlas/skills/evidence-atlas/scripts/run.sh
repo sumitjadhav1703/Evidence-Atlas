@@ -4,8 +4,8 @@ if command -v eatlas >/dev/null 2>&1; then
     exec eatlas "$@"
 fi
 if command -v uv >/dev/null 2>&1; then
-    bin=$(uv tool dir --bin 2>/dev/null)
-    if [ -n "$bin" ] && [ -f "$bin/eatlas" ] && [ -x "$bin/eatlas" ]; then
+    # Use the answer only when uv succeeded and printed a directory.
+    if bin=$(uv tool dir --bin 2>/dev/null) && [ -n "$bin" ] && [ -f "$bin/eatlas" ] && [ -x "$bin/eatlas" ]; then
         exec "$bin/eatlas" "$@"
     fi
 fi
