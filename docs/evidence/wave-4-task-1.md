@@ -133,3 +133,15 @@ Notes applied by the coordinator, with regression tests that failed first:
 - The CHANGELOG now covers the contract changes and the `RUN_DERIVED_DRIFT` that existing packs report until they are rebuilt.
 
 Also updated: the `cli.py`, `errors.py`, `paging.py` and `render.py` rows in `docs/architecture.md`, the test table in `docs/development.md`, and the evidence index. The offline suite gave 1573 passed and 14 skipped.
+
+## CI follow-up: determinism-compare
+
+The first CI run failed `determinism-compare` on all 12 lanes with `BAD case=empty.txt: exit code 3`. The packs were byte-identical across lanes. The comparer, however, treats any nonzero exit as a capture failure, and `empty.txt` now exits 3 on purpose (M18).
+
+`tools/determinism_manifest.py` now records `expected_exit` for cases that are meant to end nonzero (`EXPECTED_EXIT = {"empty.txt": 3}`). `tools/determinism_compare.py` accepts `exit_code == expected_exit`, defaulting to 0, and it also validates the field.
+
+Three new tests:
+- `test_an_expected_nonzero_exit_on_every_lane_passes` and `test_an_exit_that_differs_from_the_expected_one_fails` failed before the change.
+- `test_the_manifest_declares_the_empty_fixture_exit` checks the manifest side.
+
+The existing `test_every_lane_failing_the_same_way_is_not_a_pass` still passes: an undeclared exit 3 on every lane is still a failure.

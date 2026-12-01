@@ -70,6 +70,9 @@ def manifest_problem(manifest: object) -> str | None:
         code = entry.get("exit_code")
         if not isinstance(code, int) or isinstance(code, bool):
             return f"case {case!r} exit_code must be an integer"
+        expected = entry.get("expected_exit", 0)
+        if not isinstance(expected, int) or isinstance(expected, bool):
+            return f"case {case!r} expected_exit must be an integer"
         files = entry.get("files")
         if not isinstance(files, dict):
             return f"case {case!r} files must be an object"
@@ -146,9 +149,13 @@ def compare(lanes: dict[str, dict]) -> tuple[list[list[str]], int, int]:
             entry = manifest["cases"].get(case)
             if entry is None:
                 continue
-            if entry.get("exit_code") != 0:
+            expected = entry.get("expected_exit", 0)
+            if entry.get("exit_code") != expected:
                 differences.append(
-                    [f"BAD case={case}: exit code {entry.get('exit_code')} in {lane}"]
+                    [
+                        f"BAD case={case}: exit code {entry.get('exit_code')} "
+                        f"(expected {expected}) in {lane}"
+                    ]
                 )
             elif not entry.get("files"):
                 differences.append([f"BAD case={case}: no pack files in {lane}"])
