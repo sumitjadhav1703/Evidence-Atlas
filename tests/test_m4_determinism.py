@@ -328,7 +328,7 @@ def test_the_malformed_html_case_exercises_the_recovery_diagnostic(runs):
     assert any("Recovered imperfect HTML" in item for item in manifest["warnings"])
 
 
-def test_an_expected_nonzero_exit_on_every_lane_passes(comparer, tmp_path, capsys):  # noqa: ARG001
+def test_an_expected_nonzero_exit_on_every_lane_passes(comparer, tmp_path, capsys):
     # empty.txt captures an empty pack and exits 3 by design (audit M18).
     manifest = lane_manifest(exit_code=3)
     manifest["cases"]["article.html"]["expected_exit"] = 3

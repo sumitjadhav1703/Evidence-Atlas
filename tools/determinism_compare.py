@@ -153,8 +153,10 @@ def compare(lanes: dict[str, dict]) -> tuple[list[list[str]], int, int]:
             if entry.get("exit_code") != expected:
                 differences.append(
                     [
-                        f"BAD case={case}: exit code {entry.get('exit_code')} "
-                        f"(expected {expected}) in {lane}"
+                        (
+                            f"BAD case={case}: exit code {entry.get('exit_code')} "
+                            f"(expected {expected}) in {lane}"
+                        )
                     ]
                 )
             elif not entry.get("files"):
