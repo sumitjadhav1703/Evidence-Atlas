@@ -10,9 +10,10 @@ import time
 from collections import OrderedDict
 from collections.abc import Iterator
 from pathlib import Path
-from typing import NamedTuple, TypedDict
+from typing import NamedTuple, NotRequired, TypedDict
 
 from .anchors import anchor
+from .errors import InputProblem
 from .models import Evidence
 from .pack import _read_capped, json_bytes
 from .render import escape_boundary, escape_markdown, escape_pieces
@@ -32,6 +33,10 @@ _CACHE_BYTES = 128 * 1024 * 1024
 # again on every hit, the rule Git applies to its index.
 _RACY_NS = 2 * 10**9
 _INVALID_CURSOR = "Invalid cursor or cursor belongs to different evidence or selector"
+_CURSOR_ACTION = (
+    "Pass the next_cursor from the same command, pack and selectors, "
+    "or start again without --cursor."
+)
 # UTF-8 bytes json.dumps(ensure_ascii=False) writes for each ASCII character.
 _ASCII_JSON_BYTES = tuple(
     len(json.dumps(chr(code), ensure_ascii=False)) - 2 for code in range(128)
@@ -43,6 +48,7 @@ class Entry(TypedDict):
     block_id: str
     anchor: str
     text: str
+    display_text: NotRequired[str]
     offset: int
 
 
@@ -167,7 +173,11 @@ def _decode_cursor(cursor: str, scope: list[str | None]) -> tuple[int, int]:
             return index, offset
     except (ValueError, TypeError, binascii.Error):
         pass
-    raise ValueError(_INVALID_CURSOR)
+    raise _cursor_problem(_INVALID_CURSOR)
+
+
+def _cursor_problem(message: str) -> InputProblem:
+    return InputProblem("INVALID_CURSOR", message, _CURSOR_ACTION)
 
 
 def _json_size(text: str) -> int:
@@ -183,6 +193,28 @@ def _raw_pieces(text: str, start: int) -> Iterator[tuple[int, str]]:
         yield index + 1, text[index]
 
 
+def _display_pieces(text: str, start: int) -> Iterator[tuple[int, str, str]]:
+    """``(end, raw, escaped)``: each escape piece with the source text it covers."""
+    position = start
+    for end, piece in escape_pieces(text, start):
+        yield end, text[position:end], piece
+        position = end
+
+
+def _too_small(max_tokens: int, needed: int) -> InputProblem:
+    needed = max(needed, 2)
+    if needed > MAX_TOKENS:
+        advice = f"No budget up to {MAX_TOKENS} fits the next entry."
+    else:
+        advice = f"Use --max-tokens {needed} or more."
+    return InputProblem(
+        "TOKEN_BUDGET_TOO_SMALL",
+        f"Token budget is too small for one evidence entry. {advice}",
+        "Rerun the same command with a larger --max-tokens; the cursor stays valid.",
+        details={"max_tokens": max_tokens, "minimum": needed},
+    )
+
+
 def read_page(
     run: Path,
     source_id: str | None,
@@ -191,6 +223,7 @@ def read_page(
     cursor: str | None,
     *,
     escaped: bool,
+    display: bool = False,
 ) -> dict:
     """One page of entries whose compact JSON fits in ``max_tokens`` bytes.
 
@@ -198,7 +231,12 @@ def read_page(
     from ``escape_pieces``, so pages join to ``escape_markdown(block.text)``
     and no page holds part of an escapable token. Offsets and cursors count
     source characters in both modes.
+
+    With ``display``, pages are cut like escaped pages, ``text`` holds the
+    raw source text and ``display_text`` its escaped form, and both count
+    toward the budget. Display and escaped pages share cursors.
     """
+    cut_escaped = escaped or display
     evidence, digest = _load(run)
     sources = [
         source
@@ -206,7 +244,13 @@ def read_page(
         if source_id is None or source.id == source_id
     ]
     if source_id is not None and not sources:
-        raise ValueError(f"Unknown source: {source_id}")
+        raise InputProblem(
+            "UNKNOWN_SOURCE",
+            f"Unknown source: {source_id}",
+            "Use a source ID listed in INDEX.md or MANIFEST.json.",
+            details={"source": source_id},
+        )
+    flagged = {source.id for source in sources if source.injection_suspected}
     blocks = [
         (source.id, block.id, block.text)
         for source in sources
@@ -214,18 +258,24 @@ def read_page(
         if block_id is None or block.id == block_id
     ]
     if block_id is not None and not blocks:
-        raise ValueError(f"Unknown block: {block_id}")
-    scope = [digest, source_id, block_id, "escaped" if escaped else "raw"]
+        raise InputProblem(
+            "UNKNOWN_BLOCK",
+            f"Unknown block: {block_id}",
+            "Use a block ID from the anchors that eatlas read prints.",
+            details={"block": block_id},
+        )
+    scope = [digest, source_id, block_id, "escaped" if cut_escaped else "raw"]
     index, offset = (0, 0)
     if cursor is not None:
         index, offset = _decode_cursor(cursor, scope)
         if index >= len(blocks) or offset >= max(1, len(blocks[index][2])):
-            raise ValueError("Cursor position is outside the evidence")
-        if escaped and not escape_boundary(blocks[index][2], offset):
-            raise ValueError(_INVALID_CURSOR)
+            raise _cursor_problem("Cursor position is outside the evidence")
+        if cut_escaped and not escape_boundary(blocks[index][2], offset):
+            raise _cursor_problem(_INVALID_CURSOR)
 
     entries: list[Entry] = []
     total = 2
+    needed = 0
     while index < len(blocks):
         current_source, current_block, text = blocks[index]
         separator = bool(entries)
@@ -235,41 +285,71 @@ def read_page(
             "block_id": current_block,
             "anchor": anchor(current_source, current_block),
             "text": "",
-            "offset": offset,
-        }
+        }  # type: ignore[typeddict-item]
+        if display:
+            entry["display_text"] = ""
+        entry["offset"] = offset
         end = len(text)
         # Fast path: every character costs at least one byte, so only a rest
         # this short can fit. One serialization prices the whole entry.
         if end - offset <= available:
-            if not escaped:
+            if not cut_escaped:
                 entry["text"] = text[offset:]
-            elif offset == 0:
-                entry["text"] = escape_markdown(text)
             else:
-                entry["text"] = "".join(p for _, p in escape_pieces(text, offset))
+                shown = (
+                    escape_markdown(text)
+                    if offset == 0
+                    else "".join(p for _, p in escape_pieces(text, offset))
+                )
+                if display:
+                    entry["text"] = text[offset:]
+                    entry["display_text"] = shown
+                else:
+                    entry["text"] = shown
             cost = len(json_bytes(entry, pretty=False))
             fits = cost <= available
             if not fits:
                 base = cost - _json_size(entry["text"])
+                if display:
+                    base -= _json_size(entry["display_text"])
         else:
             fits = False
             base = len(json_bytes(entry, pretty=False))
         if not fits:
             # Split block: add whole pieces while they fit, one pass.
-            pieces = (
-                escape_pieces(text, offset) if escaped else _raw_pieces(text, offset)
-            )
-            room, used, end, parts = available - base, 0, offset, []
-            for piece_end, piece in pieces:
-                size = _json_size(piece)
-                if used + size > room:
-                    break
-                used += size
-                end = piece_end
-                parts.append(piece)
-            entry["text"] = "".join(parts)
+            room, used, end, parts, next_size = available - base, 0, offset, [], 0
+            if display:
+                raw_parts = []
+                for piece_end, raw, piece in _display_pieces(text, offset):
+                    size = _json_size(raw) + _json_size(piece)
+                    if used + size > room:
+                        next_size = size
+                        break
+                    used += size
+                    end = piece_end
+                    raw_parts.append(raw)
+                    parts.append(piece)
+                entry["text"] = "".join(raw_parts)
+                entry["display_text"] = "".join(parts)
+            else:
+                pieces = (
+                    escape_pieces(text, offset)
+                    if escaped
+                    else _raw_pieces(text, offset)
+                )
+                for piece_end, piece in pieces:
+                    size = _json_size(piece)
+                    if used + size > room:
+                        next_size = size
+                        break
+                    used += size
+                    end = piece_end
+                    parts.append(piece)
+                entry["text"] = "".join(parts)
             cost = base + used
             if cost > available or (text and end == offset):
+                if not entries:
+                    needed = 2 + base + next_size
                 break
         total += cost + separator
         entries.append(entry)
@@ -280,10 +360,17 @@ def read_page(
         offset = 0
 
     if total > max_tokens or (index < len(blocks) and not entries):
-        raise ValueError("Token budget is too small for one evidence entry")
+        raise _too_small(max_tokens, needed)
     next_cursor = _encode_cursor(scope, index, offset) if index < len(blocks) else None
+    suspected = list(
+        dict.fromkeys(
+            entry["source_id"] for entry in entries if entry["source_id"] in flagged
+        )
+    )
     return {
         "untrusted": True,
+        "injection_suspected": bool(suspected),
+        "suspected_sources": suspected,
         "entries": entries,
         "next_cursor": next_cursor,
         "tokens_est": total,

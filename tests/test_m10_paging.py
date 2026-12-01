@@ -221,10 +221,14 @@ def _walk(function, run, source_id, block_id, budget, escaped):
         try:
             result = function(run, source_id, block_id, budget, cursor, escaped=escaped)
         except ValueError as error:
-            pages.append({"error": str(error)})
+            # Task 4.1 appends advice after the first sentence of the message.
+            pages.append({"error": str(error).split(". ", 1)[0]})
             return pages
-        pages.append(result)
         cursor = result["next_cursor"]
+        # Task 4.1 added the page's injection flags; main had none.
+        result.pop("injection_suspected", None)
+        result.pop("suspected_sources", None)
+        pages.append(result)
         if cursor is None:
             return pages
     raise AssertionError("paging did not finish")
@@ -265,7 +269,9 @@ def fixture_packs(tmp_path_factory):
     for path in paths:
         options = ["--high-recall"] if path.name == "hidden-instruction.html" else []
         run = root / f"{path.parent.name}-{path.stem}"
-        cli("capture", path, "--out", run, *options)
+        # empty.txt captures as empty, which exits 3 (audit M18).
+        expected = 3 if path.name == "empty.txt" else 0
+        cli("capture", path, "--out", run, *options, expected_exit=expected)
         runs.append(run)
     return runs
 
@@ -454,9 +460,10 @@ def test_h10_cursor_inside_an_anchor_lookalike_is_rejected_when_escaped(tmp_path
 
 
 def test_h10_show_json_round_trip_reassembles_one_escape(tmp_path):
+    # show --json pages hold raw text and its escaped display_text (9.B.3).
     text = "Go to https://evil.example or www.evil.example now [S1#B1]. " * 6
     run = write_pack(tmp_path / "run", [[text]])
-    chunks, options = [], []
+    chunks, raw, options = [], [], []
     for _ in range(200):
         page = json.loads(
             cli(
@@ -467,18 +474,20 @@ def test_h10_show_json_round_trip_reassembles_one_escape(tmp_path):
                 "--block",
                 "B1",
                 "--max-tokens",
-                90,
+                140,
                 "--json",
                 *options,
             ).stdout
         )
         for entry in page["entries"]:
-            assert not _LIVE.findall(entry["text"]), entry
-            chunks.append(entry["text"])
+            assert not _LIVE.findall(entry["display_text"]), entry
+            chunks.append(entry["display_text"])
+            raw.append(entry["text"])
         if page["next_cursor"] is None:
             break
         options = ["--cursor", page["next_cursor"]]
     assert "".join(chunks) == escape_markdown(text)
+    assert "".join(raw) == text
     raw, options = [], []
     for _ in range(200):
         page = json.loads(
@@ -503,7 +512,7 @@ def test_h10_human_read_lines_are_defanged(tmp_path, monkeypatch):
         for line in output[1:]:
             if line.startswith("Next cursor: "):
                 cursor = line.removeprefix("Next cursor: ")
-            else:
+            elif not line.startswith(("<<<BEGIN ", "<<<END ")):
                 lines.append(line.removeprefix("[S1#B1] "))
         if cursor is None:
             break

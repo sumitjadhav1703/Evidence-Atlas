@@ -57,7 +57,8 @@ def test_every_fixture_and_the_stdin_cases_are_covered(manifest):
 
 def test_every_case_hashes_the_pack_files(manifest):
     for name, case in manifest["cases"].items():
-        assert case["exit_code"] == 0, name
+        # An empty capture exits 3 like URL capture (audit M18).
+        assert case["exit_code"] == (3 if name == "empty.txt" else 0), name
         assert set(case["files"]) == PACK_FILES, name
         for entry in case["files"].values():
             assert len(entry["sha256"]) == 64 and entry["bytes"] > 0

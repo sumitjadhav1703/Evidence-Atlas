@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Evidence Atlas seeds",
+  "description": "The --seeds file for eatlas collect, validated by crawl.Seed. The seed count also depends on --depth, which this file does not carry: at most 8 seeds at depth 0 (quick), 20 at depth 1 (standard) and 25 at depth 2 (deep). maxItems is the largest of these.",
   "type": "array",
   "minItems": 1,
   "maxItems": 25,
@@ -10,10 +11,13 @@
       "url": {
         "type": "string",
         "format": "uri",
-        "pattern": "^https?://"
+        "minLength": 1,
+        "maxLength": 8192,
+        "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://"
       },
       "why": {
-        "type": "string"
+        "type": "string",
+        "maxLength": 4000
       }
     },
     "required": [
