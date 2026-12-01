@@ -2,11 +2,12 @@
 
 import re
 from bisect import bisect_right
-from collections import defaultdict
+from collections import Counter, defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from heapq import merge, nsmallest
-from itertools import chain, product
+from itertools import accumulate, chain, product
 from string import punctuation
 
 from markdown_it import MarkdownIt
@@ -243,17 +244,94 @@ def _references(report: str):
         section_start = next_section
 
 
-def _blocks(evidence: Evidence) -> dict[str, str]:
-    return {
-        anchor(source.id, block.id): normalize_text(block.text)
-        for source in evidence.sources
-        for block in source.blocks
-    }
+class _Blocks(Mapping[str, str]):
+    """Normalized block text by anchor, in pack order, normalized on first use.
 
+    A verified report reads only the blocks it cites. The first search over
+    every block (``matches``) tests each block in turn. Later searches join
+    all normalized texts once with newlines, which no normalized text or
+    phrase contains, so one ``str.find`` pass replaces a substring test per
+    block and a match never spans two blocks.
+    """
 
-def _matches(blocks: dict[str, str], phrase: str):
-    if phrase:
-        yield from (key for key, text in blocks.items() if phrase in text)
+    def __init__(self, evidence: Evidence) -> None:
+        self._raw = {
+            anchor(source.id, block.id): block.text
+            for source in evidence.sources
+            for block in source.blocks
+        }
+        self._normalized: dict[str, str] = {}
+        self._joined: str | None = None
+        self._keys: list[str] = []
+        self._starts: list[int] = []
+        self._lengths: list[int] = []
+        self._index: dict[str, int] = {}
+        self._searched = False
+
+    def __getitem__(self, key: str) -> str:
+        if self._joined is not None:
+            if not self._index:
+                self._index = {key: index for index, key in enumerate(self._keys)}
+            index = self._index[key]
+            start = self._starts[index]
+            end = start + self._lengths[index]
+            return self._joined[start:end]
+        text = self._normalized.get(key)
+        if text is None:
+            text = self._normalized[key] = normalize_text(self._raw[key])
+        return text
+
+    def __contains__(self, key: object) -> bool:
+        return key in self._raw
+
+    def __iter__(self):
+        return iter(self._raw)
+
+    def __len__(self) -> int:
+        return len(self._raw)
+
+    def _join(self) -> str:
+        if self._joined is None:
+            normalized = self._normalized
+            texts = [
+                normalized[key] if key in normalized else normalize_text(text)
+                for key, text in self._raw.items()
+            ]
+            self._keys = list(self._raw)
+            self._lengths = [len(text) for text in texts]
+            self._starts = list(
+                accumulate((length + 1 for length in self._lengths), initial=0)
+            )[:-1]
+            self._joined = "\n".join(texts)
+            # The joined text now holds the only copy of each normalized block.
+            normalized.clear()
+        return self._joined
+
+    def matches(self, phrase: str):
+        """Yield, in pack order, every anchor whose block contains ``phrase``."""
+        if not phrase:
+            return
+        if self._joined is None and (not self._searched or "\n" in phrase):
+            # A single search (find_anchors, or a report with one unmatched
+            # quote) reads the blocks once and stops at the first hit when
+            # only that is needed. Normalized phrases never contain "\n".
+            self._searched = True
+            normalized = self._normalized
+            for key, raw in self._raw.items():
+                text = normalized.get(key)
+                if text is None:
+                    text = normalized[key] = normalize_text(raw)
+                if phrase in text:
+                    yield key
+            return
+        joined = self._join()
+        position = 0
+        while (found := joined.find(phrase, position)) >= 0:
+            index = bisect_right(self._starts, found) - 1
+            yield self._keys[index]
+            if index + 1 == len(self._starts):
+                break
+            position = self._starts[index + 1]
 
 
 def _fold(word: str) -> str:
@@ -291,7 +369,7 @@ class _Approximate:
         return cached
 
     def suggest(
-        self, phrase: str, cited: str | None, blocks: dict[str, str]
+        self, phrase: str, cited: str | None, blocks: Mapping[str, str]
     ) -> dict | None:
         if not 0 < len(phrase) <= _MAX_FUZZY_QUOTE:
             return None
@@ -314,6 +392,7 @@ class _Approximate:
         best = None
         best_score = self.threshold
         matcher = SequenceMatcher(None, phrase, autojunk=False)
+        characters = Counter(phrase)
         for index, (key, text) in enumerate(candidates):
             if index >= _MAX_FUZZY_BLOCKS or work_left <= 0:
                 break
@@ -350,17 +429,24 @@ class _Approximate:
                     work_left = 0
                     break
                 work_left -= cost
-                matcher.set_seq2(sample)
-                if (
-                    matcher.real_quick_ratio() < best_score
-                    or matcher.quick_ratio() < best_score
-                ):
+                # SequenceMatcher's real_quick_ratio() and quick_ratio(),
+                # computed without set_seq2(), whose index of the window is
+                # needed only by ratio() and dominated the search.
+                length = len(phrase) + len(sample)
+                if 2.0 * min(len(phrase), len(sample)) / length < best_score:
+                    continue
+                window = Counter(sample)
+                common = sum(
+                    min(number, window[char]) for char, number in characters.items()
+                )
+                if 2.0 * common / length < best_score:
                     continue
                 cost = len(phrase) * len(sample)
                 if work_left < cost:
                     work_left = 0
                     break
                 work_left -= cost
+                matcher.set_seq2(sample)
                 score = matcher.ratio()
                 if score > best_score or (best is None and score == best_score):
                     best = {"anchor": key, "score": score}
@@ -379,7 +465,7 @@ def verify_report(evidence: Evidence, report: str, fuzzy: float | None = None) -
     # Line and column positions are unchanged by folding CR and CRLF to LF,
     # and every downstream scanner then sees one line-ending style.
     report = _LINE_END.sub("\n", report)
-    blocks = _blocks(evidence)
+    blocks = _Blocks(evidence)
     fuzzy_search = _Approximate(fuzzy) if fuzzy is not None else None
     lines = [0, *(match.end() for match in re.finditer(r"\n", report))]
     counts = dict.fromkeys(_STATUSES, 0)
@@ -401,7 +487,7 @@ def verify_report(evidence: Evidence, report: str, fuzzy: float | None = None) -
         suggestion = approximate = None
         if status != "verified" and phrase:
             if phrase not in suggested:
-                suggested[phrase] = next(_matches(blocks, phrase), None)
+                suggested[phrase] = next(blocks.matches(phrase), None)
             suggestion = suggested[phrase]
             if suggestion is None and fuzzy_search:
                 approximate = fuzzy_search.suggest(phrase, reference.anchor, blocks)
@@ -423,7 +509,7 @@ def verify_report(evidence: Evidence, report: str, fuzzy: float | None = None) -
 
 
 def find_anchors(evidence: Evidence, quote: str) -> dict:
-    matches = list(_matches(_blocks(evidence), normalize_text(quote)))
+    matches = list(_Blocks(evidence).matches(normalize_text(quote)))
     return {
         "quote": quote,
         "anchors": matches,

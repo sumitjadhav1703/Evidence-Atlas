@@ -9,13 +9,17 @@ refactor removed, so a regression to the old algorithm fails here.
 import random
 import re
 import unicodedata
-from collections import Counter
+from collections import Counter, defaultdict
+from difflib import SequenceMatcher
+from heapq import nsmallest
+from itertools import chain, product
 from pathlib import Path
 
 import pytest
 
-from evidence_atlas import anchors, capture, html_capture
+from evidence_atlas import anchors, capture, check, html_capture
 from evidence_atlas.capture import capture_source
+from evidence_atlas.models import Evidence, Limits
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXED_TIME = "2025-05-11T12:30:00Z"
@@ -347,3 +351,253 @@ def test_capture_of_every_fixture_matches_the_reference_helpers(
     reference = [_capture(path, high_recall) for path in inputs]
     for path, ours, theirs in zip(inputs, current, reference, strict=True):
         assert ours == theirs, path.name
+
+
+# --- check.py ---------------------------------------------------------------------
+
+
+def _reference_blocks(evidence) -> dict[str, str]:
+    return {
+        anchors.anchor(source.id, block.id): _reference_normalize(block.text)
+        for source in evidence.sources
+        for block in source.blocks
+    }
+
+
+def _reference_suggest(search, phrase, cited, blocks):
+    """check._Approximate.suggest as on main, with set_seq2 on every window."""
+    if not 0 < len(phrase) <= check._MAX_FUZZY_QUOTE:
+        return None
+    if (phrase, cited) in search._seen:
+        return search._seen[phrase, cited]
+    if search.work <= 0:
+        return None
+    quote = phrase.split()
+    count = len(quote)
+    offsets = defaultdict(list)
+    for offset, word in enumerate(quote):
+        if folded := check._fold(word):
+            offsets[folded].append(offset)
+    widths = [count] + ([count - 1] if count > 1 else []) + [count + 1]
+    budget = work_left = min(check._MAX_FUZZY_WORK, search.work)
+    votes_left = min(check._MAX_FUZZY_VOTES, search.votes)
+    candidates = blocks.items()
+    if cited in blocks:
+        candidates = chain(((cited, blocks[cited]),), candidates)
+    best = None
+    best_score = search.threshold
+    matcher = SequenceMatcher(None, phrase, autojunk=False)
+    for index, (key, text) in enumerate(candidates):
+        if index >= check._MAX_FUZZY_BLOCKS or work_left <= 0:
+            break
+        if index and key == cited:
+            continue
+        words, positions = search._indexed(key, text)
+        alignment = defaultdict(int)
+        shared = sorted(
+            (len(positions[word]), word) for word in offsets if word in positions
+        )
+        for _, word in shared:
+            for position in positions[word]:
+                if votes_left < len(offsets[word]):
+                    break
+                votes_left -= len(offsets[word])
+                for offset in offsets[word]:
+                    alignment[max(0, position - offset)] += 1
+        starts = nsmallest(
+            check._MAX_FUZZY_ALIGNMENTS,
+            alignment,
+            key=lambda start: (-alignment[start], start),
+        )
+        if not starts and len(words) <= count + 1:
+            starts = [0]
+        for start, width in product(starts, widths):
+            sample = " ".join(words[start : start + width])
+            if not sample or len(sample) > check._MAX_FUZZY_SAMPLE:
+                continue
+            cost = len(phrase) + len(sample)
+            if work_left < cost:
+                work_left = 0
+                break
+            work_left -= cost
+            matcher.set_seq2(sample)
+            if (
+                matcher.real_quick_ratio() < best_score
+                or matcher.quick_ratio() < best_score
+            ):
+                continue
+            cost = len(phrase) * len(sample)
+            if work_left < cost:
+                work_left = 0
+                break
+            work_left -= cost
+            score = matcher.ratio()
+            if score > best_score or (best is None and score == best_score):
+                best = {"anchor": key, "score": score}
+                best_score = score
+    search.work -= budget - work_left
+    search.votes -= min(check._MAX_FUZZY_VOTES, search.votes) - votes_left
+    search._seen[phrase, cited] = best
+    return best
+
+
+def _corpus_evidence() -> Evidence:
+    sources = []
+    for path in HTML_INPUTS + TEXT_INPUTS:
+        source = capture_source(
+            path.read_bytes(),
+            "html" if path.suffix == ".html" else "text",
+            source_id=f"S{len(sources) + 1}",
+            title=path.name,
+            fetched_at=FIXED_TIME,
+        )
+        if source.blocks:
+            sources.append(source)
+        if len(sources) == 40:
+            break
+    return Evidence(
+        created_at=FIXED_TIME,
+        limits=Limits(max_urls=40, max_bytes=5_000_000, caps_applied=[]),
+        sources=sources,
+    )
+
+
+def _mutate(randomizer: random.Random, text: str) -> str:
+    chars = list(text)
+    for _ in range(randomizer.randint(0, 4)):
+        if not chars:
+            break
+        index = randomizer.randrange(len(chars))
+        operation = randomizer.random()
+        if operation < 0.4:
+            chars[index] = randomizer.choice("abcxyz ")
+        elif operation < 0.7:
+            del chars[index]
+        else:
+            chars.insert(index, randomizer.choice("eqr"))
+    return "".join(chars)
+
+
+def _seeded_reports(evidence: Evidence, seed: int, count: int) -> list[str]:
+    randomizer = random.Random(seed)
+    blocks = [
+        (source.id, block) for source in evidence.sources for block in source.blocks
+    ]
+    reports = []
+    for _ in range(count):
+        lines = []
+        for _ in range(randomizer.randint(1, 12)):
+            source_id, block = randomizer.choice(blocks)
+            words = block.text.split()
+            start = randomizer.randrange(max(1, len(words)))
+            quote = " ".join(words[start : start + randomizer.randint(1, 25)])
+            if randomizer.random() < 0.6:
+                quote = _mutate(randomizer, quote)
+            if randomizer.random() < 0.1:
+                source_id, block = randomizer.choice(blocks)
+            quote = quote.replace('"', "'").replace("\\", "/")
+            cited = block.id if randomizer.random() < 0.9 else "B99999"
+            lines.append(f'Claim "{quote}" [{source_id}#{cited}].')
+        reports.append("\n\n".join(lines))
+    return reports
+
+
+@pytest.fixture(scope="module")
+def corpus_evidence() -> Evidence:
+    return _corpus_evidence()
+
+
+def test_block_search_matches_the_reference(corpus_evidence: Evidence) -> None:
+    reference = _reference_blocks(corpus_evidence)
+    randomizer = random.Random(3_2_5)
+    texts = list(reference.values())
+    phrases = ["", "the", "a", "zzz-not-there", *texts[:5]]
+    for _ in range(300):
+        text = randomizer.choice(texts)
+        start = randomizer.randrange(len(text) + 1)
+        phrases.append(text[start : start + randomizer.randint(0, 30)])
+    # The first search scans block by block, later ones use the joined text.
+    blocks = check._Blocks(corpus_evidence)
+    for phrase in phrases:
+        expected = [key for key, text in reference.items() if phrase and phrase in text]
+        assert list(blocks.matches(phrase)) == expected, phrase
+    assert dict(blocks.items()) == reference
+    assert list(blocks) == list(reference) and len(blocks) == len(reference)
+
+
+def test_check_and_find_match_the_reference(
+    corpus_evidence: Evidence, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reports = _seeded_reports(corpus_evidence, 3_2_6, 120)
+    fuzzies = (None, 0.5, 0.75, 0.9)
+    current = [
+        check.verify_report(corpus_evidence, r, f) for r in reports for f in fuzzies
+    ]
+    found = [check.find_anchors(corpus_evidence, r[7:40]) for r in reports]
+
+    class ReferenceBlocks(dict):
+        def __init__(self, evidence):
+            super().__init__(_reference_blocks(evidence))
+
+        def matches(self, phrase):
+            return (key for key, text in self.items() if phrase and phrase in text)
+
+    monkeypatch.setattr(check, "_Blocks", ReferenceBlocks)
+    monkeypatch.setattr(check, "normalize_text", _reference_normalize)
+    monkeypatch.setattr(check._Approximate, "suggest", _reference_suggest)
+    expected = [
+        check.verify_report(corpus_evidence, r, f) for r in reports for f in fuzzies
+    ]
+    assert current == expected
+    assert (
+        sum(1 for result in current for item in result["checks"] if item["approximate"])
+        > 50
+    )
+    assert found == [check.find_anchors(corpus_evidence, r[7:40]) for r in reports]
+
+
+def test_verified_report_normalizes_only_cited_blocks(
+    corpus_evidence: Evidence, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = Counter()
+    normalize = check.normalize_text
+
+    def counting(text: str) -> str:
+        calls[text] += 1
+        return normalize(text)
+
+    monkeypatch.setattr(check, "normalize_text", counting)
+    source = corpus_evidence.sources[0]
+    report = "\n\n".join(
+        f'"{block.text[:30]}" [{source.id}#{block.id}]' for block in source.blocks[:3]
+    )
+    result = check.verify_report(corpus_evidence, report)
+    assert result["status"] == "verified"
+    total = sum(len(item.blocks) for item in corpus_evidence.sources)
+    assert sum(calls.values()) <= 6 < total
+
+
+def test_fuzzy_search_indexes_only_windows_it_scores(
+    corpus_evidence: Evidence, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    counts = Counter()
+
+    class Counting(SequenceMatcher):
+        def __init__(self, *args, **kwargs):
+            counts["matchers"] += 1
+            super().__init__(*args, **kwargs)
+
+        def set_seq2(self, b):
+            counts["set_seq2"] += 1
+            super().set_seq2(b)
+
+        def ratio(self):
+            counts["ratio"] += 1
+            return super().ratio()
+
+    monkeypatch.setattr(check, "SequenceMatcher", Counting)
+    for report in _seeded_reports(corpus_evidence, 3_2_7, 40):
+        check.verify_report(corpus_evidence, report, 0.8)
+    assert counts["ratio"] > 0
+    # One empty window per matcher (the constructor), then one per ratio().
+    assert counts["set_seq2"] == counts["matchers"] + counts["ratio"]
