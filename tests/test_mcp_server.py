@@ -895,6 +895,18 @@ def test_stray_library_output_goes_to_stderr_not_the_protocol_stream(profile):
     assert b"STRAY-PRINT" in result.stderr and b"STRAY-FD-WRITE" in result.stderr
 
 
+@pytest.mark.skipif(os.name == "nt", reason="hosts close stdin on Windows")
+def test_sigint_from_the_host_is_a_clean_shutdown(profile):
+    import signal
+
+    opened = Session(profile)
+    opened.initialize()
+    opened.process.send_signal(signal.SIGINT)
+    assert opened.process.wait(timeout=30) == 0
+    opened.close()
+    assert all(json.loads(line)["jsonrpc"] == "2.0" for line in opened.stdout_lines)
+
+
 def test_oversize_message_is_rejected_and_the_server_keeps_serving(profile):
     from evidence_atlas.mcp_server import MAX_MESSAGE_BYTES
 

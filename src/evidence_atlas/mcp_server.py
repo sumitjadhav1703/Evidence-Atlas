@@ -18,7 +18,7 @@ import re
 import stat
 import sys
 import traceback
-from contextlib import redirect_stdout
+from contextlib import redirect_stdout, suppress
 from pathlib import Path
 
 from . import cli
@@ -2053,8 +2053,14 @@ def run_stdio() -> int:
     try:
         with redirect_stdout(sys.stderr):
             return serve(reader, writer)
+    except KeyboardInterrupt:
+        # Hosts stop stdio servers with SIGINT; that is a normal shutdown.
+        # An interrupted collection resumes with eatlas_collect resume.
+        _log("interrupted; stopping.")
+        return 0
     finally:
         try:
             os.dup2(protocol_fd, stdout_fd)
         finally:
-            writer.close()
+            with suppress(OSError):
+                writer.close()

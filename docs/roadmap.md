@@ -17,13 +17,21 @@ Add a skill folder for another agent only where that agent's current documentati
 
 ## Local MCP server
 
-Planned as audit task 4.2 in [docs/todo.md](todo.md#still-to-do), after task 4.1. The decision record is [ADR 0003](adr/0003-stdlib-mcp-server.md): a STDIO server built on the standard library, with no new runtime dependency. There is no `eatlas mcp` command today. The design goals carried over from the earlier roadmap:
+`eatlas mcp` shipped in audit task 4.2a: an opt-in STDIO server built on the standard library, with no new runtime dependency ([ADR 0003](adr/0003-stdlib-mcp-server.md), [CLI reference](cli-and-mcp.md#mcp-server-eatlas-mcp)). What it does today:
 
-1. A planning tool takes partial intent, does no network I/O, and returns missing fields or a frozen preview: seed URLs, scope, limits, deadline, byte caps and defaults.
-2. Collection starts only after approval of that exact preview, outside MCP or through a verified host confirmation. Starting takes the preview ID and an idempotency key, and keeps the depth presets.
-3. Runs return an opaque ID at once and support status and evidence paging, `check`, exports, cancellation and resume. Network-derived strings stay untrusted.
+- Nine tools over the same validated CLI code (`eatlas_capture`, `eatlas_collect`, `eatlas_read`, `eatlas_show`, `eatlas_check`, `eatlas_cite`, `eatlas_export`, `eatlas_doctor`, `eatlas_get_tool_prompt`), with strict input and output schemas, one paired prompt per tool, two workflow prompts and `eatlas://` resources confined to the profile's runs folder.
+- A no-network plan: `eatlas_collect` with `dry_run: true` returns the seeds, request URLs, limits and deadline without DNS, requests or folders. The prompts tell the agent to show it and wait for approval.
+- Network-derived strings stay untrusted (`_meta.untrusted`, `injection_suspected`, fenced page text).
+- Registration with a host is manual and documented only.
 
-Synthetic tests would cover missing input, invalid arguments, tools-only clients, approval denial, duplicate starts, stale IDs, paging, cancellation, restart and STDIO framing.
+Still future, from the earlier design goals:
+
+1. A frozen preview with an ID: today the plan is returned but not stored, and a real run takes its arguments again rather than a preview ID and an idempotency key. Approval is the host's and the user's, not a verified host confirmation.
+2. Runs that return an opaque ID at once, with `eatlas_job_status`, progress, cancellation and resume by ID (Wave 6). Today a collection runs to completion inside one `tools/call`; an interrupted one resumes with `eatlas_collect` and `resume`.
+3. Collections beyond today's presets (more than 40 URLs or depth 2), with sharding and a scale confirmation (Wave 6).
+4. Opt-in registration from `eatlas setup` and the stateless 2026-07-28 protocol revision (Wave 7 and later).
+
+Synthetic tests for the shipped part cover missing input, invalid arguments, tools-only clients (`eatlas_get_tool_prompt`), paging and STDIO framing (`tests/test_mcp_server.py`). Approval denial, duplicate starts, stale IDs, cancellation and restart belong to the future items.
 
 ## After the audit: Waves 6–8
 

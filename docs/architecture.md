@@ -40,9 +40,12 @@ flowchart LR
         setup_cmd["setup"]
         doctor_cmd["doctor"]
         uninstall_cmd["uninstall"]
+        mcp_cmd["mcp"]
     end
 
-    main --> capture_cmd & collect_cmd & readshow_cmd & check_cmd & export_cmd & setup_cmd & doctor_cmd & uninstall_cmd
+    main --> capture_cmd & collect_cmd & readshow_cmd & check_cmd & export_cmd & setup_cmd & doctor_cmd & uninstall_cmd & mcp_cmd
+
+    mcp_py["mcp_server.py: Server, serve, call_tool (stdio JSON-RPC)"]
 
     subgraph capture_layer["Capture"]
         capture_py["capture.py: capture_source"]
@@ -94,6 +97,14 @@ flowchart LR
     setup_cmd --> setup_py
     doctor_cmd --> doctor_py
     uninstall_cmd --> uninstall_py
+    mcp_cmd --> mcp_py
+    mcp_py -->|"cli helpers"| capture_py
+    mcp_py -->|"cli helpers"| crawl_py
+    mcp_py --> paging_py
+    mcp_py --> check_py
+    mcp_py --> pack_py
+    mcp_py --> doctor_py
+    mcp_py --> storage_py
 
     capture_py --> decode_py
     capture_py --> html_py
@@ -143,6 +154,7 @@ flowchart LR
 | `frontier.py` | URL canonicalization, crawl scope, unsuitable-page filters and link relevance scoring. | `canonical`, `target_url`, `SeedScope`, `origin_key`, `unsuitable_page`, `topic_terms`, `relevance`, `MIN_RELEVANCE` (0.65) | `models`, `netguard`, `tld`, `yarl` | Uses only the public suffix list bundled with `tld`; `_OfflineSuffixParser.update_tld_names` raises instead of downloading. |
 | `html_capture.py` | Selects primary HTML content and emits blocks in DOM order: headings, paragraphs, list items, table cells, code and quotes, with inline marks and links. Drops hidden and boilerplate content and records diagnostics. | `extract_html` | `anchors`, `models`, `lxml`, `trafilatura` | Parses with `no_network=True`. Uses `trafilatura` only to choose a content root, and only for documents up to 1,500,000 characters (`_TRAFILATURA_MAX_BYTES`). |
 | `http_body.py` | Reads a response body with separate wire and decoded byte bounds for identity, gzip and deflate, including concatenated gzip members and a raw-deflate retry. | `read_payload`, `ENCODINGS`, `READ_CHUNK` | stdlib `zlib` | No network calls of its own; it consumes a stream it is given. |
+| `mcp_server.py` | The opt-in MCP server behind `eatlas mcp`: newline-delimited JSON-RPC 2.0 over stdio (`initialize` handshake, protocol versions 2024-11-05 to 2025-11-25), nine tools with strict input and output schemas, paired prompts, and `eatlas://` resources for packs in the profile's runs folder. | `run_stdio`, `serve`, `Server`, `call_tool`, `validate`, `tool_prompt`, `TOOLS`, `PROMPTS`, `PROTOCOL_VERSIONS`, `MAX_MESSAGE_BYTES` (8 MiB), `RUN_ID` | `cli` (its capture, collect, report, export and error helpers); lazily `check`, `crawl`, `doctor`, `errors`, `pack`, `paging`, `render`, `setup`, `storage`, `pydantic` | Standard library only. Imported only by `eatlas mcp` and `eatlas schema cli`, so other commands do not load it. Holds no capture, crawl or check logic: each tool calls the same code as the CLI command. Writes only JSON-RPC messages to the protocol stream and points fd 1 at stderr while it runs. Resolves run IDs under `Profile.runs` and other paths only inside `Profile.home`, without following links. Writes no host configuration. |
 | `models.py` | Schema version 1 Pydantic models for evidence, with strict validation (`extra="forbid"`, `strict=True`). | `Evidence`, `Source`, `Block`, `Limits`, `Diagnostic`, `CapturedLink`, `InlineMark`, `TableSpan`, `Record`, `Outcome`, `MAX_BYTES`, `MAX_SOURCES` | `anchors`, `pydantic` | No I/O. Rejects out-of-order block IDs, parents that do not precede children, duplicate source IDs and dangling `reached_from`. |
 | `netguard.py` | Network destination policy: URL checks, a resolver that drops ineligible addresses, and a socket factory that checks the chosen address before the socket exists. | `guard_url`, `PolicyBlocked`, `GuardedResolver`, `guarded_socket`, `create_guarded_connector` | `aiohappyeyeballs`, `aiohttp`, `yarl` | Never dials anything itself. See [ADR 0001](adr/0001-http-stack.md). |
 | `pack.py` | Builds packs in a temporary folder and moves them into place, reopens them with a size cap, and rebuilds rendered files from `evidence.json`. | `create`, `load`, `rebuild`, `derived_files`, `stale_sources`, `json_bytes`, `evidence_cap`, `EvidenceTooLarge` | `models`, `render`, `storage` | `load` refuses an `evidence.json` larger than `MAX_EVIDENCE_BYTES` without reading it. |
@@ -232,6 +244,6 @@ Captured text and metadata are data, never instructions.
 
 These items are tracked in [docs/todo.md](todo.md#still-to-do). None of them exists in the code on this branch.
 
-- `eatlas mcp`, a STDIO MCP server (task 4.2). There is no `mcp_server.py` and no `mcp` subcommand. See [data-flow.md](data-flow.md#5-eatlas-mcp-planned-only) and [ADR 0003](adr/0003-stdlib-mcp-server.md).
+- Asynchronous MCP runs (`eatlas_job_status`) and registration of `eatlas mcp` by `eatlas setup` (Waves 6 and 7). `eatlas mcp` itself is described in the module table, [data-flow.md](data-flow.md#5-eatlas-mcp) and [ADR 0003](adr/0003-stdlib-mcp-server.md).
 - A cache for paging that survives between calls (task 3.1). `paging.read_page` loads and validates the pack on every call.
 - A unified JSON error envelope on every subcommand and exit statuses for offline capture (task 4.1). Today offline `capture` exits 0 for any outcome it writes.

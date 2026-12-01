@@ -207,24 +207,53 @@ flowchart TD
 
 Tests: `tests/test_m2_citations.py`, for example `test_c1_unclosed_comment_does_not_mask_the_rest_of_the_report`, `test_h8_unescaped_backticks_across_quotes_fail_closed`, `test_h9_trivial_punctuation_keeps_quote_anchor_linkage`, `test_m9_nested_curly_quotes_are_balanced`, `test_unclosed_curly_or_low_quote_fails_closed`, `test_fuzzy_quote_is_only_an_approximate_suggestion`, `test_m10_each_mismatched_quote_gets_its_own_suggestion` and `test_m10_adversarial_report_stays_bounded_and_advisory`.
 
-## 5. `eatlas mcp` (planned only)
+## 5. `eatlas mcp`
 
-There is no MCP server on this branch: no `eatlas mcp` subcommand in `cli.py` and no `mcp_server.py` module. It is spec task 4.2 in [docs/todo.md](todo.md#still-to-do), which follows task 4.1. [ADR 0003](adr/0003-stdlib-mcp-server.md) records the proposed design decision.
+`eatlas mcp` (`cli.mcp`) serves the same pipelines to an agent host over MCP. It is opt-in and registered by hand ([CLI reference: MCP server](cli-and-mcp.md#mcp-server-eatlas-mcp)); [ADR 0003](adr/0003-stdlib-mcp-server.md) records the decision.
 
-The project spec (kept outside the repository) describes task 4.2 as:
+```mermaid
+flowchart TD
+    host["agent host"] -->|"one JSON-RPC line on stdin"| serve["mcp_server.serve: read at most 8 MiB + 1"]
+    serve -->|"too long, not UTF-8 or not JSON"| rpcerr["JSON-RPC error on stdout"]
+    serve --> handle["Server.handle: envelope, id, initialize first"]
+    handle -->|"tools/call"| validate["mcp_server.validate: inputSchema"]
+    validate -->|"violation"| invalid["isError: INVALID_ARGUMENTS + call_template + prompt_ref"]
+    validate --> paths["_run_path: run ID in Profile.runs, or absolute path inside home via storage.directory_path"]
+    paths --> helpers["cli helpers: _capture_bytes, _url_capture_settings, _collect_settings, _collection_plan, _run_collection, paging.read_page, check.verify_report, check.find_anchors, _export_content, doctor.diagnose"]
+    helpers -->|"Problem, ValueError, OSError"| envelope["isError: CLI envelope"]
+    helpers --> result["structuredContent = CLI --json result (+ untrusted), content text, _meta untrusted"]
+    handle -->|"resources/read"| resource["_RUN_URI match, directory_path, file_exists, O_NOFOLLOW read"]
+    handle -->|"prompts/get"| prompt["tool_prompt from the tool schema"]
+    result --> out["one line on the protocol stream (fd 1 points at stderr meanwhile)"]
+    invalid --> out
+    envelope --> out
+    resource --> out
+    prompt --> out
+```
 
-- A JSON-RPC 2.0 MCP server over STDIO, written with the standard library only, started by `eatlas mcp`.
-- Tools covering the core commands, with full input schemas in `tools/list`.
-- One paired prompt per tool through `prompts/list` and `prompts/get`, a fallback tool that returns a tool's prompt for clients that do not show prompts, a call template in error replies, and a dry-run preflight.
-- Resources under `eatlas://run/{id}/...`, confined to the profile's runs folder, with results marked untrusted.
-- End-to-end STDIO tests for `initialize`, `tools/list`, `prompts/list`, `prompts/get`, `tools/call` and `resources/read`, including path-traversal rejection.
+1. **Read.** `serve` reads one line of at most `MAX_MESSAGE_BYTES` (8,388,608) bytes plus its line ending. A longer line is drained in 64 KiB pieces and answered with `-32600`. The line ending (`\n`, optionally `\r\n`) is removed; blank lines are skipped.
+2. **Parse.** The line must be UTF-8 and one JSON value without `NaN` or `Infinity`; otherwise `-32700`. Batches and malformed envelopes get `-32600` (see the [error table](cli-and-mcp.md#transport-and-lifecycle)).
+3. **Dispatch.** `Server.handle` answers `ping` at any time and every other request only after `initialize`. Notifications and client responses produce no output.
+4. **Validate.** `tools/call` checks `arguments` against the tool's `inputSchema` with `mcp_server.validate`. A violation is a tool result with `isError: true`, an `INVALID_ARGUMENTS` envelope, `details.call_template` and `details.prompt_ref`. The tool then checks the cross-argument rules.
+5. **Resolve paths.** `_run_path` maps a run ID to `Profile.current().runs / <id>`. Any other value must be absolute and, after `storage.directory_path` (no links), inside `Profile.home`; otherwise `UNSAFE_PATH` or `INVALID_ARGUMENTS`.
+6. **Run the CLI code.**
+   - Capture: inline `content` is encoded as UTF-8 and cut to `max_bytes + 1`, a `file` is read with `_read_regular` (no links, `O_NOFOLLOW`, `fstat` check); both go to `cli._capture_bytes`, the code behind file and stdin capture in [section 1](#1-capture). A `url` gets `cli._url_capture_settings` and `cli._run_collection(..., "capture")`.
+   - Collect: `cli._collect_settings` builds the same `crawl.Settings` as the CLI. With `dry_run`, `cli._collection_plan` returns the plan and nothing is fetched or created. Otherwise `cli._run_collection` runs `crawl.collect`, which fetches only through `fetch.Fetcher` ([section 2](#2-collect)).
+   - Read and show: `paging.read_page(..., escaped=False, display=<show>)`, as `read --json` and `show --json`.
+   - Check and cite: `pack.load`, then `check.verify_report` (the report from `report_markdown`, or `report_path` through `_read_regular`, both through `cli._report_text` and its 5,242,880-byte cap) or `check.find_anchors`.
+   - Export: `cli._export_content`, then `storage.atomic_write` for `md` and `docx`.
+   - Doctor: `doctor.diagnose(fix=...)` inside `cli._profile_errors`.
+7. **Reply.** Success puts the CLI result in `structuredContent` (adding `untrusted: true` for results from captured content), a fenced escaped page (read, show) or the JSON text in `content`, and `_meta` `{untrusted, content_trust, injection_suspected}` on results with captured content. A `Problem`, `ValueError` or `OSError` becomes the CLI envelope through `cli._input_problem` or `errors.filesystem_problem`. `_encode` writes compact JSON and one `\n`; a string with lone surrogates is written with ASCII escapes.
+8. **Resources.** `resources/read` accepts `eatlas://runs` and URIs that fully match `eatlas://run/<id>/INDEX.md`, `.../MANIFEST.json` or `.../sources/S<n>.md`. The run and `sources` folders go through `directory_path` and the file through `file_exists`; the file is read with `O_NOFOLLOW`, up to 8,388,608 bytes. `injection_suspected` is read from `MANIFEST.json` and is true when it cannot be read.
+9. **Stop.** End of input, a closed stdout or `SIGINT` ends `serve`; `run_stdio` points fd 1 back at the original stdout and exits 0.
 
-[docs/roadmap.md](roadmap.md#local-mcp-server) describes the same feature as an opt-in adapter over the same validated CLI services, with a no-network planning step and approval before any collection starts.
+Tests: `tests/test_mcp_server.py`, for example `test_stdout_carries_only_json_rpc_lines`, `test_stray_library_output_goes_to_stderr_not_the_protocol_stream`, `test_oversize_message_is_rejected_and_the_server_keeps_serving`, `test_collect_dry_run_plans_without_network_and_matches_the_cli`, `test_resource_traversal_and_unknown_names_are_rejected` and `test_results_equal_the_cli_json_outputs`.
 
 ## Planned (not implemented)
 
-These changes affect the pipelines above and are tracked in [docs/todo.md](todo.md#still-to-do). None exists in the code on this branch.
+These changes affect the pipelines above and are tracked in [docs/todo.md](todo.md#still-to-do) and [docs/roadmap.md](roadmap.md#local-mcp-server). None exists in the code on this branch.
 
-- **Task 4.2:** `eatlas mcp`, above.
+- **Wave 6:** asynchronous MCP runs with `eatlas_job_status`, progress and cancellation, and collections beyond today's presets. Today a collection runs to completion inside one `tools/call`.
+- **Wave 7:** registering `eatlas mcp` with agent hosts from `eatlas setup`.
 
-Task 4.1 (the CLI contract: error envelopes, raw `show --json` text, offline capture exit statuses, `collect --dry-run` and `check -`) is implemented and described in the sections above and in [CLI reference](cli-and-mcp.md).
+Task 4.1 (the CLI contract: error envelopes, raw `show --json` text, offline capture exit statuses, `collect --dry-run` and `check -`) and task 4.2a (`eatlas mcp`) are implemented and described in the sections above and in [CLI reference](cli-and-mcp.md).

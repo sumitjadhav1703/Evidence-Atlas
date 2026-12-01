@@ -1,12 +1,12 @@
 # CLI reference and machine contract
 
-This page describes the `eatlas` command line as it is implemented on this branch: every command, option, output field, exit code and error code. It was written by hand from [`src/evidence_atlas/cli.py`](../src/evidence_atlas/cli.py) and the modules it calls, and is checked again in the final docs pass. The function names are the stable reference; line numbers drift, so this page avoids them. `eatlas schema cli` prints a generated summary of the same commands, options and codes. There is no MCP server yet. The last section lists the planned MCP work (spec task 4.2), which is not implemented.
+This page describes the `eatlas` command line as it is implemented on this branch: every command, option, output field, exit code and error code. It was written by hand from [`src/evidence_atlas/cli.py`](../src/evidence_atlas/cli.py) and the modules it calls, and is checked again in the final docs pass. The function names are the stable reference; line numbers drift, so this page avoids them. `eatlas schema cli` prints a generated summary of the same commands, options and codes. [MCP server](#mcp-server-eatlas-mcp) describes `eatlas mcp`, an opt-in Model Context Protocol server over standard input and output (spec task 4.2a); the work it does not cover yet is listed under [Planned](#planned-not-implemented).
 
 For the on-disk files these commands read and write, see [Storage and schemas](storage-and-schemas.md). For development commands, see [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## Overview
 
-`eatlas` is a Click group (`main`, class `cli._Main`) with thirteen commands:
+`eatlas` is a Click group (`main`, class `cli._Main`) with fourteen commands:
 
 | Command | Purpose |
 | --- | --- |
@@ -23,6 +23,7 @@ For the on-disk files these commands read and write, see [Storage and schemas](s
 | [`uninstall`](#uninstall) | Remove what Evidence Atlas created. Previews unless `--yes`. |
 | [`version`](#version) | Print the package, evidence schema and parser versions. |
 | [`schema`](#schema) | Print a bundled JSON Schema or the generated CLI specification. |
+| [`mcp`](#mcp-server-eatlas-mcp) | Serve MCP tools, prompts and resources over stdio for an agent host. Opt-in. |
 
 Group options: `--version` prints `eatlas, version <package version>` and exits 0. `--help` works on the group and on every command. Running `eatlas` with no command prints the help and exits 2 (Click's behavior for a group without a subcommand); this is the one exit-2 case that never prints an error envelope.
 
@@ -30,7 +31,7 @@ On Windows, when stdout or stderr is not a terminal, the group reconfigures that
 
 ### Machine mode
 
-Every command has a `--json` flag ("Emit machine-readable output."). For results, machine mode is decided by `cli._as_json`:
+Every command except [`mcp`](#mcp-server-eatlas-mcp) has a `--json` flag ("Emit machine-readable output."). `mcp` always speaks JSON-RPC on stdout. For results, machine mode is decided by `cli._as_json`:
 
 ```python
 def _as_json(machine: bool) -> bool:
@@ -424,7 +425,7 @@ JSON result: `{"name": "evidence-atlas", "version": "<package version>", "schema
 | Name | Output |
 | --- | --- |
 | `evidence`, `manifest`, `seeds` | The bytes of `schemas/<name>.schema.json`. The wheel bundles them as `evidence_atlas/schemas/` (`[tool.hatch.build.targets.wheel.force-include]`); a source checkout reads the repository's `schemas/` folder. |
-| `cli` | A JSON specification generated from the Click commands at run time (`cli._cli_spec`): `name`, `version`, `machine_mode`, `commands` (each with `name`, `help`, `arguments` and `options`, every parameter with its `type`, `required`, flags, default, choices and `min`/`max` bounds), `exit_codes`, `error_envelope` and `error_codes` (each with `code`, `exit_codes` and `meaning`). |
+| `cli` | A JSON specification generated from the Click commands at run time (`cli._cli_spec`): `name`, `version`, `machine_mode`, `commands` (each with `name`, `help`, `arguments` and `options`, every parameter with its `type`, `required`, flags, default, choices and `min`/`max` bounds), `exit_codes`, `error_envelope`, `error_codes` (each with `code`, `exit_codes` and `meaning`) and `mcp`: `command` (`eatlas mcp`), `transport` (`stdio`), `framing`, `protocol_versions` and `tools`. `mcp` is not listed under `commands`, because it speaks JSON-RPC and has no `--json` machine mode. |
 
 The output is JSON in every mode; `--json` is accepted for uniformity. Exit 0, or 2 for an unknown name.
 
@@ -564,17 +565,167 @@ The CLI reads one variable of its own:
 
 The CLI also depends on standard variables through the libraries it uses: `HOME` (and the user profile on Windows) via `Path.home()`; the platform state folders via `platformdirs`, which on Linux honors `XDG_DATA_HOME`, `XDG_CACHE_HOME` and `XDG_CONFIG_HOME` (every resolved folder must still sit inside the home folder, or the command fails with `UNSAFE_PATH`); and `PATH`, used to detect `uv`, `eatlas` and the agent binaries. HTTP proxy variables are ignored by the fetcher.
 
-## Planned (not implemented) — spec task 4.2
+## MCP server (`eatlas mcp`)
 
-Nothing in this section exists on this branch. It summarizes spec task 4.2, tracked in [docs/todo.md](todo.md#still-to-do). There is no `eatlas mcp` command and no `mcp_server.py`.
+`eatlas mcp` runs a [Model Context Protocol](https://modelcontextprotocol.io/specification/2025-11-25) server over standard input and output (`cli.mcp`, `mcp_server.run_stdio`). It is opt-in: nothing registers it with an agent host. `eatlas setup` writes no host MCP configuration, and the plugin manifests declare no `mcpServers` ([ADR 0004](adr/0004-zero-active-plugin-hooks.md)). To use it, register it by hand as shown in [Registering the server](#registering-the-server-with-an-agent-host-opt-in). The design decision is [ADR 0003](adr/0003-stdlib-mcp-server.md). `mcp_server.py` uses only the standard library and adds no dependency. Each tool calls the same helpers as the matching CLI command, so validation, limits, the guarded fetcher, path checks and error codes are the CLI's.
 
-Task 4.1, the CLI machine contract described above, is implemented: the error envelope, offline capture exit statuses, raw `show --json` text, terminal-independent `export`, `eatlas version`, `eatlas schema`, `collect --dry-run`, `check -`, the URL `--max-bytes` bound and the report size cap. It did not add `--format auto|json|text` (see [Machine mode](#machine-mode)) or raise the 5,000,000-byte fetch limit, which `fetch.FetchLimits` and `crawl.Settings` own.
+`eatlas mcp` takes no options. It exits 0 when standard input closes, when standard output is closed, or on `SIGINT` (Ctrl-C), which hosts send to stop a stdio server. Usage errors such as an unknown option exit 2 with the usual [error envelope](#error-json) on stderr.
 
-Task 4.2, MCP server and skill parity:
+### Transport and lifecycle
 
-- `eatlas mcp`: a standard-library JSON-RPC 2.0 MCP server over stdio, in a new `mcp_server.py`.
-- Tools: `eatlas_capture`, `eatlas_collect`, `eatlas_read`, `eatlas_show`, `eatlas_check`, `eatlas_cite`, `eatlas_export`, `eatlas_doctor`, `eatlas_job_status` and `eatlas_get_tool_prompt`, with strict input and output schemas.
-- `prompts/list` and `prompts/get` with one prompt per tool, and `eatlas_get_tool_prompt` for clients without prompt support.
-- Resources under `eatlas://run/{id}/*` (such as `INDEX.md`, `MANIFEST.json` and `sources/{source_id}.md`), confined to the profile's `runs` folder, and `_meta.untrusted: true` on captured content.
-- Errors returned as `isError: true` with a `call_template` the caller can fix and resend, and `dry_run` preflight for large crawls (the CLI's `collect --dry-run` plan is the starting point).
-- Skill updates: correct `allowed-tools`, launcher fallbacks, and every error code documented in the skill's `references/errors.md`.
+- **Framing.** One JSON-RPC 2.0 message per line, UTF-8, ending in `\n`. A `\r` before the `\n` is accepted on input; output never contains one. Blank lines are skipped. Messages are handled one at a time, in order.
+- **Standard output carries only JSON-RPC messages.** While the server runs, file descriptor 1 points at standard error and Python's `sys.stdout` is redirected there, so a stray write by any library reaches stderr. Protocol messages go to a private duplicate of the original stdout (`run_stdio`). Diagnostics and internal-error tracebacks go to stderr.
+- **Size.** A line longer than 8,388,608 bytes (`MAX_MESSAGE_BYTES`, not counting its line ending) is read in pieces and discarded, then answered with `-32600` and a null `id`. The server keeps serving.
+- **Windows.** Standard input and the protocol stream are binary (`msvcrt.setmode`), so no CRLF translation happens.
+- **Lifecycle.** `initialize` must come first. Before it, `ping` is answered and every other request gets `-32600`. `params.protocolVersion` must be a string. The server supports `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05` (`PROTOCOL_VERSIONS`): it echoes a supported requested version and otherwise answers `2025-11-25`. A second `initialize` gets `-32600`. Notifications, including `notifications/initialized`, get no reply; `notifications/cancelled` is ignored because a running call cannot be interrupted. JSON-RPC responses sent by the client are ignored. Batches (JSON arrays) are not supported.
+- **Result of `initialize`.** Capabilities `tools` and `prompts` (`listChanged: false`) and `resources` (`subscribe: false`, `listChanged: false`); `serverInfo` `{"name": "evidence-atlas", "title": "Evidence Atlas", "version": <package version>}`; and `instructions`, a short summary of the workflow and the untrusted-content rule.
+- **Methods.** `ping`, `initialize`, `tools/list`, `tools/call`, `prompts/list`, `prompts/get`, `resources/list`, `resources/templates/list` and `resources/read`. List results come in one page, without `nextCursor`.
+
+Protocol problems are JSON-RPC errors (`{"code", "message", "data"?}`):
+
+| Code | When |
+| --- | --- |
+| `-32700` | The line is not valid UTF-8 or not one JSON value, including `NaN`, `Infinity` and nesting too deep to parse. `id` is null. |
+| `-32600` | A batch, a message that is not an object, `jsonrpc` other than `"2.0"`, a missing or non-string `method`, an `id` that is null, boolean or not an integer, a line over the size limit, any request but `ping` before `initialize`, and a second `initialize`. |
+| `-32601` | An unknown method, for example `server/discover`. |
+| `-32602` | `params` is not an object; `initialize` without a string `protocolVersion`; `tools/call` without a `name`, or with an unknown tool (`data` is an envelope with code `UNKNOWN_TOOL` and `details.tools`); an unknown prompt, prompt argument or non-string prompt argument; a resource URI that is malformed, not exposed, a link or larger than 8,388,608 bytes. |
+| `-32002` | A well-formed resource URI whose file does not exist. |
+| `-32603` | An unexpected server error, or a profile or filesystem error while listing or reading resources (`data` is the [envelope](#error-json)). |
+
+### Tools
+
+`tools/list` returns nine tools. `eatlas_job_status` is not implemented (see [Planned](#planned-not-implemented)).
+
+| Tool | Same code path as | Annotations (read-only, destructive, idempotent, open world) | Arguments (`*` required) |
+| --- | --- | --- | --- |
+| `eatlas_capture` | `capture` | no, no, no, yes | `source_type`* (`text`, `html`, `file`, `url`); `content` (text, html); `path` (file); `url` (url); `format` (`html`, `text`; file and url only); `out`; `allow_http` (url only); `high_recall`; `keep_raw`; `max_bytes` 1–5,242,880, at most 5,000,000 for url. |
+| `eatlas_collect` | `collect`, and `collect --dry-run` | no, no, no, yes | `seeds` (1–25 `{url, why}`, both required in each item), `topic` (1–4,000 characters), `depth` 0, 1 or 2 or `preset` `quick`, `standard` or `deep` (not both, unless they agree), `max_urls` 1–40, `max_bytes` 1–5,000,000, `scope`, `out`, `allow_http`, `high_recall`, `dry_run` (default false). Or `resume` alone. |
+| `eatlas_read` | `read --json` | yes, no, yes, no | `run`*, `source_id` (`S<n>`), `max_tokens` 1–4,000 (default 4,000), `cursor`. |
+| `eatlas_show` | `show --json` | yes, no, yes, no | `run`*, `source_id`, `block_id` (`B<n>`), `max_tokens` 1–4,000, `cursor`. |
+| `eatlas_check` | `check` (file or `-`) | yes, no, yes, no | `run`*, exactly one of `report_markdown` (the report as a string) or `report_path`, `fuzzy` (greater than 0, at most 1). |
+| `eatlas_cite` | `cite` | yes, no, yes, no | `run`*, `quote`* (1–65,536 characters). |
+| `eatlas_export` | `export --json` | no, no, yes, no | `run`*, `to`* (`md`, `json`, `docx`). |
+| `eatlas_doctor` | `doctor` | no, no, yes, no | `fix` (default false). With `fix` false it only reads; annotations cannot depend on arguments, so the tool is not marked read-only. |
+| `eatlas_get_tool_prompt` | none | yes, no, yes, no | `tool_name`* (one of the nine tool names). Returns `{tool_name, prompt_name, text}`. |
+
+Schemas and descriptions:
+
+- Every `inputSchema` has `additionalProperties: false` on every object, including the `seeds` items, and gives each argument a `type` or `enum`, a description and, where they apply, `minimum`, `maximum`, `exclusiveMinimum`, `minLength`, `maxLength`, `pattern` and `default`. The schema's `examples` are valid calls. Cross-argument rules that a flat schema cannot express (one input per `source_type`, one report source, `resume` alone, `depth` agreeing with `preset`) are checked by the tool and fail with `INVALID_ARGUMENTS`. Input schemas use no `oneOf`, `allOf` or `if`, so clients with limited JSON Schema support can read them.
+- Every tool has an `outputSchema` of type object whose `anyOf` lists the success shape (two for `eatlas_collect`: the result and the dry-run plan) and the error envelope.
+- Every `description` has four lines: `PURPOSE`, `WHEN TO USE`, `REQUIRED FORMAT` and `RECOVERY RULE`.
+- The server validates the arguments against the input schema (`mcp_server.validate`) before doing any work, then the CLI code validates them again.
+
+Results (`isError: false`):
+
+- `structuredContent` equals the CLI `--json` result for the same input. Results that come from captured content (capture, collect, read, show, check, cite and export) also carry `"untrusted": true`; read and show already have it. The collect dry-run plan and the doctor and prompt results are returned unchanged.
+- `content` holds one text block. For `eatlas_read` and `eatlas_show` it is the page escaped inside the same `<<<BEGIN UNTRUSTED EVIDENCE DATA>>>` fences as plain-text `read` and `show`, with the injection warning when a source on the page is flagged and the next cursor. `eatlas_show` uses the page's `display_text`; `eatlas_read` escapes each entry's raw text with `render.escape_markdown`. For every other tool it is `structuredContent` as indented JSON.
+- `_meta` on every result that carries captured content (capture, collect except a dry run, read, show, check, cite, export) is `{"untrusted": true, "content_trust": "untrusted_web_data", "injection_suspected": <bool>}`. `injection_suspected` is the result's own flag for capture and collect, the page's flag for read and show, and true when any source in the pack is flagged for check, cite and export.
+- Outcomes that the CLI reports with exit codes 3, 4, 5 and 6 are normal results here: read `outcome` (capture), `counts` (collect), `status` (check, cite, doctor).
+
+Differences from the CLI:
+
+- `eatlas_capture` takes inline `content` instead of standard input; its source title is `Inline content`, and a file's title is its name. A `path` must be absolute, inside the home folder, a regular file and not a link; the CLI follows a link given as capture input. There is no capture `resume`.
+- `eatlas_collect` takes `seeds` instead of `--seeds` and `--url`; `why` is required, as in the [seeds schema](storage-and-schemas.md#seedsschemajson). Without `out`, a real collection creates `run-<12 hex>` in the runs folder (the CLI requires `--out`); a dry run without `out` returns `"out": null`, as the CLI does. Today's limits apply: at most 40 URLs, 25 seeds and depth 2, and each preset's own caps (`Depth <d> permits at most <n> seeds and <m> URLs`, `INVALID_INPUT`). `max_urls` above 40 or a `depth` of 3 is `INVALID_ARGUMENTS`. A dry run makes no DNS lookup or request and creates no folder. Real fetches go through `crawl.collect` and the guarded `fetch.Fetcher`, as in the CLI.
+- `eatlas_read` and `eatlas_show` always return machine-mode pages; their cursors are the `read --json` and `show --json` cursors and work with the CLI too.
+- `eatlas_export` always behaves like `export --json`: `md` and `docx` are written into the pack, `json` writes nothing.
+
+### Paths and run IDs
+
+- A `run`, `resume` or `out` value matching `^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$` is a **run ID**: the folder of that name directly in the profile's runs folder (`setup.Profile.current().runs`, the same folder `capture` uses by default and `doctor` inspects). With `out` as a run ID, the server first creates the private `data` and `runs` folders (mode 0700), except for a dry run.
+- Any other value must be an **absolute path**. A relative path is `INVALID_ARGUMENTS`, because the server's working directory belongs to the host.
+- An absolute path, and every `path` and `report_path`, must resolve inside the profile's home folder (`Profile.home`, the folder `setup` confines its state to), or the call fails with `UNSAFE_PATH`. Resolution uses `storage.directory_path`, which refuses every symbolic link, junction and redirecting reparse point at or below the home folder and follows only administrator-owned operating-system links above it, such as `/var` on macOS. For `out`, `path` and `report_path` only the parent folder is resolved; the CLI code then refuses an existing `out` (`OUTPUT_EXISTS`).
+- `path` and `report_path` must be regular files: `storage.file_exists` refuses links, and the file is opened with `O_NOFOLLOW` and `O_NONBLOCK` where the platform has them and checked again with `fstat`. Hard links are accepted, as for `check`.
+
+### Errors
+
+A tool failure returns `isError: true`, `structuredContent` set to the CLI [error envelope](#error-json) `{code, message, retryable, next_action, details}` with the same codes and `details` as the CLI, and the envelope as JSON text in `content`. An unexpected exception is `INTERNAL_ERROR`, with the traceback on stderr.
+
+For `INVALID_ARGUMENTS` (a schema violation, conflicting arguments, `arguments` that is not an object, or a CLI argument check such as a URL `max_bytes` above 5,000,000), `details` also has `param` (the top-level argument at fault), `call_template` (a valid example call, `{name, arguments}`, from the tool's schema `examples`) and `prompt_ref` (the paired prompt), and `next_action` points at both:
+
+```json
+{
+  "code": "INVALID_ARGUMENTS",
+  "message": "max_urls must be at most 40 (got 41)",
+  "retryable": false,
+  "next_action": "Retry eatlas_collect with arguments shaped like details.call_template; prompt prompt_eatlas_collect (or eatlas_get_tool_prompt) lists every argument's format.",
+  "details": {
+    "param": "max_urls",
+    "call_template": {
+      "name": "eatlas_collect",
+      "arguments": {
+        "seeds": [{"url": "https://example.com/report", "why": "Primary source"}],
+        "topic": "river levels",
+        "preset": "standard",
+        "dry_run": true
+      }
+    },
+    "prompt_ref": "prompt_eatlas_collect"
+  }
+}
+```
+
+### Prompts
+
+`prompts/list` returns one prompt per tool, named `prompt_<tool>` (`prompt_eatlas_capture` through `prompt_eatlas_get_tool_prompt`), each with one optional argument `goal`, and two workflow prompts: `prompt_research_workflow` (optional `topic`) and `prompt_verify_report` (optional `run`). Prompt arguments must be strings; an unknown name is `-32602`.
+
+`prompts/get` returns one `user` message. A tool prompt (`mcp_server.tool_prompt`) is generated from the tool's schema: purpose, when to use, every argument with its type, whether it is required, bounds, pattern and default, the tool's rules, an example call, the recovery rule and the untrusted-content rule. A `goal` is appended as `GOAL (from the user): ...`. `eatlas_get_tool_prompt` returns exactly the prompt text of `prompts/get` without arguments, for clients that show tools but not prompts. The research workflow covers seed approval, the `dry_run` preview, collection, reading, quoting, `eatlas_check` and repair with `eatlas_cite`; the verify prompt covers the check-and-fix loop.
+
+### Resources
+
+| URI | Content | MIME type |
+| --- | --- | --- |
+| `eatlas://runs` | `{"runs_folder", "runs": [{"id", "index", "manifest"}], "truncated"}`. | `application/json` |
+| `eatlas://run/{id}/INDEX.md` | The pack's `INDEX.md`. | `text/markdown` |
+| `eatlas://run/{id}/MANIFEST.json` | The pack's `MANIFEST.json`. | `application/json` |
+| `eatlas://run/{id}/sources/{source_id}.md` | One rendered source file. | `text/markdown` |
+
+- `resources/list` returns `eatlas://runs` and the `INDEX.md` URI of each listed run. `resources/templates/list` returns the three templates.
+- A listed run is a plain folder directly in the runs folder whose name matches the run ID pattern and which holds a regular `MANIFEST.json`. Links and junctions are skipped. At most 10,000 entries are scanned and 200 runs listed, in name order (`truncated` tells).
+- `resources/read` accepts only `eatlas://runs` and URIs that match the templates exactly: `{id}` must match the run ID pattern and `{source_id}` `S<n>`. Anything else is `-32602`, including `..`, percent-encoding, backslashes, absolute paths, query strings, fragments, other schemes and other file names such as `evidence.json`. The run folder and `sources` folder go through `storage.directory_path` and the file through `storage.file_exists`, so a link anywhere is `-32602` with an `UNSAFE_PATH` envelope in `data`. Files are read with `O_NOFOLLOW`, at most 8,388,608 bytes (`MAX_RESOURCE_BYTES`); larger files are `-32602` and should be paged with `eatlas_read`.
+- Each read result and each content item carries the same `_meta` as tool results. `injection_suspected` comes from the pack's `MANIFEST.json`: the source's flag for a source file, any source's flag for `INDEX.md` and `MANIFEST.json`, and true when the manifest cannot be read. `eatlas://runs` reports false.
+
+### Registering the server with an agent host (opt-in)
+
+Registration is manual and optional. Nothing in Evidence Atlas writes these files. Use the full path to `eatlas` (from `command -v eatlas`, or `where eatlas` on Windows) if the host does not see your shell's `PATH`. These snippets follow each host's documented configuration format; this change did not run them against the hosts.
+
+Claude Code, for this user:
+
+```sh
+claude mcp add --transport stdio --scope user evidence-atlas -- eatlas mcp
+```
+
+Or in a project's `.mcp.json`, and for Cursor in `~/.cursor/mcp.json` (all projects) or `.cursor/mcp.json` (one project):
+
+```json
+{
+  "mcpServers": {
+    "evidence-atlas": {
+      "command": "eatlas",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+Codex, in `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.evidence-atlas]
+command = "eatlas"
+args = ["mcp"]
+# A deep collection may run up to 240 s; Codex's default tool timeout is 60 s.
+tool_timeout_sec = 300
+```
+
+Hosts start one server process per session. Remove the entry (for Claude Code, `claude mcp remove evidence-atlas --scope user`) to stop using it; `eatlas uninstall` does not touch host MCP configuration.
+
+## Planned (not implemented)
+
+Nothing in this section exists on this branch. It is tracked in [docs/todo.md](todo.md#still-to-do) and [docs/roadmap.md](roadmap.md#local-mcp-server).
+
+- `eatlas_job_status` and asynchronous runs: a collection runs to completion inside one `tools/call`, which blocks other requests until it ends. Progress notifications and cancellation are not implemented (Wave 6).
+- Collections larger than today's presets (more than 40 URLs, depth above 2, sharding, `confirm_scale`) (Wave 6).
+- Registration by `eatlas setup` (for example `eatlas setup --mcp`) and plugin-provided MCP servers, which would first need a change to [ADR 0004](adr/0004-zero-active-plugin-hooks.md) (Wave 7).
+- The stateless `2026-07-28` protocol revision (`server/discover` and per-request `_meta` versions). Clients that probe with `server/discover` get `-32601` and fall back to `initialize`.
+- Resource subscriptions, `listChanged` notifications, pagination cursors, `roots/list`, completion and logging.
+- Skill and plugin updates for MCP (correct `allowed-tools`, launcher fallbacks, every error code in the skill's `references/errors.md`) are spec task 4.2b, done separately.
