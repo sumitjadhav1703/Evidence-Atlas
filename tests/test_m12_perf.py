@@ -14,10 +14,13 @@ from difflib import SequenceMatcher
 from heapq import nsmallest
 from itertools import chain, product
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
+from yarl import URL
 
-from evidence_atlas import anchors, capture, check, html_capture
+from evidence_atlas import anchors, capture, check, frontier, html_capture, robots
+from evidence_atlas import decode as decode_module
 from evidence_atlas.capture import capture_source
 from evidence_atlas.models import Evidence, Limits
 
@@ -601,3 +604,259 @@ def test_fuzzy_search_indexes_only_windows_it_scores(
     assert counts["ratio"] > 0
     # One empty window per matcher (the constructor), then one per ratio().
     assert counts["set_seq2"] == counts["matchers"] + counts["ratio"]
+
+
+# --- robots.py --------------------------------------------------------------------
+
+
+def _reference_robots_normalize(value: str, *, pattern: bool) -> str:
+    def escaped(match):
+        hex_digits = match.group(1)
+        if hex_digits is None:
+            return "%25"
+        character = chr(int(hex_digits, 16))
+        return (
+            character if character in robots._UNRESERVED else f"%{hex_digits.upper()}"
+        )
+
+    safe = robots._URI_DELIMITERS + ("*" if pattern else "")
+    return robots._PERCENT.sub(escaped, quote(value, safe=safe))
+
+
+def _reference_parse_robots(data: bytes) -> tuple:
+    token = robots.PRODUCT_TOKEN.lower()
+    rules: dict[str, set] = {token: set(), "*": set()}
+    group: set = set()
+    saw_rule = has_exact_group = False
+    text = data.decode("utf-8-sig", errors="surrogateescape").replace("\r", "\n")
+    for line in text.split("\n"):
+        directive, separator, value = line.partition("#")[0].partition(":")
+        if not separator:
+            continue
+        directive, value = directive.strip(" \t").lower(), value.strip(" \t")
+        if directive == "user-agent":
+            if saw_rule:
+                group, saw_rule = set(), False
+            match = robots._USER_AGENT.match(value)
+            if match is None:
+                continue
+            value = match[0].lower()
+            has_exact_group |= value == token
+            if value in rules:
+                group.add(value)
+        elif directive in {"allow", "disallow"}:
+            if value and (
+                not value.startswith(("/", "*"))
+                or any(
+                    ord(c) <= 32 or ord(c) == 127 or 0xDC80 <= ord(c) <= 0xDCFF
+                    for c in value
+                )
+            ):
+                continue
+            saw_rule = True
+            if value:
+                for agent in group:
+                    rules[agent].add((value, directive == "allow"))
+    selected = rules[token if has_exact_group else "*"]
+
+    def compile_rule(pattern: str, allow: bool):
+        anchored = pattern.endswith("$")
+        literal = _reference_robots_normalize(pattern.removesuffix("$"), pattern=True)
+        prefix, separator, remainder = literal.partition("*")
+        priority = len(literal) + anchored
+        if not separator:
+            return robots._Rule(prefix, (), None, anchored, priority, allow)
+        parts = remainder.split("*")
+        suffix = parts.pop() if anchored else None
+        return robots._Rule(
+            prefix, tuple(filter(None, parts)), suffix, anchored, priority, allow
+        )
+
+    compiled = (compile_rule(pattern, allow) for pattern, allow in selected)
+    return tuple(
+        sorted(compiled, key=lambda rule: (rule.priority, rule.allow), reverse=True)
+    )
+
+
+def _reference_allows(rules: tuple, url) -> bool:
+    if url.raw_path == robots.ROBOTS_PATH:
+        return True
+    path = _reference_robots_normalize(url.raw_path_qs, pattern=False)
+    return next((rule.allow for rule in rules if rule.matches(path)), True)
+
+
+ROBOTS_PIECES = [
+    "/", "a", "ab", "abcdefgh", "b", "*", "$", "%2F", "%2f", "%41", "%",
+    "\u00e9", "?", "=", ".", "%E2%82%AC", "\u20ac", "~", "docs/", "\x7f", "\t",
+]  # fmt: skip
+
+
+def test_robots_rules_and_decisions_match_the_reference() -> None:
+    randomizer = random.Random(3_2_8)
+    decisions = 0
+    for _ in range(400):
+        lines = [randomizer.choice(["User-agent: *", "User-agent: EvidenceAtlas"])]
+        for _ in range(randomizer.randint(0, 40)):
+            pattern = "".join(
+                randomizer.choice(ROBOTS_PIECES)
+                for _ in range(randomizer.randint(0, 8))
+            )
+            if randomizer.random() < 0.85:
+                pattern = "/" + pattern
+            verb = randomizer.choice(["Allow", "Disallow"])
+            lines.append(f"{verb}: {pattern}")
+            if randomizer.random() < 0.05:
+                lines.append(
+                    randomizer.choice(["User-agent: *", "User-agent: GPTBot/1"])
+                )
+        data = "\n".join(lines).encode("utf-8", "surrogateescape")
+        if randomizer.random() < 0.1:
+            data += b"\nDisallow: /\xff\xfe"
+        parsed = robots.parse_robots(data)
+        expected_rules = _reference_parse_robots(data)
+        assert parsed.rules == expected_rules
+        for _ in range(60):
+            path = "/" + "".join(
+                randomizer.choice(ROBOTS_PIECES[:-2])
+                for _ in range(randomizer.randint(0, 10))
+            )
+            url = URL("https://example.test" + path, encoded=randomizer.random() < 0.5)
+            assert parsed.allows(url) is _reference_allows(expected_rules, url), (
+                lines,
+                path,
+            )
+            decisions += 1
+    assert decisions == 400 * 60
+
+
+def test_robots_tests_only_rules_whose_prefix_fits_the_path() -> None:
+    lines = ["User-agent: *"] + [f"Disallow: /section-{n}/page" for n in range(2000)]
+    rules = robots.parse_robots("\n".join(lines).encode())
+    tested = Counter()
+    original = robots._Rule.matches
+
+    class Probe(robots._Rule):
+        __slots__ = ()
+
+        def matches(self, path: str) -> bool:
+            tested["rules"] += 1
+            return original(self, path)
+
+    probes = robots.RobotsRules(
+        tuple(
+            Probe(*(getattr(rule, name) for name in rule.__slots__))
+            for rule in rules.rules
+        )
+    )
+    assert not probes.allows(URL("https://example.test/section-7/page/more"))
+    assert probes.allows(URL("https://example.test/other"))
+    assert tested["rules"] < 50
+
+
+# --- frontier.py ------------------------------------------------------------------
+
+
+def _reference_relevance(link, url, title, terms) -> float:
+    from urllib.parse import unquote
+
+    anchor = Counter(frontier._WORD.findall(link.text.casefold()))
+    url_words = Counter(frontier._WORD.findall(unquote(url.raw_path_qs).casefold()))
+    title_words = set(frontier._WORD.findall(title.casefold()))
+    score = 0.0
+    for term in sorted(terms.intersection(anchor.keys() | url_words.keys())):
+        weight = 2 * anchor[term] + url_words[term]
+        score += weight / (weight + 1.2) + 0.15 * (term in title_words)
+    if score and link.in_main_content:
+        score += 0.2
+    return round(score, 6)
+
+
+def _reference_unsuitable(url) -> bool:
+    from pathlib import PurePosixPath
+    from urllib.parse import unquote
+
+    path = unquote(url.raw_path).casefold()
+    return bool(
+        frontier._UNSUITABLE_PATH.intersection(path.split("/"))
+        or PurePosixPath(path).suffix in frontier._UNSUITABLE_SUFFIX
+    )
+
+
+def test_frontier_scores_and_filters_match_the_reference() -> None:
+    randomizer = random.Random(3_2_9)
+    vocabulary = ["barley", "Yield", "survey", "the", "station", "ÉTÉ", "x_y", "2024"]
+    segments = ["a", "b.zip", "B.ZIP", ".zip", ".", "..", "", "download", "x.tar.gz"]
+    segments += ["page.", "a..png", "%2Ezip", "Login", "c.html", "d.PNG/"]
+    topics = ["", "the", "barley yield", "survey of the station", "été 2024"]
+    titles = ["", "Barley survey", "station STATION été", "x"]
+    for _ in range(5000):
+        path = "/" + "/".join(
+            randomizer.choice(segments) for _ in range(randomizer.randint(0, 4))
+        )
+        query = randomizer.choice(["", "?q=barley+yield", "?survey=1&x=%C3%A9t%C3%A9"])
+        url = URL("https://example.test" + path + query, encoded=True)
+        text = " ".join(
+            randomizer.choice(vocabulary) for _ in range(randomizer.randint(0, 5))
+        )
+        link = frontier.CapturedLink(
+            target=str(url), text=text, in_main_content=randomizer.random() < 0.5
+        )
+        terms = frontier.topic_terms(randomizer.choice(topics))
+        title = randomizer.choice(titles)
+        assert frontier.relevance(link, url, title, terms) == _reference_relevance(
+            link, url, title, terms
+        )
+        assert frontier.unsuitable_page(url) is _reference_unsuitable(url), path
+
+
+# --- decode.py --------------------------------------------------------------------
+
+
+def test_decode_matches_the_reference(monkeypatch: pytest.MonkeyPatch) -> None:
+    randomizer = random.Random(3_2_10)
+    samples = [path.read_bytes() for path in [*HTML_INPUTS, *TEXT_INPUTS]]
+    for _ in range(1500):
+        body = bytes(
+            randomizer.randrange(256) for _ in range(randomizer.randint(0, 48))
+        )
+        prefix = randomizer.choice(
+            [b"", b"\xef\xbb\xbf", b"\xff\xfe", b"<meta charset=utf-8>"]
+        )
+        suffix = randomizer.choice([b"", b"\r\n", b"\r", "\u00e9\r".encode()])
+        samples.append(prefix + body + suffix)
+    samples += [
+        "caf\u00e9\r\nna\u00efve\r".encode(),
+        b"\xed\xa0\x80",
+        b"plain ascii\r\n",
+    ]
+    labels = (None, "utf-8", "gbk", "utf-16le", "koi8-r", "windows-1252", "bogus")
+    cases = [
+        (data, fmt, label)
+        for data in samples
+        for fmt in ("html", "text")
+        for label in labels
+    ]
+
+    def run() -> list:
+        results = []
+        for data, fmt, label in cases:
+            text, name, diagnostics = decode_module.decode(data, fmt, label)
+            results.append((text, name, [item.model_dump() for item in diagnostics]))
+        return results
+
+    current = run()
+
+    def strict(data: bytes, name: str):
+        try:
+            decoded = data.decode(name, errors=decode_module._errors(name, "strict"))
+        except UnicodeError:
+            return None
+        return None if decode_module._SURROGATE.search(decoded) else decoded
+
+    monkeypatch.setattr(decode_module, "_decode_strict", strict)
+    monkeypatch.setattr(
+        decode_module,
+        "_normalize",
+        lambda decoded: decoded.replace("\r\n", "\n").replace("\r", "\n"),
+    )
+    assert current == run()
