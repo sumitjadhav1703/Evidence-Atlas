@@ -569,7 +569,7 @@ The CLI also depends on standard variables through the libraries it uses: `HOME`
 
 `eatlas mcp` runs a [Model Context Protocol](https://modelcontextprotocol.io/specification/2025-11-25) server over standard input and output (`cli.mcp`, `mcp_server.run_stdio`). It is opt-in: nothing registers it with an agent host. `eatlas setup` writes no host MCP configuration, and the plugin manifests declare no `mcpServers` ([ADR 0004](adr/0004-zero-active-plugin-hooks.md)). To use it, register it by hand as shown in [Registering the server](#registering-the-server-with-an-agent-host-opt-in). The design decision is [ADR 0003](adr/0003-stdlib-mcp-server.md). `mcp_server.py` uses only the standard library and adds no dependency. Each tool calls the same helpers as the matching CLI command, so validation, limits, the guarded fetcher, path checks and error codes are the CLI's.
 
-`eatlas mcp` takes no options. It exits 0 when standard input closes, when standard output is closed, or on `SIGINT` (Ctrl-C), which hosts send to stop a stdio server. Usage errors such as an unknown option exit 2 with the usual [error envelope](#error-json) on stderr.
+`eatlas mcp` takes no options. It exits 0 when standard input closes, when standard output is closed, or on `SIGINT` (Ctrl-C), which hosts send to stop a stdio server. On POSIX, an idle server notices `SIGINT` within half a second, because standard input is read through `_PollingReader`, which waits in `select()` with a timeout. Usage errors such as an unknown option exit 2 with the usual [error envelope](#error-json) on stderr.
 
 ### Transport and lifecycle
 
