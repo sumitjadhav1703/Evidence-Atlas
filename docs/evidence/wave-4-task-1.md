@@ -93,8 +93,8 @@ All from the worktree root:
 ```sh
 uv lock --check                                    # OK
 uv run --locked ruff check .                       # All checks passed
-uv run --locked ruff format --check .              # 147 files already formatted
-uv run --locked pytest -q -W error --ignore=tests/test_m2_collect.py -p no:cacheprovider   # 1568 passed, 14 skipped
+uv run --locked ruff format --check .              # 148 files already formatted
+uv run --locked pytest -q -W error --ignore=tests/test_m2_collect.py -p no:cacheprovider   # 1569 passed, 14 skipped (1462 + 106 new + 1 docs-link case for this note)
 uv run --locked pytest -q -W error -p no:cacheprovider tests/test_m2_collect.py           # 5 passed
 python3 tools/check_release_lock.py                # OK (36 pins)
 python3 tools/skill_scan.py --format text          # 16 files, 0 findings, PASS
