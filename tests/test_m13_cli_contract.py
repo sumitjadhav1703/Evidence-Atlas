@@ -854,3 +854,45 @@ def test_skill_schema_reference_does_not_bind_the_cursor_to_the_budget():
     ).read_text(encoding="utf-8")
     assert "token budget when continuing" not in text
     assert "--max-tokens" in text
+
+
+# --- Review follow-ups ---------------------------------------------------
+
+
+def test_review_schema_cli_lists_command_failed():
+    from evidence_atlas.cli import ERROR_CODES
+
+    assert "COMMAND_FAILED" in {code for code, _, _ in ERROR_CODES}
+
+
+def test_review_dry_run_without_topic_names_only_topic(tmp_path):
+    result = CliRunner().invoke(
+        main, ["collect", "--url", "https://example.com/", "--dry-run"]
+    )
+    assert result.exit_code == 2
+    assert "--out" not in (result.output + (result.stderr or ""))
+
+
+def test_review_dry_run_human_line_counts_distinct_seeds(tmp_path, human):
+    result = CliRunner().invoke(
+        main,
+        [
+            "collect",
+            "--url",
+            "https://example.com/a",
+            "--url",
+            "https://example.com/a",
+            "--topic",
+            "t",
+            "--dry-run",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert "Would collect 1 seed" in result.output
+
+
+def test_review_doctor_tolerates_empty_exception_messages(monkeypatch):
+    from evidence_atlas import doctor
+
+    assert doctor._first_line(ValueError("")) == "ValueError"
+    assert doctor._first_line(ValueError("one\ntwo")) == "one"

@@ -18,7 +18,7 @@ The owner stated that all 67 findings were verified against `main` at `8e81b30`.
 | H9 | 1.1 | `test_m2_citations.py::test_h9_trivial_punctuation_keeps_quote_anchor_linkage` | `"q". [S1#B1]`, `"q", …`, `"q" (…)`, `"q"; …` and `"q" — …` each reported the quote as `not_found` (exit 4) | FIXED | 1 |
 | H10 | 3.1 | `test_m10_paging.py::test_h10_*` | Escaped pages split anchor look-alikes and URLs. Joined, they left live `https:`, `www.evil` and `\[S1#B1\]`, and a raw U+2028 appeared on a page. A cursor inside an anchor was accepted | FIXED: one escape per block, cut into whole-token pieces. The prefix-cost non-monotonicity in the same finding did not reproduce | 22 |
 | H11 | 2.2 | `test_m8_selfheal.py::test_h11_*` | `atomic_write` fsynced only the file. A linked `staging_parent` was refused only indirectly | FIXED: `pack.create` validates `staging_parent`, and POSIX `atomic_write` uses a directory handle and fsyncs the folder | wave 2.2 |
-| H12 | 4.1 | | | OPEN | |
+| H12 | 4.1 | `test_m13_cli_contract.py::test_h12_*` | A piped `export --to md` printed `{"path": …}` and wrote `evidence.md` | FIXED: export writes content unless `--json` is given | wave 4.1 |
 | H13 | 2.2 | `test_m8_selfheal.py::test_h13_*`, `::test_sh02_*` | `uninstall` exited 5 with `ENV_STATE_CORRUPT`, and `doctor --fix` changed nothing, so the dead end stayed | FIXED: doctor rebuilds or prunes the manifest, and uninstall keeps unknown keys | wave 2.2 |
 | H14 | 5.1 | `test_m7_tools.py::test_install_smoke_*`, `test_m7_versioning.py::*` | `0.1.0` was hardcoded in `install_smoke.py`, `ci.yml` and tests, and a 0.1.1 wheel failed the smoke check | FIXED | wave 5.1 |
 | H15 | 5.1 | `test_m5_release_workflow.py::test_the_release_build_uses_hash_locked_build_dependencies`, `::test_checksums_are_verified_*` | The release build had no `--require-hashes`, no `--no-build-isolation` and no `sha256sum -c` | FIXED | wave 5.1 |
@@ -42,14 +42,14 @@ The owner stated that all 67 findings were verified against `main` at `8e81b30`.
 | M12 | 2.2 | `test_m8_selfheal.py::test_m12_*`, `::test_review_cap_*` | `load` had no size cap, raw bytes were always named `S1.bin`, `S7.md` survived a rebuild, and `MANIFEST.json` was written first | FIXED: a derived cap, files named by source id, stale-file pruning, and `MANIFEST.json` written last | wave 2.2 |
 | M13 | 2.2 | `test_m8_selfheal.py::test_m13_*` | Invalid headings, table cells, `reached_from` values and timestamps raised nothing, and the schema accepted them | FIXED: the model and schema enforce them, and every existing pack still loads | wave 2.2 |
 | M14 | 2.2 | `test_m8_selfheal.py::test_m14_*`, `::test_review_root_owned_links_*` | A link owned by an administrator above home was refused | FIXED: links at or above home, or directly under `/`, are followed when root owns them. Links inside runs and state are always refused | wave 2.2 |
-| M15 | 4.1 | | | OPEN | |
-| M16 | 4.1 | | | OPEN | |
-| M17 | 4.1 | | | OPEN | |
-| M18 | 4.1 | | | OPEN | |
+| M15 | 4.1 | `test_m13_cli_contract.py::test_m15_*` | URL capture with `--max-bytes 5242880` gave a truncated `1 validation error for Settings` as plain text | FIXED: the URL bound is 5,000,000, with a clear usage error. File and stdin capture keep 5,242,880 | wave 4.1 |
+| M16 | 4.1 | `test_m13_cli_contract.py::test_m16_*`, `::test_review_doctor_tolerates_empty_exception_messages` | Validation errors printed only their first line, and an empty message could raise `IndexError` in the CLI and in doctor | FIXED: `details.errors` lists loc and msg, and an empty message falls back to the exception type | wave 4.1 |
+| M17 | 4.1 | `test_m13_cli_contract.py::test_m17_*`, `::test_unknown_option_*`, `::test_oserror_*` | `pack`, `read`, `show` and `export` printed plain-text errors in `--json` mode, as did usage errors and OSErrors | FIXED: every failure is one `{code, message, retryable, next_action, details}` envelope | wave 4.1 |
+| M18 | 4.1 | `test_m13_cli_contract.py::test_m18_*` | File and stdin capture exited 0 on `empty` and `size_capped` | FIXED: they exit 3 | wave 4.1 |
 | M19 | 2.1 | `test_m6_transactions.py::test_m19_*` | A simulated junction was removed by `rmdir()`. A folder swapped for a symlink, or one that gained a file, appeared in both `remove` and `keep`, also through the CLI | FIXED | 4 |
 | M20 | 2.1 | `test_m6_transactions.py::test_m20_*` | `setup --dry-run` exited 0 with a backup plan where `setup` exits 5 with `SKILL_CONFLICT`, and listed an `adopt` that setup does not do. The CLI rejected `--dry-run --yes`. `setup --uninstall` listed only skill entries | FIXED | 4 |
 | M21 | 2.2 | `test_m8_selfheal.py::test_m21_*` | A future `MANIFEST.json` schema version was quarantined, and a linked run entry was silently skipped | FIXED: `SCHEMA_VERSION_MISMATCH` and `UNSAFE_PATH` are reported | wave 2.2 |
-| M22 | 4.1 | | | OPEN | |
+| M22 | 4.1 | `test_m13_cli_contract.py::test_m22_*` | The seeds schema rejected `HTTPS://` and had no length limits | FIXED | wave 4.1 |
 | M23 | 5.1 | `test_distribution_metadata.py::test_runtime_dependencies_are_next_breaking_ranges_not_pins` | All direct runtime dependencies were pinned with `==`. Now `>=locked,<next major` (next minor for 0.x), with hashes unchanged in `uv.lock` and `requirements-release.txt`. None were transitive-only | FIXED | wave 5.1 |
 | M24 | 5.1 | `test_m7_skill_scan.py::test_a_launcher_file_scanned_directly_*`, `::test_frontmatter_description_rejects_decimal_and_hex_entities` | A direct script scan skipped the launcher check, and `&#60;`/`&#62;` were missed | FIXED | wave 5.1 |
 | M25 | 5.1 | `test_m7_tools.py::test_a_dot_member_*`, `::test_duplicate_wheel_members_*`, `::test_checksums_are_written_only_*` | A `.` tar member raised `IndexError`, duplicate ZIP entries were not reported, and `SHA256SUMS` was written on FAIL | FIXED | wave 5.1 |
@@ -65,8 +65,8 @@ The owner stated that all 67 findings were verified against `main` at `8e81b30`.
 | L7 | 3.2a | `test_m11_docx.py::test_l7_*` | DOCX wrote only the outcome, with one run per block | FIXED: requested and final URLs, fetch time, an injection warning and inline marks, as inert formatting with no hyperlinks | 23 |
 | L8 | 4.2 | | | OPEN | |
 | L9 | 4.2 | | | OPEN | |
-| L10 | 4.1 | | | OPEN | |
-| L11 | 4.1 | | | OPEN | |
+| L10 | 4.1 | `test_m13_cli_contract.py::test_l10_*` | A symlinked report was followed, and there was no size cap | FIXED: reports are capped at 5 MiB, symlinks are refused, and `check -` reads stdin | wave 4.1 |
+| L11 | 4.1 | `test_m13_cli_contract.py::test_l11_*` | `collect --out` on a file gave Click's `Directory … is a file` as plain text | FIXED: an `OUTPUT_EXISTS` envelope | wave 4.1 |
 | L12 | 5.1 | `test_m7_skill_scan.py::test_eval_in_markdown_prose_*` and review-round `eval` tests | `eval` in plain prose was reported. Five review rounds made sure shell-style `eval` stays caught in any Markdown layout | FIXED | wave 5.1 |
 | L13 | 5.1 | `test_m7_tools.py::test_export_timeouts_and_os_errors_exit_two` | `TimeoutExpired` and `PermissionError` propagated | FIXED | wave 5.1 |
 | L14 | 5.1 | `test_m7_tools.py::test_rerunning_*`, `::test_an_unwritable_out_path_*`, `::test_a_failing_capture_reports_its_stderr` | A second `--packs` run exited 2, `--out` raised `IsADirectoryError`, and stderr was empty | FIXED | wave 5.1 |

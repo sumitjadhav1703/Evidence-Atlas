@@ -112,3 +112,24 @@ claude plugin validate .                           # Validation passed
 - A real interrupt (`INTERRUPTED`) and a real `EPIPE` on a closed pipe were not exercised.
 - `collect --dry-run` against real DNS: by design it does none.
 - No independent review yet.
+
+## Review
+
+The read-only `semantic_reviewer` returned **APPROVE** with no blocking findings.
+- **Error output:** a probe ran 13 subcommands against 242 failure cases, covering bad options and values, missing arguments, nonexistent and unreadable runs, read-only paths, and `KeyboardInterrupt`, `RuntimeError`, `MemoryError` and `RecursionError` injection. Every case wrote exactly one envelope on stderr with no traceback. A real SIGINT gave `INTERRUPTED` and exit 1.
+- **Exit codes:** none changed against `main`, apart from the intended change for capture.
+- **Fences:** no attempt to forge or bypass the fence markers worked, including lookalikes, separators and entities.
+- **`collect --dry-run`:** under a sandbox with no network and no writes it still returned the plan, and an audit hook saw no network or write events.
+- **Report limits:** 5 MiB and larger stdin, symlinks, FIFOs and `/dev/stdin` were all handled correctly.
+- **`show --json`:** walks at budgets from 1 to 4,000 joined correctly.
+- **`eatlas schema`:** output from an installed wheel is byte-identical to the bundled schema files.
+
+Notes applied by the coordinator, with regression tests that failed first:
+- `COMMAND_FAILED` is now listed in `ERROR_CODES`, so it appears in `eatlas schema cli` (`test_review_schema_cli_lists_command_failed`).
+- `collect --dry-run` without `--topic` no longer asks for `--out` (`test_review_dry_run_without_topic_names_only_topic`).
+- The human dry-run line counts distinct seeds (`test_review_dry_run_human_line_counts_distinct_seeds`).
+- The doctor half of M16: `doctor._first_line` replaces the four `str(exc).splitlines()[0]` calls, which raised `IndexError` on an empty message (`test_review_doctor_tolerates_empty_exception_messages`).
+- `docs/security-model.md` no longer claims that envelopes never quote input. It now states what they echo.
+- The CHANGELOG now covers the contract changes and the `RUN_DERIVED_DRIFT` that existing packs report until they are rebuilt.
+
+Also updated: the `cli.py`, `errors.py`, `paging.py` and `render.py` rows in `docs/architecture.md`, the test table in `docs/development.md`, and the evidence index. The offline suite gave 1573 passed and 14 skipped.

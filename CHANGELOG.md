@@ -4,8 +4,24 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- `eatlas version [--json]` reports name, version, schema version and parser version.
+- `eatlas schema evidence|manifest|seeds|cli` prints a bundled schema, or a generated spec of CLI commands, options, exit codes and error codes.
+- `eatlas collect --dry-run` validates seeds and settings and prints the resolved plan, with no network access or writes.
+- `eatlas check -` reads the report from stdin.
+- `capture --json` and `collect --json` add `injection_suspected`, `caps_applied` and `warnings`.
+
 ### Fixed
 
+- **`export`:** piped or redirected `export --to md|json` writes the content instead of JSON metadata. With `--json` it returns `{path, kind, bytes}`.
+- **`capture`:** file and stdin capture exit 3 on `empty` and `size_capped`, like URL capture. URL `capture --max-bytes` is limited to 5,000,000, the real fetch limit, and a larger value gives a clear usage error.
+- **Error messages:** validation errors list their fields. An empty exception message no longer crashes the CLI or `doctor`.
+- **Smaller fixes:**
+  - `collect --out` pointing at an existing file reports `OUTPUT_EXISTS`.
+  - `eatlas pack` keeps an edited `REPORT_TEMPLATE.md`.
+  - MANIFEST warnings include `style_scan_capped`.
+  - `schemas/seeds.schema.json` accepts `http(s)://` in any case and has the model's length limits.
 - `eatlas check` no longer treats an unclosed `<!--` as a comment that hides the rest of the report. Before, a fabricated quote anywhere after it was skipped and the report could pass.
 - `eatlas setup` is now all or nothing. It writes skill files first and saves the install manifest last. If any step fails, it puts every file back, removes the files and folders it created, and leaves the manifest unchanged. It never overwrites a file someone else changed in the meantime.
 - `eatlas setup --dry-run` now reports what `eatlas setup` would do, so an edited skill gives the same `SKILL_CONFLICT`. Add `--yes` to preview the backup-and-replace path. `eatlas setup --uninstall` lists every removed file and folder, not only skill files, and `eatlas uninstall` no longer reports a folder as both removed and kept.
@@ -34,6 +50,10 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 
 ### Security
 
+- **`eatlas check`:** caps reports at 5 MiB and refuses symlinked reports.
+- **`INDEX.md`:** starts with the untrusted-content notice.
+- **Plain-text `read` and `show`:** excerpts sit between `<<<BEGIN UNTRUSTED EVIDENCE DATA>>>` and `<<<END UNTRUSTED EVIDENCE DATA>>>` fences. Fence markers that appear inside captured text are neutralized.
+- **`read` and `show` JSON:** report `injection_suspected` and `suspected_sources`.
 - `eatlas uninstall` always takes the install lock and checks every file before changing anything. It then moves files into a private `.eatlas-uninstall-<uuid>` folder on the same volume, puts them all back on any error, and deletes them only after the manifest is saved. An edited skill, a new hard link or a symlink found during uninstall now removes nothing. Each folder is checked again for links, junctions and reparse points just before it is removed.
 - Root-owned operating-system links at or above the home folder, or directly under `/`, are followed: for example `/home -> /mnt/home`, macOS `/tmp` and `/var`, and a relocated Windows profile. Any link at or below a run, state or skill folder is refused, whoever owns it. Doctor never follows or moves links or junctions. On POSIX, `atomic_write` writes and renames through one open folder handle and fsyncs the folder. Uninstall staging folders carry an `index.json` of original paths, and `doctor` and `uninstall` report leftover staging folders.
 - Text normalization drops invisible characters that do not change the sequence of characters a reader sees: soft hyphens, zero-width spaces and joiners, word joiners, byte-order marks and Unicode tag characters. They can no longer break a verbatim quote. Bidirectional controls are kept, because they reorder visible text, so a quote that differs from its source only by them still fails.
@@ -56,6 +76,10 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 
 ### Changed
 
+- **Breaking for machine callers:**
+  - **Error output:** whenever output is machine-readable (`--json`, or stdout is not a terminal), every failure on every command is one `{code, message, retryable, next_action, details}` JSON object on stderr. New codes include `INVALID_ARGUMENTS`, `INVALID_INPUT`, `INVALID_CURSOR`, `UNKNOWN_SOURCE`, `UNKNOWN_BLOCK`, `TOKEN_BUDGET_TOO_SMALL`, `REPORT_TOO_LARGE`, `INTERRUPTED` and `INTERNAL_ERROR`.
+  - **`show --json`:** `text` is now the raw block text, so copied quotes pass `eatlas check`. The escaped form is in `display_text`.
+- **Existing packs:** `INDEX.md` bytes changed because the untrusted notice moved to the top. `eatlas doctor` reports existing packs as `RUN_DERIVED_DRIFT` until `eatlas pack` or `eatlas doctor --fix` rebuilds them.
 - Runtime dependencies are declared as ranges from the locked version up to the next major version (next minor for 0.x). Exact versions and hashes stay in `uv.lock` and `requirements-release.txt`.
 - CI cancels superseded pull request runs, caches uv keyed on `uv.lock`, runs ruff once in a separate `lint` job, and retries the dependency audit only when it was unavailable. Dependabot groups minor and patch updates.
 

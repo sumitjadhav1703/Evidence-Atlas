@@ -63,6 +63,7 @@ ERROR_CODES = (
     ("UNINSTALL_INCOMPLETE", (5,), "Uninstall could not restore every staged file."),
     ("INTERRUPTED", (1,), "The command was interrupted."),
     ("INTERNAL_ERROR", (1,), "An unexpected error; please report it."),
+    ("COMMAND_FAILED", (1,), "A Click error with no more specific code."),
 )
 
 
@@ -915,7 +916,13 @@ def collect(
     else:
         if (seeds is None) == (not urls):
             raise click.UsageError("Choose either --seeds or one or more --url options")
-        if not topic or not topic.strip() or (out is None and not dry_run):
+        if not topic or not topic.strip():
+            raise click.UsageError(
+                "Collect requires --topic"
+                if dry_run
+                else "Collect requires --topic and --out"
+            )
+        if out is None and not dry_run:
             raise click.UsageError("Collect requires --topic and --out")
         if seeds is not None:
             approved = _read_seeds(seeds)
@@ -939,7 +946,8 @@ def collect(
                 _write_json(plan)
                 return
             click.echo(
-                f"Dry run. Would collect {len(plan['seeds'])} seeds "
+                f"Dry run. Would collect {plan['distinct_seeds']} "
+                f"seed{'' if plan['distinct_seeds'] == 1 else 's'} "
                 f"(depth {plan['depth']} {plan['preset']}, scope {plan['scope']}, "
                 f"up to {plan['max_urls']} URLs, {plan['deadline_seconds']} s)."
             )
