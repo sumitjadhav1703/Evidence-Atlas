@@ -11,6 +11,8 @@ There are two ways to give an agent the skills.
 - **Skills:** `eatlas setup --yes` copies both skills into each agent folder it finds in your home directory, and always into `~/.claude/skills` and `~/.agents/skills`. Many agents read `~/.agents/skills`. Setup records every file it writes, so `eatlas uninstall --yes` removes exactly those files later. Run `eatlas setup --dry-run` first to see the list.
 - **Plugin:** where an agent has its own plugin system, install the `evidence-atlas` plugin from this repository. Every plugin is a thin manifest around the same `plugins/evidence-atlas/skills` folder. No plugin downloads the CLI, runs a hook or starts a server. If the CLI is missing, the skill prints the exact command to install it, `uv tool install evidence-atlas==0.1.0`.
 
+Both skills pre-approve only offline commands in their `allowed-tools` frontmatter, which Claude Code honors for the turn that loads the skill: `eatlas --version`, `version`, `schema`, `read`, `show`, `check` and `cite`, plus web search and `collect --dry-run` for `eatlas-research`. `capture`, the real `collect`, `export`, `setup`, `doctor`, `uninstall`, file writes and the launcher scripts still ask for your approval. If `eatlas` is not on `PATH`, the skills fall back to `scripts/run.sh` or `scripts/run.ps1` in the `evidence-atlas` skill folder, then to `python -m evidence_atlas`.
+
 Use one way per agent. With both, the agent lists each skill twice. The copies are identical.
 
 To update the skills from setup, run `uv tool upgrade evidence-atlas` and then `eatlas setup --yes`. Each section below gives the agent's own plugin update command.
@@ -28,7 +30,7 @@ Each agent's documentation was checked on 2026-11-29. "Tested" in the [README ta
 ## Codex
 
 - **Install:** `codex plugin marketplace add sumitjadhav1703/Evidence-Atlas`, then `codex plugin add evidence-atlas@evidence-atlas`. Without the plugin, `eatlas setup --yes` writes the skills to `~/.agents/skills`, the user folder Codex reads.
-- **Use:** run `/skills`, or type `$evidence-atlas` or `$eatlas-research` in the prompt.
+- **Use:** run `/skills`, or type `$evidence-atlas` or `$eatlas-research` in the prompt. Each skill's `agents/openai.yaml` lets Codex pick `evidence-atlas` on its own and keeps `eatlas-research` to explicit mentions.
 - **Update:** `codex plugin marketplace upgrade evidence-atlas`.
 - **Remove:** `codex plugin remove evidence-atlas@evidence-atlas`, then `codex plugin marketplace remove evidence-atlas` to delete the cloned marketplace. For the setup copy, run `eatlas uninstall --yes`.
 - **Docs:** [Build skills](https://learn.chatgpt.com/docs/build-skills).
@@ -53,7 +55,7 @@ Google is replacing Gemini CLI with Antigravity CLI (`agy`), and Gemini extensio
   ```
 
   If the Claude Code plugin is already installed, `agy plugin import claude` copies it into Antigravity instead. Without the plugin, `eatlas setup --yes` writes the skills to `~/.agents/skills`, which Antigravity CLI reads from version 1.5.16, and to `~/.gemini/skills` for Gemini CLI.
-- **Use:** describe the task, or type `/evidence-atlas` or `/eatlas-research`.
+- **Use:** describe the task, type `/evidence-atlas` or `/eatlas-research`, or pick one of the plugin's three starter prompts.
 - **Update:** `git -C Evidence-Atlas pull`, then run `agy plugin install ./Evidence-Atlas/plugins/evidence-atlas` again. It replaces the installed copy.
 - **Remove:** `agy plugin uninstall evidence-atlas`. For the setup copy, run `eatlas uninstall --yes`.
 - **Gemini CLI:** Gemini CLI remains available on paid and enterprise plans. There is no Gemini extension, because `gemini extensions install` reads the manifest and the `skills/` folder only at the repository root, and this repository keeps the skills in `plugins/evidence-atlas`. Use `eatlas setup --yes`, or `gemini skills install https://github.com/sumitjadhav1703/Evidence-Atlas.git --path plugins/evidence-atlas/skills --consent`. That command worked in Gemini CLI 0.68.0. In 0.70.0 and 0.71.1, every install from a git URL failed with `Use of "GIT_CONFIG_SYSTEM" is not permitted`.

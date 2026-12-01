@@ -5,5 +5,16 @@
   "author": {
     "name": "Evidence Atlas contributors"
   },
-  "license": "MIT"
+  "homepage": "https://github.com/sumitjadhav1703/Evidence-Atlas",
+  "repository": "https://github.com/sumitjadhav1703/Evidence-Atlas",
+  "license": "MIT",
+  "keywords": [
+    "evidence",
+    "citations",
+    "citation check",
+    "source capture",
+    "fact checking",
+    "research report",
+    "verify quotes"
+  ]
 }
