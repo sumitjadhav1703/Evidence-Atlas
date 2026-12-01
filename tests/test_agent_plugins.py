@@ -150,6 +150,27 @@ def test_the_antigravity_manifest_uses_only_documented_keys():
     author = manifest["author"]
     assert isinstance(author, dict) and set(author) <= {"name", "email", "url"}
     assert all(word == word.lower() for word in manifest["keywords"])
+    # Documented as at most three starter prompts, each with visible text.
+    prompts = manifest["suggestedPrompts"]
+    assert isinstance(prompts, list) and 1 <= len(prompts) <= 3
+    assert all(isinstance(p, str) and p.strip() for p in prompts)
+    assert not any(c in p for p in prompts for c in "<>")
+
+
+# Publisher fields every host shows. Each manifest must carry the same values.
+SHARED = ("author", "homepage", "repository", "license", "keywords")
+
+
+def test_every_manifest_carries_the_same_publisher_metadata():
+    portable = load(MANIFESTS["agent-plugins"])
+    assert all(portable.get(key) for key in SHARED), portable
+    for host, path in MANIFESTS.items():
+        manifest = load(path)
+        for key in SHARED:
+            assert manifest.get(key) == portable[key], (host, key)
+    [entry] = load(MARKETPLACES["cursor"])["plugins"]
+    for key in SHARED:
+        assert entry.get(key) == portable[key], ("cursor marketplace", key)
 
 
 def test_the_cursor_marketplace_has_the_documented_fields():
