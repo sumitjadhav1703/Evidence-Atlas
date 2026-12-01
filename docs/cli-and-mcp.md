@@ -1,6 +1,6 @@
 # CLI reference and machine contract
 
-This page describes the `eatlas` command line as it is implemented on this branch: every command, option, output field, exit code and error code. It was written by hand from [`src/evidence_atlas/cli.py`](../src/evidence_atlas/cli.py) and the modules it calls, and is checked again in the final docs pass. The function names are the stable reference; line numbers drift, so this page avoids them. `eatlas schema cli` prints a generated summary of the same commands, options and codes. [MCP server](#mcp-server-eatlas-mcp) describes `eatlas mcp`, an opt-in Model Context Protocol server over standard input and output (spec task 4.2a); the work it does not cover yet is listed under [Planned](#planned-not-implemented).
+This page describes the `eatlas` command line as it is implemented on `main`: every command, option, output field, exit code and error code. It was written by hand from [`src/evidence_atlas/cli.py`](../src/evidence_atlas/cli.py) and the modules it calls, and is checked again in the final docs pass. The function names are the stable reference; line numbers drift, so this page avoids them. `eatlas schema cli` prints a generated summary of the same commands, options and codes. [MCP server](#mcp-server-eatlas-mcp) describes `eatlas mcp`, an opt-in Model Context Protocol server over standard input and output (spec task 4.2a); the work it does not cover yet is listed under [Planned](#planned-not-implemented).
 
 For the on-disk files these commands read and write, see [Storage and schemas](storage-and-schemas.md). For development commands, see [CONTRIBUTING.md](../CONTRIBUTING.md).
 
@@ -721,11 +721,10 @@ Hosts start one server process per session. Remove the entry (for Claude Code, `
 
 ## Planned (not implemented)
 
-Nothing in this section exists on this branch. It is tracked in [docs/todo.md](todo.md#still-to-do) and [docs/roadmap.md](roadmap.md#local-mcp-server).
+Nothing in this section exists on `main`. It is tracked in [docs/roadmap.md](roadmap.md#planned-waves-68) and [docs/todo.md](todo.md#follow-ups-from-wave-4).
 
 - `eatlas_job_status` and asynchronous runs: a collection runs to completion inside one `tools/call`, which blocks other requests until it ends. Progress notifications and cancellation are not implemented (Wave 6).
 - Collections larger than today's presets (more than 40 URLs, depth above 2, sharding, `confirm_scale`) (Wave 6).
 - Registration by `eatlas setup` (for example `eatlas setup --mcp`) and plugin-provided MCP servers, which would first need a change to [ADR 0004](adr/0004-zero-active-plugin-hooks.md) (Wave 7).
 - The stateless `2026-07-28` protocol revision (`server/discover` and per-request `_meta` versions). Clients that probe with `server/discover` get `-32601` and fall back to `initialize`.
 - Resource subscriptions, `listChanged` notifications, pagination cursors, `roots/list`, completion and logging.
-- Skill and plugin updates for MCP (correct `allowed-tools`, launcher fallbacks, every error code in the skill's `references/errors.md`) are spec task 4.2b, done separately.

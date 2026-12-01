@@ -264,7 +264,7 @@ The seed count depends on `--depth`, which is not in the file, so the schema can
 
 ### Known drift between schemas and code
 
-These differences exist on this branch. Task 4.1 aligned the seeds schema's URL case and lengths with the model (audit M22).
+These differences exist on `main`. Task 4.1 aligned the seeds schema's URL case and lengths with the model (audit M22).
 
 - **Seed count.** The schema allows 25 seeds at any depth; the code allows 25 only at depth 2 and 20 at the default depth. JSON Schema cannot see `--depth`, so this stays.
 - **Evidence required fields.** The schema requires `schema_version` and `untrusted`; the model fills defaults when they are missing.

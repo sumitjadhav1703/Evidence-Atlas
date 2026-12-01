@@ -1,8 +1,8 @@
 # Audit remediation to-do
 
-This page tracks progress on the [code audit](audit/evidence-atlas-audit.md), Waves 1–5. The [audit ledger](evidence/audit-ledger.md) has the per-finding detail, including the regression test and the failure observed before each fix. Each PR's evidence note is under [docs/evidence/](evidence/) (index: [docs/evidence/README.md](evidence/README.md)). Waves 6–8 (HTML5 engine, sharding and scaling, distributed crawl, installer and root plugin, market features) will get a fresh spec after Wave 5 lands; see [docs/roadmap.md](roadmap.md).
+This page tracks progress on the [code audit](audit/evidence-atlas-audit.md), Waves 1–5. The [audit ledger](evidence/audit-ledger.md) has the per-finding detail, including the regression test and the failure observed before each fix. Each PR's evidence note is under [docs/evidence/](evidence/) (index: [docs/evidence/README.md](evidence/README.md)). Waves 1–5 are complete. The follow-ups below stay open, and the Waves 6–8 upgrade tasks are listed in [docs/roadmap.md](roadmap.md#planned-waves-68).
 
-Last updated after PR #23 (`main` at `ebc39f3`): 1,462 offline tests passed, 14 skipped. The loopback suite passed 5.
+Last updated after PR #28 (task 4.2a): 1,675 offline tests passed and 19 skipped on macOS without PowerShell. The loopback suite passed 5.
 
 ## Progress
 
@@ -10,12 +10,12 @@ The audit lists 67 findings. Counts come from the Status column of the [audit le
 
 | Status | Count |
 | --- | --- |
-| Fixed | 54 |
+| Fixed | 64 |
 | Coverage added | 1 (H21) |
 | Not reproduced | 1 (M3) |
 | Deferred | 1 (H8) |
 | Partial | 0 (M28 is now fixed) |
-| Open | 10 (H12, M15–M18, M22, L8–L11) |
+| Open | 0 |
 
 ## Done
 
@@ -31,23 +31,20 @@ The audit lists 67 findings. Counts come from the Status column of the [audit le
 | #20 | 2.2 Self-healing doctor, pack, storage, models | H11, H13, M12, M13, M14, M21, L3, SH-02, SH-04, orphan clean-up, and the uninstall staging index |
 | #22 | 3.1 Paging performance and boundary-safe escaping | H10, M11, perf P0 items 1–2 (paging cache, linear page fitting) |
 | #23 | 3.2a Fetch, fuzzy and DOCX behavior | M2, M10, L7, F-05 (retries, circuit breaker, robots TTL), F-06 (DOCX fallback) |
+| #25 | 3.2b Pure performance refactors | Perf P0 items 3–6, P1 and P2, behavior-preserving |
+| #26 | 4.1 CLI machine contract and injection fencing | H12, M15, M16, M17, M18, M22, L10, L11 |
+| #27 | 4.2b Skills, plugin manifests and launchers | L8, L9, Section 9.C items 1–3 |
+| #28 | 4.2a Stdlib MCP server (`eatlas mcp`) | Section 9.B MCP server, REQ-5 |
+| This page | Final docs pass | Handbook re-verified against `main`, Waves 6–8 to-do added to the roadmap |
 
 ## Still to do
 
-Tasks that own different files can run in parallel.
+Every Wave 1–5 task has landed. What remains:
 
-| Spec task | Findings | Main files | Can run with |
-| --- | --- | --- | --- |
-| 3.2b Pure performance refactors | Remaining perf P0 items 3–6, P1 and P2 | `check.py`, `html_capture.py`, `crawl.py`, `pack.py`, `robots.py`, `frontier.py`, `anchors.py`, `docx_export.py`, `fetch.py`, `decode.py` | 4.1, if 3.2b leaves `render.py` and `paging.py` alone |
-| 4.1 CLI machine contract and injection fencing | H12, M15, M16, M17, M18, M22, L10, L11 | `cli.py`, `errors.py`, `render.py`, `paging.py`, `schemas/` | 3.2b |
-| 4.2 Stdlib MCP server, skills and plugin parity | L8, L9, MCP server | new `mcp_server.py`, skills, launchers, manifests | after 4.1 |
-| Final docs pass (after Wave 5 is green) | None: documentation | `docs/` handbook, `README.md` | after every task above |
+- the owner decisions and follow-ups below;
+- the upgrade work for Waves 6–8, whose to-do list is in [docs/roadmap.md](roadmap.md#planned-waves-68).
 
-Next batch: 3.2b and 4.1 together. 4.2 follows 4.1.
-
-The final docs pass re-verifies every handbook doc listed in [docs/README.md](README.md) against `main`, regenerates the CLI command and flag tables in [docs/cli-and-mcp.md](cli-and-mcp.md) from `src/evidence_atlas/cli.py`, updates the diagrams in [docs/architecture.md](architecture.md) and [docs/data-flow.md](data-flow.md), removes "Planned" labels for features that landed (and adds them for anything that did not), and runs the doc gates: `tests/test_docs_links.py`, `tests/test_repo_docs.py`, ruff, the full pytest suite and `tools/skill_scan.py`.
-
-## Documentation rule (applies to every remaining Wave 1–5 task)
+## Documentation rule (applies to every task PR)
 
 Each PR that changes behavior, a CLI or MCP contract, or the architecture updates the affected handbook docs in the same PR. Reviewers check that the docs match the code before approving. Describe only merged behavior as current; anything not yet on `main` is labeled "Planned" or stays in [docs/roadmap.md](roadmap.md).
 
@@ -73,7 +70,7 @@ Each PR that changes behavior, a CLI or MCP contract, or the architecture update
 - [ ] **R1 remainder**: an in-flight race keyed in `fetch.py` can still send two requests for one page, although the results merge into one source (see the [ledger](evidence/audit-ledger.md#findings-raised-in-review)).
 - [x] Task 2.2 (PR #20): `.eatlas-uninstall-*` staging folders keep an `index.json` of original paths, and `doctor` and `uninstall` report leftover staging folders.
 - [ ] Still open after task 2.2: on POSIX, restore staged files with a no-replace move (`os.link` plus `unlink`). `_Staging.restore` in `uninstall.py` still checks for an existing file and then calls `os.rename`. Planning still runs before the install lock is taken.
-- [ ] Task 4.1: list `style_scan_capped` in the MANIFEST warnings (`render.py`).
+- [x] Task 4.1 (PR #26): `style_scan_capped` is listed in the MANIFEST warnings (`render.py`).
 - [ ] HTML hiding that is still not detected:
   - compound, descendant, tag and attribute `<style>` selectors;
   - `<dialog>` without `open`;
@@ -107,17 +104,33 @@ These predate the audit. The full notes, with the exact commands and file paths,
 
 Writing the handbook against `main` at `059639c` turned up these mismatches. Each is listed under the task that should fix it. The handbook describes current behavior and links here.
 
-- [ ] **Task 4.1 (M15):** `capture --max-bytes` accepts up to 5,242,880, but URL capture and `collect` are capped at 5,000,000 by `crawl.Settings`.
-- [ ] **Task 4.1:** `show --json` returns escaped text and `read --json` returns raw text. The `evidence-atlas` skill tells agents to copy quotes from `show --json`.
-- [ ] **Task 4.1 (M17):** `pack`, `read`, `show` and `export` never emit JSON errors, even with `--json`.
-- [ ] **Task 4.1 (M22):** schema drift in `schemas/seeds.schema.json`:
+- [x] **Task 4.1 (M15):** `capture --max-bytes` accepts up to 5,242,880, but URL capture and `collect` are capped at 5,000,000 by `crawl.Settings`.
+- [x] **Task 4.1:** `show --json` returns escaped text and `read --json` returns raw text. The `evidence-atlas` skill tells agents to copy quotes from `show --json`.
+- [x] **Task 4.1 (M17):** `pack`, `read`, `show` and `export` never emit JSON errors, even with `--json`.
+- [x] **Task 4.1 (M22):** schema drift in `schemas/seeds.schema.json`:
   - The URL pattern is case-sensitive, while the model is case-insensitive.
   - There are no length limits for `url` (8,192 in the model) or `why` (4,000).
   - Up to 25 seeds are allowed at any depth, while the code allows 25 only at depth 2.
   - `evidence.schema.json` requires `schema_version` and `untrusted`, which the model defaults. Some model-only rules have no schema form.
-- [ ] **Task 4.1 or 4.2:** the cursor does not encode `--max-tokens`, but the skill reference `references/schema.md` says to keep the same token budget. A `read --json` cursor fails in human-mode `read` and in `show`.
-- [ ] **Task 4.2:** setup's `UV_MISSING` `next_action` is a `curl … | sh` installer command. Agents must show it to the user and never run it. Consider wording it as a link to the uv install page.
-- [ ] **Task 4.1:** `eatlas pack` overwrites `REPORT_TEMPLATE.md`, while `doctor --fix` keeps an existing one. Decide on one rule.
+- [x] **Task 4.1 or 4.2:** the cursor does not encode `--max-tokens`, but the skill reference `references/schema.md` says to keep the same token budget. A `read --json` cursor fails in human-mode `read` and in `show`.
+- [ ] **Task 4.2 (partly done in PR #27):** setup's `UV_MISSING` `next_action` is still a `curl … | sh` installer command (`_uv_missing` in `setup.py`). Both skills and `references/errors.md` now tell agents to show the uv install page and never run it. Changing `next_action` itself to a link is still open.
+- [x] **Task 4.1:** `eatlas pack` overwrites `REPORT_TEMPLATE.md`, while `doctor --fix` keeps an existing one. Decide on one rule.
 - [ ] **Doctor:** doctor and uninstall recognize `<64 hex>.json` cache entries, but nothing writes them.
 - [ ] **Fetch:** `fetch.USER_AGENT` hardcodes version `/0.1` and a lowercase repository URL.
 - [ ] **Models:** `render_required` is declared in `models.Outcome` but never produced.
+
+The checked items above were closed by PR #26 (task 4.1) and PR #27 (task 4.2b): M15, M17 and M22 are FIXED in the [ledger](evidence/audit-ledger.md); `show --json` returns raw `text` plus `display_text`; `references/schema.md` documents that the cursor is bound to the pack digest, selectors and cutting mode and that `--max-tokens` may change between pages; and `pack` keeps an edited `REPORT_TEMPLATE.md`.
+
+## Follow-ups from Wave 4
+
+Raised by the independent reviews of tasks 4.2a and 4.2b (see [wave-4-task-2a.md](evidence/wave-4-task-2a.md#independent-review-fixes-2026-12-01) and [wave-4-task-2b.md](evidence/wave-4-task-2b.md#independent-review-fixes-2026-12-01)). None blocks use.
+
+- [ ] **MCP batches:** `2025-03-26` is negotiated, and that revision requires servers to accept JSON-RPC batches, but `mcp_server.py` refuses every batch with `-32600`, including a batch of only notifications. Either process each element and reply with an array, or stop negotiating `2025-03-26`.
+- [ ] **MCP line limit:** a line of exactly 8 MiB is accepted with `\n` but refused with `\r\n`, while `docs/cli-and-mcp.md` says the line ending does not count.
+- [ ] **MCP error envelope and the spec:** the server uses `details.param`, where the original spec names `details.field`, and nests `call_template` under `details`. `INVALID_INPUT` errors (for example `Depth 0 permits at most 8 seeds`) get no `call_template`. Record the choice in ADR 0003, or align the code.
+- [ ] **MCP `out` paths:** an absolute `out` can create a pack folder anywhere in home (for example `~/.ssh` when it does not exist). The pack files are inert. Consider limiting absolute `out` to the runs folder, and checking containment before resolving links so `UNSAFE_PATH` messages don't show resolved link targets.
+- [ ] **`eatlas_job_status`:** not implemented. Collection runs to completion inside one `tools/call`. Planned with Wave 6.3.
+- [ ] **`run.ps1` shims:** on Windows the PATH lookup finds only `eatlas.exe`, so an `eatlas.cmd` or `eatlas.bat` shim is not found. uv installs `eatlas.exe`; revisit if another installer ships a shim.
+- [ ] **Antigravity starter prompt:** `/eatlas-research …` was not tried in a real Antigravity session.
+- [ ] **Flaky timing test:** `test_m2_citations.py::test_c1_many_unclosed_comments_stay_linear` allows 5 s and took 5.3 s on a `macos-15-intel` CI runner (PR #27). Make the bound relative to a baseline, or raise it.
+- [ ] **CI capacity:** `macos-latest` (arm64) jobs were cancelled with "The job was not acquired by Runner of type hosted" during PR #27. Rerun the failed jobs when this happens; it is not a test failure.
