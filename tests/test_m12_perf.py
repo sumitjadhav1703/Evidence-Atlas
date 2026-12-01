@@ -19,10 +19,18 @@ from urllib.parse import quote
 import pytest
 from yarl import URL
 
-from evidence_atlas import anchors, capture, check, frontier, html_capture, robots
+from evidence_atlas import (
+    anchors,
+    capture,
+    check,
+    docx_export,
+    frontier,
+    html_capture,
+    robots,
+)
 from evidence_atlas import decode as decode_module
 from evidence_atlas.capture import capture_source
-from evidence_atlas.models import Evidence, Limits
+from evidence_atlas.models import Block, Evidence, Limits, TableSpan
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXED_TIME = "2025-05-11T12:30:00Z"
@@ -860,3 +868,136 @@ def test_decode_matches_the_reference(monkeypatch: pytest.MonkeyPatch) -> None:
         lambda decoded: decoded.replace("\r\n", "\n").replace("\r", "\n"),
     )
     assert current == run()
+
+
+# --- docx_export.py ---------------------------------------------------------------
+
+
+def _reference_grid_size(cells, remaining):
+    rows = columns = 0
+    occupied = set()
+    previous = (0, 0)
+    for block in cells:
+        spans = block.spans
+        start = (spans.row, spans.col)
+        if start <= previous:
+            return None
+        previous = start
+        last_row = spans.row + spans.rowspan - 1
+        last_col = spans.col + spans.colspan - 1
+        rows, columns = max(rows, last_row), max(columns, last_col)
+        if (
+            columns > docx_export._MAX_TABLE_COLUMNS
+            or rows > docx_export._MAX_TABLE_ROWS
+            or rows * columns > min(docx_export._MAX_TABLE_CELLS, remaining)
+        ):
+            return None
+        for row in range(spans.row, last_row + 1):
+            for col in range(spans.col, last_col + 1):
+                if (row, col) in occupied:
+                    return None
+                occupied.add((row, col))
+    return rows, columns
+
+
+def _random_cells(randomizer: random.Random) -> list:
+    """Table cells: half laid out without overlap, half with random spans."""
+    tidy = randomizer.random() < 0.5
+    cells = []
+    row = col = 1
+    for index in range(randomizer.randint(1, 40)):
+        if tidy:
+            rowspan = randomizer.choice([1, 1, 1, 2]) if col == 1 else 1
+            colspan = randomizer.choice([1, 1, 2])
+            if col + colspan - 1 > 6 or randomizer.random() < 0.2:
+                row, col = row + 1, 1
+        else:
+            rowspan = randomizer.choice([1, 1, 1, 2, 3, 300])
+            colspan = randomizer.choice([1, 1, 1, 2, 4, 17])
+            if randomizer.random() < 0.3:
+                row += randomizer.choice([0, 1, 1, 2])
+                col = randomizer.randint(1, 5)
+            else:
+                col += randomizer.choice([0, 1, 1, 1, 2, 3])
+        cells.append(
+            Block(
+                id=f"B{index + 1}",
+                type="table_cell",
+                text=f"cell {index}",
+                normalized_text_sha256="0" * 64,
+                table_id=1,
+                spans=TableSpan(
+                    row=row,
+                    col=col,
+                    rowspan=rowspan,
+                    colspan=colspan,
+                    header=randomizer.random() < 0.2,
+                ),
+            )
+        )
+        if tidy:
+            col += colspan
+    return cells
+
+
+def test_grid_size_matches_the_reference() -> None:
+    randomizer = random.Random(3_2_11)
+    outcomes = Counter()
+    for _ in range(20_000):
+        cells = _random_cells(randomizer)
+        remaining = randomizer.choice([8192, 2048, 40, 4])
+        expected = _reference_grid_size(cells, remaining)
+        assert docx_export._grid_size(cells, remaining) == expected
+        outcomes[expected is None] += 1
+    assert outcomes[True] > 1000 and outcomes[False] > 1000
+
+
+def test_docx_bytes_match_the_two_pass_export(corpus_evidence: Evidence) -> None:
+    randomizer = random.Random(3_2_12)
+    packs = [
+        Evidence(
+            created_at=FIXED_TIME,
+            limits=Limits(max_bytes=5_000_000, caps_applied=[]),
+            sources=[source.model_copy(update={"id": "S1"})],
+        )
+        for source in corpus_evidence.sources
+    ]
+    for _ in range(30):
+        source = corpus_evidence.sources[0].model_copy(
+            update={"id": "S1", "blocks": _random_cells(randomizer)}
+        )
+        packs.append(
+            Evidence(
+                created_at=FIXED_TIME,
+                limits=Limits(max_bytes=5_000_000, caps_applied=[]),
+                sources=[source],
+            )
+        )
+    for pack in packs:
+        single = docx_export.evidence_docx(pack)
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(docx_export, "_stable_zip", docx_export._rezip)
+            assert docx_export.evidence_docx(pack) == single
+
+
+def test_docx_export_writes_the_archive_once(
+    corpus_evidence: Evidence, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import zipfile
+
+    opened = Counter()
+    original = zipfile.ZipFile.__init__
+
+    def counting(self, file, mode="r", *args, **kwargs):
+        opened[mode] += 1
+        original(self, file, mode, *args, **kwargs)
+
+    monkeypatch.setattr(zipfile.ZipFile, "__init__", counting)
+    pack = Evidence(
+        created_at=FIXED_TIME,
+        limits=Limits(max_bytes=5_000_000, caps_applied=[]),
+        sources=[corpus_evidence.sources[0]],
+    )
+    docx_export.evidence_docx(pack)
+    # The template is read once; the output archive is written once, never reread.
+    assert opened["w"] == 1

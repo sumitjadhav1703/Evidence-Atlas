@@ -9,6 +9,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 from docx import Document
 from docx.document import Document as WordDocument
 from docx.exceptions import InvalidSpanError
+from docx.opc.pkgwriter import PackageWriter
 from docx.text.paragraph import Paragraph
 from docx.text.run import Run
 
@@ -135,7 +136,11 @@ def _metadata(document: WordDocument, source: Source) -> None:
 
 def _grid_size(cells: list[Block], remaining: int) -> tuple[int, int] | None:
     rows = columns = 0
-    occupied: set[tuple[int, int]] = set()
+    # Cells arrive in strictly increasing (row, col) order, so an earlier cell
+    # covering a column overlaps a new one exactly when it ends at or below
+    # the new cell's first row. Keeping each column's last covered row is
+    # enough to find every overlap.
+    bottom = [0] * (_MAX_TABLE_COLUMNS + 1)
     previous = (0, 0)
     for block in cells:
         spans = block.spans
@@ -153,11 +158,10 @@ def _grid_size(cells: list[Block], remaining: int) -> tuple[int, int] | None:
             or rows * columns > min(_MAX_TABLE_CELLS, remaining)
         ):
             return None
-        for row in range(spans.row, last_row + 1):
-            for col in range(spans.col, last_col + 1):
-                if (row, col) in occupied:
-                    return None
-                occupied.add((row, col))
+        for col in range(spans.col, last_col + 1):
+            if bottom[col] >= spans.row:
+                return None
+            bottom[col] = last_row
     return rows, columns
 
 
@@ -233,10 +237,56 @@ def evidence_docx(evidence: Evidence) -> bytes:
             for block in cells:
                 _paragraph(document, source.id, block)
 
+    return _stable_zip(document)
+
+
+class _StableWriter:
+    """python-docx's ZIP part writer, with fixed member metadata.
+
+    python-docx stamps members with the wall clock and the host system. Each
+    member here gets the 1980-01-01 default time and the MS-DOS system, so
+    equal documents give equal bytes on every machine.
+    """
+
+    def __init__(self, stream: BytesIO) -> None:
+        self._archive = ZipFile(stream, "w")
+
+    def write(self, pack_uri, blob: bytes) -> None:
+        entry = ZipInfo(pack_uri.membername)
+        entry.create_system = 0
+        self._archive.writestr(entry, blob, compress_type=ZIP_DEFLATED)
+
+    def close(self) -> None:
+        self._archive.close()
+
+
+def _stable_zip(document: WordDocument) -> bytes:
+    """Serialize ``document`` once, as ``_rezip`` of its default save would."""
+    package = document.part.package
+    steps = [
+        getattr(PackageWriter, name, None)
+        for name in ("_write_content_types_stream", "_write_pkg_rels", "_write_parts")
+    ]
+    if not all(callable(step) for step in steps):
+        return _rezip(document)  # a python-docx without these writer steps
+    # The steps of OpcPackage.save, with the stable writer in place of its own.
+    for part in package.parts:
+        part.before_marshal()
+    stream = BytesIO()
+    writer = _StableWriter(stream)
+    content_types, package_rels, parts = steps
+    content_types(writer, package.parts)
+    package_rels(writer, package.rels)
+    parts(writer, package.parts)
+    writer.close()
+    return stream.getvalue()
+
+
+def _rezip(document: WordDocument) -> bytes:
+    """Save with python-docx, then rewrite every member with stable metadata."""
     stream = BytesIO()
     document.save(stream)
     stable = BytesIO()
-    # python-docx stamps ZIP members with the wall clock by default.
     with ZipFile(stream) as original, ZipFile(stable, "w") as archive:
         for name in original.namelist():
             entry = ZipInfo(name)
