@@ -41,5 +41,5 @@ if ($Target) {
     & $Target @args
     exit $LASTEXITCODE
 }
-[Console]::Error.WriteLine('{"code":"CLI_MISSING","message":"The eatlas executable was not found.","retryable":false,"next_action":"Install the CLI with uv tool install evidence-atlas==0.1.0, then retry."}')
+[Console]::Error.WriteLine('{"code":"CLI_MISSING","message":"The eatlas executable was not found.","retryable":false,"details":null,"next_action":"Install the CLI with uv tool install evidence-atlas==0.1.0, then retry."}')
 exit 5

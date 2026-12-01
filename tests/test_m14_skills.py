@@ -230,6 +230,17 @@ def test_uv_missing_guidance_shows_the_install_page_and_runs_nothing():
         assert "Never run an installer yourself." in body
 
 
+@pytest.mark.parametrize("skill", sorted(ALLOWED_TOOLS))
+def test_exit_5_row_never_follows_next_action_unconditionally(skill):
+    # doctor --json can return the uv installer as next_action (UV_MISSING), so the
+    # exit-5 row must scope next_action and route UV_MISSING to the install page.
+    _, body = frontmatter(skill)
+    row = exit_rows(body)["5"]
+    assert not re.search(r"(?i)^follow `next_action`", row), row
+    assert "installs nothing" in row, row
+    assert "`UV_MISSING`" in row and UV_PAGE in row, row
+
+
 PIPE_TO_SHELL = re.compile(r"\|\s*(?:sudo\s+)?(?:sh|bash|zsh|iex|Invoke-Expression)\b")
 
 

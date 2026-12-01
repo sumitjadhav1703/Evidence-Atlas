@@ -115,3 +115,18 @@ Checked and left unchanged:
 - The PowerShell launcher, both behaviorally and on Windows, because no PowerShell is installed here. CI runs the 5 PowerShell tests.
 - End-to-end skill use in any host. Whether Claude Code applies the new `allowed-tools` grants was checked against its documentation only.
 - Codex handling of the new `openai.yaml` and of the extra `.codex-plugin/plugin.json` fields (`codex` was not run).
+
+## Independent review fixes (2026-12-01)
+
+The independent review is in `semantic-review/2026-12-01-pr-wave4-task2b-skills.md`, outside the repository. It requested changes for one blocking item:
+
+- **Blocking: exit 5 row.** Both skills said "Follow `next_action` or run `eatlas doctor --json`". On a machine without uv, `doctor --json` returns the uv installer piped into a shell as `next_action`, which contradicts "Never run an installer yourself". The new regression `test_exit_5_row_never_follows_next_action_unconditionally[both]` failed first with `AssertionError: Follow \`next_action\` or run \`eatlas doctor --json\`.` The row now runs `doctor --json`, runs a `next_action` only if it stays within the user's request and installs nothing, and sends `UV_MISSING` to the uv installation page.
+- **Non-blocking, fixed:**
+  - Both launchers' `CLI_MISSING` object now carries `"details":null`, matching the CLI envelope in `references/errors.md`. `test_a_non_executable_candidate_is_skipped` failed first with `KeyError: 'details'`.
+  - The Antigravity starter prompt now begins `/eatlas-research`, because the skill sets `disable-model-invocation: true`.
+- **Non-blocking, kept:** on Windows, `run.ps1` looks up only `eatlas.exe` on PATH, so an `eatlas.cmd` shim is not found. uv tool installs `eatlas.exe`, and `test_l8_run_ps1_uses_only_eatlas_exe_on_windows` pins this choice.
+- **Non-blocking, deferred:**
+  - The stale `docs/cli-and-mcp.md` "Planned" bullet and the `docs/todo.md` rows move to the final docs pass, so this PR doesn't conflict with task 4.2a's edits to those files.
+  - The second review left the Antigravity prompt-loading behavior untested (`agy` was not run).
+
+Gates after the fixes: ruff check and ruff format clean, offline suite 1646 passed and 19 skipped, `skill_scan` PASS, and `git diff --check` clean.

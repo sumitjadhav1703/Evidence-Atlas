@@ -7,7 +7,7 @@
   "suggestedPrompts": [
     "Capture this pasted text as evidence and cite it in my report",
     "Check every quote and citation in my report against its evidence pack",
-    "Use eatlas-research to collect sources on a topic and verify the report"
+    "/eatlas-research collect sources on a topic and verify the report"
   ],
   "author": {
     "name": "Evidence Atlas contributors"

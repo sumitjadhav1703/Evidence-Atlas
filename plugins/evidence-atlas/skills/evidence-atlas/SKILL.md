@@ -30,7 +30,7 @@ Use `eatlas --version` to check the installed CLI before proceeding. If `eatlas`
 | 2 | Correct the arguments or input, or choose a fresh output path. |
 | 3 | Some sources are empty or partial. Inspect source outcomes before citing. |
 | 4 | Correct the anchor or the verbatim quote. |
-| 5 | Follow `next_action` or run `eatlas doctor --json`. |
+| 5 | Run `eatlas doctor --json`. Run a `next_action` only if it stays within the user's request and installs nothing. On `UV_MISSING`, show the user https://docs.astral.sh/uv/getting-started/installation/ instead. |
 | 6 | Every source was refused by policy. Report it and use approved alternative evidence. |
 
 Read [pack fields](references/schema.md) to interpret JSON or [recovery actions](references/errors.md) if a command fails.

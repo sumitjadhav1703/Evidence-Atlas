@@ -31,7 +31,7 @@ Take the topic and optional depth from the user's explicit invocation. In Claude
 | 2 | Correct the arguments or seeds, or choose a fresh output path. |
 | 3 | Some sources are empty or partial. Report the gaps before citing. |
 | 4 | Correct the anchor or the verbatim quote. |
-| 5 | Follow `next_action` or run `eatlas doctor --json`. |
+| 5 | Run `eatlas doctor --json`. Run a `next_action` only if it stays within the user's request and installs nothing. On `UV_MISSING`, show the user https://docs.astral.sh/uv/getting-started/installation/ instead. |
 | 6 | Every source was refused by policy. Report it and ask for approved alternatives. |
 
 See [source selection](references/source-selection.md) for approval boundaries and useful seed choices, [pack fields](../evidence-atlas/references/schema.md) for the JSON, and [recovery actions](../evidence-atlas/references/errors.md) if a command fails.

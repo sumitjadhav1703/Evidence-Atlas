@@ -14,5 +14,5 @@ for bin in "${XDG_BIN_HOME:-}" "${HOME:+$HOME/.local/bin}"; do
         exec "$bin/eatlas" "$@"
     fi
 done
-printf '%s\n' '{"code":"CLI_MISSING","message":"The eatlas executable was not found.","retryable":false,"next_action":"Install the CLI with uv tool install evidence-atlas==0.1.0, then retry."}' >&2
+printf '%s\n' '{"code":"CLI_MISSING","message":"The eatlas executable was not found.","retryable":false,"details":null,"next_action":"Install the CLI with uv tool install evidence-atlas==0.1.0, then retry."}' >&2
 exit 5
