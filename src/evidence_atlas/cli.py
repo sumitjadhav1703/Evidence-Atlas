@@ -554,8 +554,13 @@ def _param_spec(param: click.Parameter) -> dict:
 def _cli_spec(ctx: click.Context) -> dict:
     root = ctx.find_root().command
     assert isinstance(root, click.Group)
+    from .mcp_server import PROTOCOL_VERSIONS, TOOL_NAMES
+
     commands = []
     for name in root.list_commands(ctx):
+        if name == "mcp":
+            # A protocol server, not a --json command: described under "mcp".
+            continue
         command = root.get_command(ctx, name)
         assert command is not None
         params = [param for param in command.params if param.name != "help"]
@@ -591,6 +596,13 @@ def _cli_spec(ctx: click.Context) -> dict:
             {"code": code, "exit_codes": list(exits), "meaning": meaning}
             for code, exits, meaning in ERROR_CODES
         ],
+        "mcp": {
+            "command": "eatlas mcp",
+            "transport": "stdio",
+            "framing": "newline-delimited JSON-RPC 2.0, UTF-8",
+            "protocol_versions": list(PROTOCOL_VERSIONS),
+            "tools": list(TOOL_NAMES),
+        },
     }
 
 
@@ -617,9 +629,24 @@ def _capture_destination(out: Path | None) -> Path:
         return profile.runs / f"run-{uuid4().hex[:12]}"
 
 
-def _bad_parameter(name: str, message: str) -> click.BadParameter:
-    ctx = click.get_current_context()
-    param = next(param for param in ctx.command.params if param.name == name)
+def _bad_parameter(name: str, message: str) -> Exception:
+    """A usage error for one parameter of the running command.
+
+    Outside a Click command (the MCP server calls the same helpers) it is an
+    ``INVALID_ARGUMENTS`` problem naming the parameter instead.
+    """
+    ctx = click.get_current_context(silent=True)
+    params = ctx.command.params if ctx is not None else []
+    param = next((param for param in params if param.name == name), None)
+    if ctx is None or param is None:
+        from .errors import InputProblem
+
+        return InputProblem(
+            "INVALID_ARGUMENTS",
+            message,
+            "Correct the arguments and retry.",
+            details={"param": name},
+        )
     return click.BadParameter(message, ctx=ctx, param=param)
 
 
@@ -681,10 +708,6 @@ def capture(
     machine: bool,
 ) -> None:
     """Capture a URL, local file, or standard input (-)."""
-    from .capture import CAP_DIAGNOSTICS, capture_source, captured_at
-    from .models import Evidence, Limits
-    from .pack import create
-
     if resume is not None:
         if any(
             (
@@ -703,26 +726,13 @@ def capture(
     if input_source is None:
         raise click.UsageError("Provide a URL, local file, stdin (-), or --resume")
     if input_source.lower().startswith(("http://", "https://")):
-        from .crawl import Seed, Settings
-
-        if max_bytes is not None and max_bytes > _MAX_FETCH_BYTES:
-            raise _bad_parameter(
-                "max_bytes",
-                f"{max_bytes:,} is above the {_MAX_FETCH_BYTES:,}-byte limit "
-                "for URL capture.",
-            )
-        settings = Settings(
-            mode="capture",
-            seeds=[Seed(url=input_source, why="")],
-            topic="",
-            depth=0,
-            max_urls=1,
-            max_bytes=max_bytes or _MAX_FETCH_BYTES,
-            scope="seeds-only",
+        settings = _url_capture_settings(
+            input_source,
+            format_name=format_name,
             allow_http=allow_http,
             high_recall=high_recall,
-            format_name=format_name,
             keep_raw=keep_raw,
+            max_bytes=max_bytes,
         )
         _capture_url(_capture_destination(out), settings, machine)
         return
@@ -744,6 +754,37 @@ def capture(
         title = path.name
         if format_name is None and path.suffix.lower() in {".html", ".htm"}:
             format_name = "html"
+
+    run, evidence = _capture_bytes(
+        data,
+        title=title,
+        format_name=format_name,
+        max_bytes=max_bytes,
+        high_recall=high_recall,
+        keep_raw=keep_raw,
+        out=out,
+    )
+    _finish_capture(run, evidence, machine)
+
+
+def _capture_bytes(
+    data: bytes,
+    *,
+    title: str,
+    format_name: str | None,
+    max_bytes: int,
+    high_recall: bool,
+    keep_raw: bool,
+    out: Path | None,
+):
+    """Capture up to ``max_bytes`` of ``data`` (read as ``max_bytes + 1``) as S1.
+
+    Shared by file and stdin capture and by the MCP server's inline and file
+    capture. Returns the published run path and its evidence.
+    """
+    from .capture import CAP_DIAGNOSTICS, capture_source, captured_at
+    from .models import Evidence, Limits
+    from .pack import create
 
     stamp = captured_at()
     capped = len(data) > max_bytes
@@ -767,13 +808,51 @@ def capture(
         sources=[source],
     )
     run = create(_capture_destination(out), evidence, raw=data if keep_raw else None)
-    _finish_capture(run, evidence, machine)
+    return run, evidence
+
+
+def _url_capture_settings(
+    url: str,
+    *,
+    format_name: str | None,
+    allow_http: bool,
+    high_recall: bool,
+    keep_raw: bool,
+    max_bytes: int | None,
+):
+    """The one-seed, depth-0 collection settings of a URL capture."""
+    from .crawl import Seed, Settings
+
+    if max_bytes is not None and max_bytes > _MAX_FETCH_BYTES:
+        raise _bad_parameter(
+            "max_bytes",
+            f"{max_bytes:,} is above the {_MAX_FETCH_BYTES:,}-byte limit "
+            "for URL capture.",
+        )
+    return Settings(
+        mode="capture",
+        seeds=[Seed(url=url, why="")],
+        topic="",
+        depth=0,
+        max_urls=1,
+        max_bytes=max_bytes or _MAX_FETCH_BYTES,
+        scope="seeds-only",
+        allow_http=allow_http,
+        high_recall=high_recall,
+        format_name=format_name,
+        keep_raw=keep_raw,
+    )
+
+
+def _run_collection(run: Path, settings, mode: str):
+    """Run (or, with ``settings`` None, resume) a collection through crawl.collect."""
+    from .crawl import collect
+
+    return asyncio.run(collect(run, settings, mode=mode))
 
 
 def _capture_url(run: Path, settings, machine: bool) -> None:
-    from .crawl import collect
-
-    run, evidence = asyncio.run(collect(run, settings, mode="capture"))
+    run, evidence = _run_collection(run, settings, "capture")
     _finish_capture(run, evidence, machine)
 
 
@@ -891,9 +970,8 @@ def collect(
     machine: bool,
 ) -> None:
     """Collect approved seeds and bounded topic-relevant links."""
-    from .crawl import Seed, Settings, exit_status, preset_urls
+    from .crawl import Seed, exit_status
     from .crawl import collect as run_collection
-    from .render import evidence_warnings
 
     if resume is not None:
         if any(
@@ -928,15 +1006,13 @@ def collect(
             approved = _read_seeds(seeds)
         else:
             approved = [Seed(url=url, why="") for url in urls]
-        level = _DEPTHS[depth or "standard"]
-        settings = Settings(
-            mode="collect",
-            seeds=approved,
-            topic=topic.strip(),
-            depth=level,
-            max_urls=max_urls or preset_urls(level),
-            max_bytes=max_bytes or _MAX_FETCH_BYTES,
-            scope=scope or "same-domain",
+        settings = _collect_settings(
+            approved,
+            topic=topic,
+            depth=_DEPTHS[depth or "standard"],
+            max_urls=max_urls,
+            max_bytes=max_bytes,
+            scope=scope,
             allow_http=allow_http,
             high_recall=high_recall,
         )
@@ -957,27 +1033,61 @@ def collect(
             return
         assert out is not None
         run, evidence = asyncio.run(run_collection(out, settings, mode="collect"))
-    counts = dict(
-        sorted(Counter(source.outcome for source in evidence.sources).items())
-    )
-    suspected = [source.id for source in evidence.sources if source.injection_suspected]
+    result = _collect_result(run, evidence)
     if _as_json(machine):
-        _write_json(
-            {
-                "run": str(run),
-                "counts": counts,
-                "injection_suspected": bool(suspected),
-                "suspected_sources": suspected,
-                "caps_applied": list(evidence.limits.caps_applied),
-                "warnings": evidence_warnings(evidence),
-            }
-        )
+        _write_json(result)
     else:
+        counts = result["counts"]
         click.echo(
             f"{run} ({', '.join(f'{count} {outcome}' for outcome, count in counts.items())})"
         )
     if status := exit_status(evidence):
         raise click.exceptions.Exit(status)
+
+
+def _collect_settings(
+    approved: list,
+    *,
+    topic: str,
+    depth: int,
+    max_urls: int | None,
+    max_bytes: int | None,
+    scope: str | None,
+    allow_http: bool,
+    high_recall: bool,
+):
+    """The settings of a new collection, with the CLI defaults filled in."""
+    from .crawl import Settings, preset_urls
+
+    return Settings(
+        mode="collect",
+        seeds=approved,
+        topic=topic.strip(),
+        depth=depth,
+        max_urls=max_urls or preset_urls(depth),
+        max_bytes=max_bytes or _MAX_FETCH_BYTES,
+        scope=scope or "same-domain",
+        allow_http=allow_http,
+        high_recall=high_recall,
+    )
+
+
+def _collect_result(run: Path, evidence) -> dict:
+    """The collect --json result for a published collection."""
+    from .render import evidence_warnings
+
+    counts = dict(
+        sorted(Counter(source.outcome for source in evidence.sources).items())
+    )
+    suspected = [source.id for source in evidence.sources if source.injection_suspected]
+    return {
+        "run": str(run),
+        "counts": counts,
+        "injection_suspected": bool(suspected),
+        "suspected_sources": suspected,
+        "caps_applied": list(evidence.limits.caps_applied),
+        "warnings": evidence_warnings(evidence),
+    }
 
 
 @main.command()
@@ -1105,6 +1215,14 @@ def _read_report(name: str) -> str:
                     "Pass the report file itself, or pipe it with eatlas check -.",
                 )
             data = stream.read(limit + 1)
+    return _report_text(data)
+
+
+def _report_text(data: bytes) -> str:
+    """Decode report bytes as UTF-8 (BOM ignored), refusing reports over the cap."""
+    from .errors import InputProblem
+
+    limit = _MAX_REPORT_BYTES
     if len(data) > limit:
         raise InputProblem(
             "REPORT_TOO_LARGE",
@@ -1189,9 +1307,24 @@ def export(run: Path, kind: str, machine: bool) -> None:
     into the pack. With --json, md and docx are written into the pack and
     only {path, kind, bytes} is printed. A pipe never changes the output.
     """
+    from .storage import atomic_write
+
+    _, path, data = _export_content(run, kind)
+    # Only an explicit --json selects metadata output (audit H12).
+    if (machine or kind == "docx") and kind != "json":
+        atomic_write(path, data)
+    if machine:
+        _write_json({"path": str(path), "kind": kind, "bytes": len(data)})
+    elif kind == "docx":
+        click.echo(path)
+    else:
+        click.echo(data, nl=False)
+
+
+def _export_content(run: Path, kind: str):
+    """The loaded evidence, the in-pack export path and the bytes for ``kind``."""
     from .pack import load
     from .render import evidence_markdown
-    from .storage import atomic_write
 
     run, evidence, canonical = load(run)
     path = run / f"evidence.{kind}"
@@ -1203,12 +1336,19 @@ def export(run: Path, kind: str, machine: bool) -> None:
         data = evidence_markdown(evidence).encode("utf-8")
     else:
         data = canonical
-    # Only an explicit --json selects metadata output (audit H12).
-    if (machine or kind == "docx") and kind != "json":
-        atomic_write(path, data)
-    if machine:
-        _write_json({"path": str(path), "kind": kind, "bytes": len(data)})
-    elif kind == "docx":
-        click.echo(path)
-    else:
-        click.echo(data, nl=False)
+    return evidence, path, data
+
+
+@main.command()
+def mcp() -> None:
+    """Serve MCP over stdio for an agent host (opt-in; see docs/cli-and-mcp.md).
+
+    Reads newline-delimited JSON-RPC 2.0 on standard input and writes only
+    JSON-RPC messages on standard output. Diagnostics go to standard error.
+    Exits when standard input closes.
+    """
+    from .mcp_server import run_stdio
+
+    status = run_stdio()
+    if status:
+        raise click.exceptions.Exit(status)

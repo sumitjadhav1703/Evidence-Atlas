@@ -1,6 +1,6 @@
 # ADR 0003 — Standard-library MCP server for `eatlas mcp`
 
-**Status** Proposed. Not implemented. This decision is for spec task 4.2 in [docs/todo.md](../todo.md#still-to-do), which runs after task 4.1. There is no `eatlas mcp` subcommand in `src/evidence_atlas/cli.py` and no `mcp_server.py` on this branch.
+**Status** Accepted. Implemented by spec task 4.2a on branch `fix/wave4-task2a-mcp` (pull request to be linked when it is opened; evidence in [wave-4-task-2a.md](../evidence/wave-4-task-2a.md)): `src/evidence_atlas/mcp_server.py` and the `eatlas mcp` subcommand in `src/evidence_atlas/cli.py`. The contract is in [docs/cli-and-mcp.md](../cli-and-mcp.md#mcp-server-eatlas-mcp).
 
 ## Context
 
@@ -17,22 +17,22 @@ Constraints from the code on this branch:
 
 ## Decision
 
-Proposed: implement `eatlas mcp` as a JSON-RPC 2.0 server over STDIO in a new module, `src/evidence_atlas/mcp_server.py`, using only the standard library. It would:
+Implement `eatlas mcp` as a JSON-RPC 2.0 server over STDIO in a new module, `src/evidence_atlas/mcp_server.py`, using only the standard library. It:
 
-- Call the same functions the CLI calls, so validation, limits, network policy and storage containment stay in one place.
-- Expose tools for the core commands with full input schemas in `tools/list`, one paired prompt per tool through `prompts/list` and `prompts/get`, and a fallback tool that returns a tool's prompt.
-- Expose pack files as resources under `eatlas://run/{id}/...`, confined to `setup.Profile.current().runs`, and reject path traversal.
-- Mark results that carry captured text as untrusted.
-- Add no runtime dependency.
+- Calls the same functions the CLI calls, so validation, limits, network policy and storage containment stay in one place. Where a command's logic sat inline in `cli.py`, it moved into small helpers that both use (`_capture_bytes`, `_url_capture_settings`, `_collect_settings`, `_collect_result`, `_run_collection`, `_report_text`, `_export_content`).
+- Exposes nine tools with strict input and output schemas in `tools/list`, one paired prompt per tool plus two workflow prompts through `prompts/list` and `prompts/get`, and a fallback tool, `eatlas_get_tool_prompt`, that returns a tool's prompt.
+- Exposes pack files as resources under `eatlas://run/{id}/...`, confined to `setup.Profile.current().runs`, and rejects path traversal and links.
+- Marks results that carry captured text as untrusted (`_meta.untrusted`, `structuredContent.untrusted`).
+- Adds no runtime dependency.
 
-The rest of the task 4.2 design (call templates in errors, dry-run preflight, the exact tool list) is left to the task itself.
+Task 4.2a also settled the rest of the design: `INVALID_ARGUMENTS` tool errors carry `details.call_template` and `details.prompt_ref`, `eatlas_collect` has a `dry_run` preflight built on the CLI's `collect --dry-run` plan, and the server implements the `initialize`-based protocol revisions 2024-11-05 to 2025-11-25. `eatlas_job_status`, asynchronous runs and the stateless 2026-07-28 revision are left for later waves.
 
 ## Consequences
 
-If accepted and built:
+As built:
 
 - The dependency list, `requirements-release.txt` and the audit scope do not grow. The wheel stays installable wherever it is today.
-- The project owns its protocol code: message framing, `initialize`, capability negotiation, error codes and protocol version updates. Without an SDK, protocol changes must be tracked by hand, and the end-to-end STDIO tests planned for task 4.2 (`initialize`, `tools/list`, `prompts/list`, `prompts/get`, `tools/call`, `resources/read`) become the main defense against drift.
+- The project owns its protocol code: message framing, `initialize`, capability negotiation, error codes and protocol version updates. Without an SDK, protocol changes must be tracked by hand, and the end-to-end STDIO tests in `tests/test_mcp_server.py` (`initialize`, `tools/list`, `prompts/list`, `prompts/get`, `tools/call`, `resources/read`) are the main defense against drift. The 2026-07-28 revision drops the `initialize` handshake; supporting it is future work, and clients that probe with `server/discover` fall back to `initialize`.
 - This choice departs from the roadmap's "choose the SDK version from real host tests". If host testing shows that a hand-written server cannot interoperate with a supported host, this ADR should be revisited before release.
 - The server is a long-running local process started by the user's agent configuration. The plugin manifests still declare no `mcpServers` (enforced by `tests/test_agent_plugins.py`, see [ADR 0004](0004-zero-active-plugin-hooks.md)). Registering the server through a plugin manifest would require changing that decision first.
-- Until task 4.2 lands, the documentation describes `eatlas mcp` only as planned, as in [data-flow.md](../data-flow.md#5-eatlas-mcp-planned-only).
+- The data flow is in [data-flow.md](../data-flow.md#5-eatlas-mcp). Registration with a host stays manual and opt-in; `eatlas setup` does not write host MCP configuration.
