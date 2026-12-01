@@ -87,6 +87,11 @@ def _run_capture(
     return result.returncode
 
 
+# Cases whose capture is meant to end with a nonzero status. An empty input
+# writes an empty pack and exits 3, like URL capture (audit M18).
+EXPECTED_EXIT = {"empty.txt": 3}
+
+
 def capture_cases(
     workdir: Path,
     fixtures: Path = FIXTURES,
@@ -129,7 +134,10 @@ def hash_runs(cases: dict[str, tuple[int, Path]], clock: str) -> dict[str, objec
                     "sha256": hashlib.sha256(data).hexdigest(),
                     "bytes": len(data),
                 }
-        result[name] = {"exit_code": exit_code, "files": files}
+        entry: dict[str, object] = {"exit_code": exit_code, "files": files}
+        if name in EXPECTED_EXIT:
+            entry["expected_exit"] = EXPECTED_EXIT[name]
+        result[name] = entry
     return {"schema": SCHEMA, "clock": clock, "cases": result}
 
 

@@ -57,7 +57,8 @@ def test_every_fixture_and_the_stdin_cases_are_covered(manifest):
 
 def test_every_case_hashes_the_pack_files(manifest):
     for name, case in manifest["cases"].items():
-        assert case["exit_code"] == 0, name
+        # An empty capture exits 3 like URL capture (audit M18).
+        assert case["exit_code"] == (3 if name == "empty.txt" else 0), name
         assert set(case["files"]) == PACK_FILES, name
         for entry in case["files"].values():
             assert len(entry["sha256"]) == 64 and entry["bytes"] > 0
@@ -325,3 +326,24 @@ def test_the_malformed_html_case_exercises_the_recovery_diagnostic(runs):
     assert code == 0
     manifest = json.loads((run / "MANIFEST.json").read_bytes())
     assert any("Recovered imperfect HTML" in item for item in manifest["warnings"])
+
+
+def test_an_expected_nonzero_exit_on_every_lane_passes(comparer, tmp_path, capsys):
+    # empty.txt captures an empty pack and exits 3 by design (audit M18).
+    manifest = lane_manifest(exit_code=3)
+    manifest["cases"]["article.html"]["expected_exit"] = 3
+    write_lanes(tmp_path, {lane: manifest for lane in LANES})
+    assert comparer.main([str(tmp_path), "--expect", "3"]) == 0, capsys.readouterr()
+
+
+def test_an_exit_that_differs_from_the_expected_one_fails(comparer, tmp_path, capsys):
+    manifest = lane_manifest(exit_code=0)
+    manifest["cases"]["article.html"]["expected_exit"] = 3
+    write_lanes(tmp_path, {lane: manifest for lane in LANES})
+    assert comparer.main([str(tmp_path), "--expect", "3"]) == 1
+    assert "expected 3" in capsys.readouterr().out
+
+
+def test_the_manifest_declares_the_empty_fixture_exit(manifest):
+    assert manifest["cases"]["empty.txt"]["expected_exit"] == 3
+    assert "expected_exit" not in manifest["cases"]["article.html"]

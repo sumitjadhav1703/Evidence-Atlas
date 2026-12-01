@@ -252,7 +252,7 @@ def test_l7_docx_bytes_are_stable_for_a_fixed_clock(tmp_path: Path) -> None:
     runner = CliRunner()
     outputs = []
     for run in (first, second, first):
-        result = runner.invoke(main, ["export", str(run), "--to", "docx"])
+        result = runner.invoke(main, ["export", str(run), "--to", "docx", "--json"])
         assert result.exit_code == 0, result.output
         outputs.append(Path(json.loads(result.stdout)["path"]).read_bytes())
     assert outputs[0] == outputs[1] == outputs[2]

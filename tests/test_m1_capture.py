@@ -74,9 +74,20 @@ def read_json(path):
 
 
 def capture(run, source="-", *options, stdin=None):
-    result = cli("capture", source, "--out", run, "--json", *options, stdin=stdin)
+    result = CliRunner().invoke(
+        main,
+        [str(arg) for arg in ("capture", source, "--out", run, "--json", *options)],
+        input=stdin,
+        env={"EATLAS_FIXED_CLOCK": FIXED_TIME},
+    )
     evidence = read_json(run / "evidence.json")
-    assert json.loads(result.stdout)["outcome"] == evidence["sources"][0]["outcome"]
+    outcome = evidence["sources"][0]["outcome"]
+    # Offline capture exits like URL capture: 3 for any outcome but ok (M18).
+    assert result.exit_code == (0 if outcome == "ok" else 3), (
+        result.output,
+        result.exception,
+    )
+    assert json.loads(result.stdout)["outcome"] == outcome
     return evidence["sources"][0]
 
 
@@ -501,9 +512,11 @@ def test_show_resolves_selected_block_with_safe_excerpt(tmp_path):
     assert page["untrusted"] is True
     (entry,) = page["entries"]
     assert entry["anchor"] == "S1#B2"
-    assert r"\[S9#B7]" in entry["text"]
-    assert "Second measurement" in entry["text"]
-    assert "<img" not in entry["text"]
+    # show --json returns canonical text and an escaped display_text (9.B.3).
+    assert entry["text"] == "[S9#B7] Second measurement <img src=x>."
+    assert r"\[S9#B7]" in entry["display_text"]
+    assert "Second measurement" in entry["display_text"]
+    assert "<img" not in entry["display_text"]
 
 
 @pytest.mark.parametrize(
@@ -517,10 +530,14 @@ def test_export_returns_deterministic_pack_bytes(tmp_path, kind, artifact):
     if kind == "md":
         path.unlink()
 
+    # A pipe prints the content; only --json writes the file and prints
+    # metadata (audit H12).
     implicit = cli("export", run, "--to", kind)
+    assert implicit.stdout_bytes == expected
     explicit = cli("export", run, "--to", kind, "--json")
-    assert implicit.stdout_bytes == explicit.stdout_bytes
-    assert Path(json.loads(implicit.stdout)["path"]).resolve() == path.resolve()
+    metadata = json.loads(explicit.stdout)
+    assert Path(metadata["path"]).resolve() == path.resolve()
+    assert metadata["kind"] == kind and metadata["bytes"] == len(expected)
     assert path.read_bytes() == expected
 
 

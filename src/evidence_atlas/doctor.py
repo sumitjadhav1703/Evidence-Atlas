@@ -58,6 +58,12 @@ _SCAN_LIMIT = 20_000
 _UNSAFE_NEXT = "Check where the link points, then move or remove it by hand."
 
 
+def _first_line(exc: BaseException) -> str:
+    """The first line of ``exc``'s message, or its type when the message is empty."""
+    lines = str(exc).splitlines()
+    return lines[0] if lines and lines[0].strip() else type(exc).__name__
+
+
 def _check(
     code: str,
     status: str,
@@ -365,7 +371,7 @@ def _too_large(path: Path, exc: EvidenceTooLarge) -> dict:
     return _check(
         "EVIDENCE_TOO_LARGE",
         "problem",
-        f"{str(exc).splitlines()[0]}. Doctor left the run in place.",
+        f"{_first_line(exc)}. Doctor left the run in place.",
         path,
         next_action=(
             "Check how this evidence.json was made. Move the run out of the "
@@ -419,13 +425,13 @@ def _state_entries(
                 if raw is None or _schema_version(raw) != 1:
                     raise ValueError("Cache entry is missing or invalid")
         except UnsafePath as exc:
-            checks.append(_unsafe(path, str(exc).splitlines()[0]))
+            checks.append(_unsafe(path, _first_line(exc)))
         except EvidenceTooLarge as exc:
             checks.append(_too_large(path, exc))
         except Problem as exc:
             checks.append({**exc.as_dict(), "status": "problem", "path": str(path)})
         except (UnicodeError, ValueError) as exc:
-            problem = str(exc).splitlines()[0]
+            problem = _first_line(exc)
             if fix:
                 moved = _quarantine(profile, path, kind)
                 checks.append(
@@ -801,7 +807,7 @@ def _stale_temporaries(profile: Profile, *, fix: bool) -> list[dict]:
         except FileNotFoundError:
             continue
         except UnsafePath as exc:
-            checks.append(_unsafe(entry, str(exc).splitlines()[0]))
+            checks.append(_unsafe(entry, _first_line(exc)))
             continue
         if newest is None:
             checks.append(

@@ -41,7 +41,11 @@ def capture(runner, run, payload, *, format_name):
 def export(runner, run, *options):
     result = runner.invoke(main, ["export", str(run), "--to", "docx", *options])
     assert result.exit_code == 0, (result.output, result.exception)
-    path = Path(json.loads(result.stdout)["path"])
+    # docx prints its path as text unless --json asks for metadata (H12).
+    if "--json" in options:
+        path = Path(json.loads(result.stdout)["path"])
+    else:
+        path = Path(result.stdout.strip())
     assert path.resolve() == (run / "evidence.docx").resolve()
     assert path.is_file()
     return path
