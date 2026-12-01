@@ -6,6 +6,7 @@ fixed fixtures and seeded random inputs. Complexity guards count the work a
 refactor removed, so a regression to the old algorithm fails here.
 """
 
+import json
 import random
 import re
 import unicodedata
@@ -1001,3 +1002,83 @@ def test_docx_export_writes_the_archive_once(
     docx_export.evidence_docx(pack)
     # The template is read once; the output archive is written once, never reread.
     assert opened["w"] == 1
+
+
+# --- crawl.py ---------------------------------------------------------------------
+
+
+def test_compact_observations_load_like_the_indented_format(
+    corpus_evidence: Evidence, tmp_path: Path
+) -> None:
+    from evidence_atlas import crawl
+    from evidence_atlas.pack import json_bytes
+
+    for number, source in enumerate(corpus_evidence.sources, 1):
+        record = crawl.Observation(
+            url=f"https://example.test/{number}",
+            source=source.model_copy(update={"relevance_score": number / 7}),
+            redirects=[f"https://example.test/r/{number}"],
+        )
+        compact = tmp_path / f"{number}.json"
+        indented = tmp_path / f"{number}-old.json"
+        compact.write_bytes(record.model_dump_json().encode("utf-8"))
+        # Stages written before this change hold the indented format.
+        indented.write_bytes(json_bytes(record.model_dump()))
+        assert crawl._saved_observation(compact) == record
+        assert crawl._saved_observation(indented) == record
+        assert len(compact.read_bytes()) < len(indented.read_bytes())
+
+
+def test_resume_from_indented_observations_matches_resume_from_compact_ones(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from test_m2_resume import (
+        ALPHA,
+        BETA,
+        ROBOTS,
+        WET_A,
+        WET_B,
+        _interrupt,
+        _resume,
+        _stage,
+    )
+
+    from evidence_atlas import crawl
+    from evidence_atlas.pack import json_bytes
+
+    monkeypatch.setenv("EATLAS_FIXED_CLOCK", FIXED_TIME)
+    published = []
+    for label, indented in (("compact", False), ("indented", True)):
+        run = tmp_path / label
+        calls = Counter()
+        with pytest.MonkeyPatch.context() as patch:
+            if indented:
+                # Write observations exactly as main did: indented model_dump().
+                patch.setattr(
+                    crawl.Observation,
+                    "model_dump_json",
+                    lambda self: json_bytes(self.model_dump()).decode("utf-8"),
+                )
+            _interrupt(patch, run, calls, hold=WET_B, saved=(WET_A,))
+        saved = sorted((_stage(run) / "observations").glob("*.json"))
+        assert len(saved) == 3
+        assert all(path.read_bytes().startswith(b"{\n") is indented for path in saved)
+        _, evidence = _resume(run, calls)
+        # Every saved page is reused; only the page that never finished is fetched.
+        assert calls == {ROBOTS: 2, ALPHA: 1, BETA: 1, WET_A: 1, WET_B: 2}
+        assert [s.requested_url for s in evidence.sources] == [
+            ALPHA,
+            BETA,
+            WET_A,
+            WET_B,
+        ]
+        files = {
+            path.relative_to(run).as_posix(): path.read_bytes()
+            for path in run.rglob("*")
+            if path.is_file()
+        }
+        # Only the random collection ID differs between two collections.
+        state = json.loads(files.pop("run.json"))
+        assert state.pop("collection_id")
+        published.append((files, state))
+    assert published[0] == published[1]
