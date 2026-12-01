@@ -56,6 +56,7 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 
 ### Changed
 
+- Performance improvements with byte-identical output. A 500 KB HTML capture takes 0.095 s in process instead of 0.181 s, and 0.264 s through the CLI instead of 0.357 s. Verifying 50 quotes against 24,000 blocks takes 4 ms instead of 74 ms, and fuzzy suggestions are about 3× faster. A robots.txt check against 20,000 literal rules takes 1.2 µs per URL instead of 559 µs. DOCX export uses a single-pass ZIP writer. Private crawl observation files are written as compact JSON, and existing indented staging files still resume.
 - Runtime dependencies are declared as ranges from the locked version up to the next major version (next minor for 0.x). Exact versions and hashes stay in `uv.lock` and `requirements-release.txt`.
 - CI cancels superseded pull request runs, caches uv keyed on `uv.lock`, runs ruff once in a separate `lint` job, and retries the dependency audit only when it was unavailable. Dependabot groups minor and patch updates.
 

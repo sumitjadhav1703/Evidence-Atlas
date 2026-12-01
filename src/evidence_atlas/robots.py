@@ -2,7 +2,7 @@
 
 import re
 import string
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from urllib.parse import quote
 
 from yarl import URL
@@ -19,16 +19,23 @@ _UNRESERVED = frozenset(string.ascii_letters + string.digits + "-._~")
 _URI_DELIMITERS = ":/?[]@!&'()+,;=%"
 
 
-def _normalize(value: str, *, pattern: bool) -> str:
-    def escaped(match: re.Match[str]) -> str:
-        hex_digits = match.group(1)
-        if hex_digits is None:
-            return "%25"
-        character = chr(int(hex_digits, 16))
-        return character if character in _UNRESERVED else f"%{hex_digits.upper()}"
+# Characters that make a rule value invalid: controls, space, DEL and the
+# surrogate escapes that stand for undecodable bytes.
+_INVALID_RULE = re.compile("[\x00-\x20\x7f\udc80-\udcff]")
 
-    safe = _URI_DELIMITERS + ("*" if pattern else "")
-    return _PERCENT.sub(escaped, quote(value, safe=safe))
+
+def _escaped(match: re.Match[str]) -> str:
+    hex_digits = match.group(1)
+    if hex_digits is None:
+        return "%25"
+    character = chr(int(hex_digits, 16))
+    return character if character in _UNRESERVED else f"%{hex_digits.upper()}"
+
+
+def _normalize(value: str, *, pattern: bool) -> str:
+    quoted = quote(value, safe=_URI_DELIMITERS + "*" if pattern else _URI_DELIMITERS)
+    # quote() leaves "%" alone, so without one there is nothing to rewrite.
+    return _PERCENT.sub(_escaped, quoted) if "%" in quoted else quoted
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,12 +86,37 @@ class _Rule:
 @dataclass(frozen=True, slots=True)
 class RobotsRules:
     rules: tuple[_Rule, ...] = ()
+    # Positions in ``rules`` grouped by literal prefix, and the distinct
+    # prefix lengths in ascending order.
+    _by_prefix: dict[str, list[int]] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
+    _lengths: list[int] = field(
+        default_factory=list, init=False, repr=False, compare=False
+    )
+
+    def __post_init__(self) -> None:
+        for position, rule in enumerate(self.rules):
+            self._by_prefix.setdefault(rule.prefix, []).append(position)
+        self._lengths.extend(sorted({len(prefix) for prefix in self._by_prefix}))
 
     def allows(self, url: URL) -> bool:
         if url.raw_path == ROBOTS_PATH:
             return True
         path = _normalize(url.raw_path_qs, pattern=False)
-        return next((rule.allow for rule in self.rules if rule.matches(path)), True)
+        # A rule can match only a path that starts with its literal prefix,
+        # so only the rules filed under a prefix of ``path`` are tested, in
+        # priority order: the first match is the one a full scan finds.
+        candidates: list[int] = []
+        for length in self._lengths:
+            if length > len(path):
+                break
+            candidates += self._by_prefix.get(path[:length], ())
+        candidates.sort()
+        rules = self.rules
+        return next(
+            (rules[i].allow for i in candidates if rules[i].matches(path)), True
+        )
 
 
 def parse_robots(data: bytes) -> RobotsRules:
@@ -117,11 +149,7 @@ def parse_robots(data: bytes) -> RobotsRules:
                 group.add(value)
         elif directive in {"allow", "disallow"}:
             if value and (
-                not value.startswith(("/", "*"))
-                or any(
-                    ord(c) <= 32 or ord(c) == 127 or 0xDC80 <= ord(c) <= 0xDCFF
-                    for c in value
-                )
+                not value.startswith(("/", "*")) or _INVALID_RULE.search(value)
             ):
                 continue
             saw_rule = True

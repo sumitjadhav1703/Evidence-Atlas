@@ -640,7 +640,10 @@ async def _fetch_wave(
         # Storage failures (containment, disk) still abort the wave.
         if raw is not None:
             atomic_write(stage / "raw.bin", raw)
-        atomic_write(paths[index], json_bytes(record.model_dump()))
+        # Observation files are private staging state, read back only by
+        # Observation.model_validate_json, so they use the compact serializer
+        # (older indented files still load). Published files are unchanged.
+        atomic_write(paths[index], record.model_dump_json().encode("utf-8"))
         records[index] = record
         for key in crawl.observed_urls(record):
             parsed_by_url.setdefault(key, record.source)
