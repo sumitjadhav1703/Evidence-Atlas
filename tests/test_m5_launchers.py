@@ -131,31 +131,7 @@ def test_powershell_launcher_uses_the_default_uv_location(tmp_path):
     bin_dir.mkdir(parents=True)
     stub(bin_dir / "eatlas", "default")
     expected = "default --version"
-    args = ["--version"]
-    env = {
-        "HOME": str(home),
-        "USERPROFILE": str(home),
-        "PATH": os.environ.get("SYSTEMROOT", "") + r"\System32"
-        if os.name == "nt"
-        else "/usr/bin:/bin",
-        "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
-    }
-    result = subprocess.run(
-        [
-            POWERSHELL,
-            "-NoProfile",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-File",
-            str(SCRIPTS / "run.ps1"),
-            *args,
-        ],
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
-    )
+    result = run_ps1(home, [], "--version")
     assert result.returncode == 0, (result.stdout, result.stderr)
     assert expected in result.stdout + result.stderr
 
@@ -164,30 +140,7 @@ def test_powershell_launcher_uses_the_default_uv_location(tmp_path):
 def test_powershell_launcher_reports_a_missing_cli(tmp_path):
     home = tmp_path / "home"
     home.mkdir()
-    env = {
-        "HOME": str(home),
-        "USERPROFILE": str(home),
-        "PATH": os.environ.get("SYSTEMROOT", "") + r"\System32"
-        if os.name == "nt"
-        else "/usr/bin:/bin",
-        "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
-    }
-    result = subprocess.run(
-        [
-            POWERSHELL,
-            "-NoProfile",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-File",
-            str(SCRIPTS / "run.ps1"),
-            "--version",
-        ],
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
-    )
+    result = run_ps1(home, [], "--version")
     assert result.returncode == 5
     assert '"code":"CLI_MISSING"' in result.stderr.replace(" ", "")
 
@@ -302,6 +255,16 @@ def run_ps1(home: Path, path_dirs: list[Path], *args: str):
         "USERPROFILE": str(home),
         "PATH": os.pathsep.join([*map(str, path_dirs), base]),
         "SYSTEMROOT": system,
+        # A stripped environment made pwsh exit 1 on a hosted Windows runner while
+        # a child kept its stdout open, so the read hit the 120 s timeout. Give it
+        # writable temp and app-data folders inside home, and turn off telemetry
+        # and update checks so nothing outlives the script.
+        "TEMP": str(home),
+        "TMP": str(home),
+        "APPDATA": str(home / "AppData" / "Roaming"),
+        "LOCALAPPDATA": str(home / "AppData" / "Local"),
+        "POWERSHELL_TELEMETRY_OPTOUT": "1",
+        "POWERSHELL_UPDATECHECK": "Off",
     }
     if os.name == "nt":
         env["PATHEXT"] = os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD")

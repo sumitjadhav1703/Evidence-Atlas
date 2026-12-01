@@ -109,3 +109,17 @@ The remaining items are open and recorded in `docs/todo.md` by the final docs pa
 - The error envelope uses `details.param` and nests `call_template` in `details`, where spec 3.2–3.3 says otherwise. `INVALID_INPUT` errors get no `call_template`.
 - An absolute `out` can create a pack anywhere in home.
 - The docs index is stale.
+
+## CI flake fixed in this PR
+
+In the first CI run for this PR, `test (windows-latest, 3.11)` failed on `tests/test_m5_launchers.py::test_powershell_launcher_reports_a_missing_cli` with `subprocess.TimeoutExpired`. This test is unchanged since M5 (#4), and it passed on the same commit in the other CI run.
+
+What the log shows:
+- `pwsh` exited with code 1, not 5.
+- A child process kept its stdout open, so the read waited the full 120 s.
+
+The cause: each PowerShell test started `pwsh` with only `HOME`, `USERPROFILE`, `PATH` and `SYSTEMROOT`.
+
+The fix: all PowerShell launcher tests now go through `run_ps1`. It also sets `TEMP`/`TMP`, `APPDATA` and `LOCALAPPDATA` (all inside the test home), plus `PATHEXT` and `COMSPEC` on Windows, `POWERSHELL_TELEMETRY_OPTOUT=1` and `POWERSHELL_UPDATECHECK=Off`. The launcher itself is unchanged.
+
+Not tested locally, because `pwsh` is not installed here; Windows CI is the check.
