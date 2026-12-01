@@ -92,3 +92,20 @@ Skips are the existing 14 (agent host tests without `EATLAS_HOST_TESTS`, PowerSh
 - The project now maintains its own protocol code (see ADR 0003). The 2026-07-28 revision is stateless and drops `initialize`; hosts that move to it will need dual-era support.
 - `tests/test_m13_cli_contract.py` was not edited, so `eatlas schema cli` lists `mcp` under its own key instead of `commands`.
 - `docs/README.md` still calls the MCP server planned and ADR 0003 proposed, `docs/todo.md` and `docs/evidence/audit-ledger.md` are not updated, and this note has no row in [docs/evidence/README.md](README.md) yet. Those files were outside this task's ownership.
+
+## Independent review fixes (2026-12-01)
+
+The independent review, `semantic-review/2026-12-01-pr-wave4-task2a-mcp.md` (outside the repository), approved the branch and raised eight non-blocking issues. Three are fixed here, each with a regression test that failed first:
+
+| Issue | Regression | Failure before the fix |
+| --- | --- | --- |
+| The fallback path in `run_stdio` (no real file descriptor) took `sys.stdout.buffer` inside `redirect_stdout(sys.stderr)`, so replies went to stderr | `test_fallback_stdio_without_a_file_descriptor_answers_on_stdout` | `IndexError: list index out of range` (stdout was empty) |
+| `eatlas_doctor` was annotated `destructiveHint: false`, although `fix: true` prunes keys, sweeps staging folders and quarantines state | `test_tools_list_schemas_are_strict` | `assert False is True` |
+| The run listing's `truncated` stayed false when the 10,000-entry scan cap stopped the loop | `test_run_listing_reports_truncation_when_the_scan_cap_stops_it` | `assert False is True` |
+
+The remaining items are open and recorded in `docs/todo.md` by the final docs pass:
+- Batches are refused although `2025-03-26` is negotiated.
+- A line of exactly 8 MiB plus `\r\n` is refused.
+- The error envelope uses `details.param` and nests `call_template` in `details`, where spec 3.2–3.3 says otherwise. `INVALID_INPUT` errors get no `call_template`.
+- An absolute `out` can create a pack anywhere in home.
+- The docs index is stale.

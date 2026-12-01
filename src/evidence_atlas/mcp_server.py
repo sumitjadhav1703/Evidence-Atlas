@@ -902,6 +902,7 @@ _TOOLS = (
         examples=[{"fix": False}],
         output=_output(_DOCTOR_OUT),
         read_only=False,
+        destructive=True,
         idempotent=True,
         open_world=False,
     ),
@@ -1641,9 +1642,11 @@ def _run_ids() -> tuple[Path, list[str], bool]:
         return runs, [], False
     runs = directory_path(runs)
     found = []
+    capped = False
     with os.scandir(runs) as entries:
         for count, entry in enumerate(entries):
             if count >= _MAX_SCANNED_ENTRIES:
+                capped = True
                 break
             if not RUN_ID.fullmatch(entry.name):
                 continue
@@ -1656,7 +1659,7 @@ def _run_ids() -> tuple[Path, list[str], bool]:
             except (OSError, ValueError):
                 continue
     found.sort()
-    return runs, found[:_MAX_LISTED_RUNS], len(found) > _MAX_LISTED_RUNS
+    return runs, found[:_MAX_LISTED_RUNS], capped or len(found) > _MAX_LISTED_RUNS
 
 
 def _list_resources() -> dict:
@@ -2041,8 +2044,15 @@ def run_stdio() -> int:
         stderr_fd = sys.stderr.fileno()
         protocol_fd = os.dup(stdout_fd)
     except (AttributeError, OSError, ValueError):
-        with redirect_stdout(sys.stderr):
-            return serve(reader, sys.stdout.buffer)
+        # No real descriptor (an embedding host or test runner): take the protocol
+        # stream before stdout is redirected, or replies would land on stderr.
+        writer = sys.stdout.buffer
+        try:
+            with redirect_stdout(sys.stderr):
+                return serve(reader, writer)
+        except KeyboardInterrupt:
+            _log("interrupted; stopping.")
+            return 0
     try:
         _binary_mode(sys.stdin.fileno())
         _binary_mode(protocol_fd)

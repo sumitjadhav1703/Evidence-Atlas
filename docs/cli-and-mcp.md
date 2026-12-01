@@ -605,7 +605,7 @@ Protocol problems are JSON-RPC errors (`{"code", "message", "data"?}`):
 | `eatlas_check` | `check` (file or `-`) | yes, no, yes, no | `run`*, exactly one of `report_markdown` (the report as a string) or `report_path`, `fuzzy` (greater than 0, at most 1). |
 | `eatlas_cite` | `cite` | yes, no, yes, no | `run`*, `quote`* (1–65,536 characters). |
 | `eatlas_export` | `export --json` | no, no, yes, no | `run`*, `to`* (`md`, `json`, `docx`). |
-| `eatlas_doctor` | `doctor` | no, no, yes, no | `fix` (default false). With `fix` false it only reads; annotations cannot depend on arguments, so the tool is not marked read-only. |
+| `eatlas_doctor` | `doctor` | no, yes, yes, no | `fix` (default false). With `fix` false it only reads; annotations cannot depend on arguments, so the tool is marked destructive because `fix` true prunes configuration keys, removes leftover staging folders and quarantines corrupt state. |
 | `eatlas_get_tool_prompt` | none | yes, no, yes, no | `tool_name`* (one of the nine tool names). Returns `{tool_name, prompt_name, text}`. |
 
 Schemas and descriptions:

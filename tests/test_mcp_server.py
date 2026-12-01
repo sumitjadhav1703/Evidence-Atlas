@@ -346,6 +346,8 @@ def test_tools_list_schemas_are_strict(session):
     for name in ("eatlas_read", "eatlas_show", "eatlas_check", "eatlas_cite"):
         assert tools[name]["annotations"]["readOnlyHint"] is True
         assert tools[name]["annotations"]["openWorldHint"] is False
+    # doctor fix=true prunes config keys, sweeps staging folders and quarantines state.
+    assert tools["eatlas_doctor"]["annotations"]["destructiveHint"] is True
     for name in ("eatlas_capture", "eatlas_collect"):
         assert tools[name]["annotations"]["openWorldHint"] is True
         assert tools[name]["annotations"]["readOnlyHint"] is False
@@ -943,6 +945,34 @@ def test_in_process_serve_handles_crlf_eof_and_size(profile):
     assert first["result"]["protocolVersion"] == "2025-06-18"
     assert second == {"jsonrpc": "2.0", "id": 2, "result": {}}
     assert b"\r" not in stdout.getvalue()
+
+
+def test_fallback_stdio_without_a_file_descriptor_answers_on_stdout(profile):
+    # CliRunner's streams have no fileno(), so run_stdio takes its fallback path.
+    line = (
+        '{"jsonrpc":"2.0","id":1,"method":"initialize","params":'
+        '{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{}}}\n'
+    )
+    result = CliRunner().invoke(main, ["mcp"], input=line)
+    assert result.exit_code == 0, result.output
+    reply = json.loads(result.stdout.splitlines()[0])
+    assert reply["result"]["protocolVersion"] == "2025-06-18"
+    assert '"jsonrpc"' not in result.stderr
+
+
+def test_run_listing_reports_truncation_when_the_scan_cap_stops_it(
+    profile, monkeypatch
+):
+    from evidence_atlas import mcp_server
+
+    runs = runs_folder()
+    runs.mkdir(parents=True, exist_ok=True)
+    for index in range(3):
+        (runs / f"unrelated-{index}").mkdir()
+    monkeypatch.setattr(mcp_server, "_MAX_SCANNED_ENTRIES", 2)
+    _, ids, truncated = mcp_server._run_ids()
+    assert ids == []
+    assert truncated is True
 
 
 # --- collect: dry run, limits, scripted fetch ----------------------------------------
