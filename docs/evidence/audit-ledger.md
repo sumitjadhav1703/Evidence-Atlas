@@ -63,8 +63,8 @@ The owner stated that all 67 findings were verified against `main` at `8e81b30`.
 | L5 | 1.3 | `test_m1_capture.py::test_l5_*` | Relative links stayed unresolved when `final_url` was None | FIXED | wave 1.3 |
 | L6 | 1.1 | `test_m2_citations.py::test_l6_line_numbers_count_every_line_ending_style` | `verify_report` on a CR-only report put the second claim at line 1, column 24 instead of line 3, column 1. Not reachable through `eatlas check`, which reads with universal newlines, so the regression calls the API directly | FIXED | 1 |
 | L7 | 3.2a | `test_m11_docx.py::test_l7_*` | DOCX wrote only the outcome, with one run per block | FIXED: requested and final URLs, fetch time, an injection warning and inline marks, as inert formatting with no hyperlinks | 23 |
-| L8 | 4.2 | | | OPEN | |
-| L9 | 4.2 | | | OPEN | |
+| L8 | 4.2 | `test_m5_launchers.py::test_l8_*`, `test_m14_skills.py::test_l8_*` | `$Bin` was tested before `.Trim()` and `eatlas` was tried without the `.exe` extension on Windows | FIXED: `$Bin` and `XDG_BIN_HOME` are trimmed; only `eatlas.exe` is used on Windows | wave 4.2b |
+| L9 | 4.2 | `test_m5_launchers.py::test_l9_*` | `run.sh` used `uv tool dir --bin` even when the command failed | FIXED: the exit status is checked before using the output | wave 4.2b |
 | L10 | 4.1 | `test_m13_cli_contract.py::test_l10_*` | A symlinked report was followed, and there was no size cap | FIXED: reports are capped at 5 MiB, symlinks are refused, and `check -` reads stdin | wave 4.1 |
 | L11 | 4.1 | `test_m13_cli_contract.py::test_l11_*` | `collect --out` on a file gave Click's `Directory … is a file` as plain text | FIXED: an `OUTPUT_EXISTS` envelope | wave 4.1 |
 | L12 | 5.1 | `test_m7_skill_scan.py::test_eval_in_markdown_prose_*` and review-round `eval` tests | `eval` in plain prose was reported. Five review rounds made sure shell-style `eval` stays caught in any Markdown layout | FIXED | wave 5.1 |

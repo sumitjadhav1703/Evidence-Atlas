@@ -6,6 +6,8 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 
 ### Added
 
+- `eatlas mcp`: a zero-dependency MCP STDIO server (stdlib JSON-RPC 2.0). It offers nine tools with strict input and output schemas, a paired prompt per tool plus two workflow prompts, `eatlas_get_tool_prompt` for clients that don't surface prompts, a dry-run preview for `eatlas_collect`, and `eatlas://` resources for saved runs. Nothing is registered automatically; see `docs/cli-and-mcp.md` for opt-in registration.
+- `eatlas schema cli` now has an `mcp` entry with the protocol versions and tool names.
 - `eatlas version [--json]` reports name, version, schema version and parser version.
 - `eatlas schema evidence|manifest|seeds|cli` prints a bundled schema, or a generated spec of CLI commands, options, exit codes and error codes.
 - `eatlas collect --dry-run` validates seeds and settings and prints the resolved plan, with no network access or writes.
@@ -50,6 +52,10 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 
 ### Security
 
+- MCP run IDs resolve only inside the profile runs folder. Explicit paths must be absolute and inside the home folder. Resource addresses must match exact patterns, so `..`, percent-encoding and symlinks are refused. Every result with captured content carries `_meta.untrusted` and `injection_suspected`, and page text is fenced. Messages are capped at 8 MiB.
+- Skills pre-approve only offline `eatlas` commands in `allowed-tools`. Collect, capture to a URL, export, setup, doctor, uninstall, file writes and the launchers still require approval.
+- `run.sh` now checks `uv tool dir --bin` exit status before using its output (L9). `run.ps1` trims the bin path and uses only `eatlas.exe` on Windows (L8).
+- `references/errors.md` lists every CLI error code, matched to `eatlas schema cli` by a test, and `UV_MISSING` guidance now points to the uv install page instead of running the installer.
 - **`eatlas check`:** caps reports at 5 MiB and refuses symlinked reports.
 - **`INDEX.md`:** starts with the untrusted-content notice.
 - **Plain-text `read` and `show`:** excerpts sit between `<<<BEGIN UNTRUSTED EVIDENCE DATA>>>` and `<<<END UNTRUSTED EVIDENCE DATA>>>` fences. Fence markers that appear inside captured text are neutralized.
@@ -76,6 +82,8 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 
 ### Changed
 
+- `eatlas-research` gains the launcher fallback, a `collect --dry-run` preview step, `cite`, `--fuzzy`, `check -` and the full exit-code table 0–6.
+- All plugin manifests carry the same publisher metadata and version. The Antigravity manifest adds three suggested prompts. `skills/evidence-atlas/agents/openai.yaml` is new.
 - **Breaking for machine callers:**
   - **Error output:** whenever output is machine-readable (`--json`, or stdout is not a terminal), every failure on every command is one `{code, message, retryable, next_action, details}` JSON object on stderr. New codes include `INVALID_ARGUMENTS`, `INVALID_INPUT`, `INVALID_CURSOR`, `UNKNOWN_SOURCE`, `UNKNOWN_BLOCK`, `TOKEN_BUDGET_TOO_SMALL`, `REPORT_TOO_LARGE`, `INTERRUPTED` and `INTERNAL_ERROR`.
   - **`show --json`:** `text` is now the raw block text, so copied quotes pass `eatlas check`. The escaped form is in `display_text`.
