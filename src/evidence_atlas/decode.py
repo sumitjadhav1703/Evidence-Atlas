@@ -287,6 +287,10 @@ def _decode_strict(data: bytes, name: str) -> str | None:
         decoded = data.decode(name, errors=_errors(name, "strict"))
     except UnicodeError:
         return None
+    # Strict UTF-8 refuses encoded surrogates, and ASCII text has none, so
+    # only other decoders' output is scanned for them.
+    if name == _UTF8 or decoded.isascii():
+        return decoded
     return None if _SURROGATE.search(decoded) else decoded
 
 
@@ -297,4 +301,6 @@ def _decode_lossy(data: bytes, name: str) -> str:
 
 
 def _normalize(decoded: str) -> str:
+    if "\r" not in decoded:
+        return decoded
     return decoded.replace("\r\n", "\n").replace("\r", "\n")

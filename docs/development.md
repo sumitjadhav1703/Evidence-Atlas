@@ -77,6 +77,7 @@ The prefix gives the milestone or audit wave that added the module.
 | m9 bench audit | `test_m9_bench_audit.py` | Audit task 5.2: benchmark harness regressions (H19, L17, M28) with no network beyond loopback. |
 | m10 paging | `test_m10_paging.py` | Audit task 3.1: page escaping across boundaries (H10), separators and table order (M11), the paging cache and linear fitting, and characterization against the previous output. |
 | m11 fetch resilience | `test_m11_fetch_resilience.py` | Audit task 3.2a: retries with jittered backoff, the per-origin circuit breaker, the robots.txt failure TTL and the reply cache (M2, F-05), using scripted requests only. |
+| m12 perf | `test_m12_perf.py` | Audit task 3.2b: differential tests against copies of the previous implementations, plus complexity guards for each performance refactor. |
 | m13 CLI contract | `test_m13_cli_contract.py` | Audit task 4.1: the error envelope on every command, export output, exit statuses, raw `show --json` text, limits, the seeds schema, `check -`, `version`, `schema`, `collect --dry-run` and untrusted-content fencing. |
 | m11 DOCX | `test_m11_docx.py` | Audit task 3.2a: DOCX table and style fallbacks (F-06), and source metadata and inline marks as inert formatting (L7). |
 | Distribution | `test_distribution_marketplace.py` | Claude Code and Codex marketplaces publish one plugin named `evidence-atlas`. |

@@ -154,9 +154,11 @@ def origin_key(url: URL) -> tuple[str, str, int | None]:
 def unsuitable_page(url: URL) -> bool:
     path = unquote(url.raw_path).casefold()
     segments = path.split("/")
+    # A path without "." has no suffix, so PurePosixPath is built only when
+    # the path could end in one.
     return bool(
         _UNSUITABLE_PATH.intersection(segments)
-        or PurePosixPath(path).suffix in _UNSUITABLE_SUFFIX
+        or ("." in path and PurePosixPath(path).suffix in _UNSUITABLE_SUFFIX)
     )
 
 
@@ -164,10 +166,18 @@ def topic_terms(topic: str) -> frozenset[str]:
     return frozenset(_WORD.findall(topic.casefold())) - _STOP_WORDS
 
 
+@lru_cache(maxsize=64)
+def _title_words(title: str) -> frozenset[str]:
+    # Every link on a page shares the referring title; split it once.
+    return frozenset(_WORD.findall(title.casefold()))
+
+
 def relevance(link: CapturedLink, url: URL, title: str, terms: frozenset[str]) -> float:
+    if not terms:
+        return 0.0  # no term can match, so the score below would stay 0.0
     anchor = Counter(_WORD.findall(link.text.casefold()))
     url_words = Counter(_WORD.findall(unquote(url.raw_path_qs).casefold()))
-    title_words = set(_WORD.findall(title.casefold()))
+    title_words = _title_words(title)
     score = 0.0
     # Saturate term frequency so repetition does not dominate the frontier.
     # The referring title can reinforce evidence from the link itself.

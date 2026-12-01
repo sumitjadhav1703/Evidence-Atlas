@@ -385,7 +385,6 @@ _MARKS: dict[str, InlineType] = {
     "s": "strike",
     "del": "strike",
 }
-_TOKENS = re.compile(r"\s+|\S+")
 _TABLE_LAYOUT_BUDGET = 100_000
 _MAX_DOM_DEPTH = 240
 
@@ -448,27 +447,33 @@ class TextBuffer:
         output: list[str] = []
         ranges: dict[Mark, tuple[int, int]] = {}
         position = 0
-        pending_space = False
-        for text, marks in self.parts:
-            tokens = (
-                (text,)
-                if preformatted
-                else (item[0] for item in _TOKENS.finditer(text))
-            )
-            for token in tokens:
-                if not preformatted and token.isspace():
-                    pending_space = bool(output)
+        if preformatted:
+            for text, marks in self.parts:
+                end = position + len(text)
+                for mark in marks:
+                    ranges[mark] = (ranges.get(mark, (position, end))[0], end)
+                output.append(text)
+                position = end
+        else:
+            # Whitespace runs collapse to one space between words, as the
+            # ``\s+|\S+`` tokenizer did; ``str.split`` uses the same whitespace
+            # definition, so each part is split once instead of token by token.
+            pending_space = False
+            for text, marks in self.parts:
+                words = text.split()
+                if not words:
+                    pending_space = pending_space or bool(output)
                     continue
-                if pending_space:
+                if output and (pending_space or text[0].isspace()):
                     output.append(" ")
                     position += 1
-                    pending_space = False
-                output.append(token)
-                end = position + len(token)
+                start = position
+                joined = " ".join(words)
+                output.append(joined)
+                position += len(joined)
                 for mark in marks:
-                    start = ranges.get(mark, (position, end))[0]
-                    ranges[mark] = (start, end)
-                position = end
+                    ranges[mark] = (ranges.get(mark, (start, position))[0], position)
+                pending_space = text[-1].isspace()
         self.parts.clear()
         marks = [
             InlineMark(type=mark.type, start=start, end=end, target=mark.target)
@@ -887,8 +892,11 @@ def _document_base(
     return resolved if scheme in {"http", "https"} else base_url
 
 
-def _in_roots(node: HtmlElement, roots: set[HtmlElement]) -> bool:
-    return node in roots or any(parent in roots for parent in node.iterancestors())
+def _in_roots(
+    node: HtmlElement, roots: set[HtmlElement], cache: dict[HtmlElement, bool]
+) -> bool:
+    """Whether ``node`` or an ancestor is in ``roots``, memoized in ``cache``."""
+    return _any_up(node, cache, roots.__contains__)
 
 
 def _semantic_roots(body: HtmlElement) -> set[HtmlElement]:
@@ -905,6 +913,83 @@ def _semantic_roots(body: HtmlElement) -> set[HtmlElement]:
 
 _TRAFILATURA_MAX_BYTES = 1_500_000
 _CONTENT_ROOTS = {"div", "main", "section", "article"}
+
+
+def _selected_drafts(selected: str, drafts: list[Draft]):
+    """Yield the drafts whose normalized opening occurs in ``selected``.
+
+    Equivalent to ``normalize_text(draft.text[:160]) in selected`` for every
+    draft of at least 20 characters. Both strings are normalized, so words
+    are separated by single spaces and every word of a probe except its first
+    and last is a whole word of ``selected``: a probe with an interior word
+    that ``selected`` lacks cannot occur and is rejected without a scan.
+    Matches usually follow reading order, so the search starts where the
+    previous match began and only wraps around when that fails.
+    """
+    words = set(selected.split())
+    cursor = 0
+    for draft in drafts:
+        if len(draft.text) < 20:
+            continue
+        probe = normalize_text(draft.text[:160])
+        interior = probe.split()[1:-1]
+        if not words.issuperset(interior):
+            continue
+        found = selected.find(probe, cursor)
+        if found < 0:
+            found = selected.find(probe, 0, cursor + len(probe) - 1)
+        if found >= 0:
+            cursor = found
+            yield draft
+
+
+def _content_weights(
+    matched: list[Draft],
+) -> tuple[dict[HtmlElement, int], dict[HtmlElement, int]]:
+    """Text length under each content container and its distance to a match.
+
+    ``weight[c]`` sums the text of the matched drafts at or below ``c``, and
+    ``depth[c]`` is how many levels ``c`` sits above the first such draft.
+    Keys are ordered as if each draft, in order, had visited its own node and
+    then its ancestors. Sums are pushed up the tree once per touched element
+    instead of walking every ancestor of every draft.
+    """
+    own: dict[HtmlElement, int] = {}
+    first: dict[HtmlElement, int] = {}
+    for index, draft in enumerate(matched):
+        own[draft.node] = own.get(draft.node, 0) + len(draft.text)
+        first.setdefault(draft.node, index)
+    # Absolute depth of every element on a path from a matched node to the root.
+    level: dict[HtmlElement, int] = {}
+    for node in own:
+        path = []
+        while node is not None and node not in level:
+            path.append(node)
+            node = node.getparent()
+        known = -1 if node is None else level[node]
+        for offset, item in enumerate(reversed(path), 1):
+            level[item] = known + offset
+    total = dict.fromkeys(level, 0)
+    # (index of the first draft below, absolute depth of that draft's node)
+    earliest: dict[HtmlElement, tuple[int, int]] = {}
+    for node in sorted(level, key=level.__getitem__, reverse=True):
+        if node in own:
+            total[node] += own[node]
+            candidate = (first[node], level[node])
+            if node not in earliest or candidate < earliest[node]:
+                earliest[node] = candidate
+        parent = node.getparent()
+        if parent is not None:
+            total[parent] += total[node]
+            if parent not in earliest or earliest[node] < earliest[parent]:
+                earliest[parent] = earliest[node]
+    roots = sorted(
+        (node for node in level if node.tag in _CONTENT_ROOTS),
+        key=lambda node: (earliest[node][0], -level[node]),
+    )
+    weight = {node: total[node] for node in roots}
+    depth = {node: earliest[node][1] - level[node] for node in roots}
+    return weight, depth
 
 
 def _trafilatura_roots(
@@ -932,24 +1017,14 @@ def _trafilatura_roots(
     if not selected:
         return set(), []
     selected = normalize_text(selected)
-    matched = [
-        draft
-        for draft in drafts
-        if len(draft.text) >= 20 and normalize_text(draft.text[:160]) in selected
-    ]
+    matched = list(_selected_drafts(selected, drafts))
     if not matched:
         return set(), []
     # Choose the content container holding a majority of all block text, rather
     # than the strict common ancestor of every match (a single tiny sidebar hit
     # used to drag that ancestor up to <body> and collapse the whole document).
     total = sum(len(draft.text) for draft in drafts)
-    weight: Counter[HtmlElement] = Counter()
-    depth: dict[HtmlElement, int] = {}
-    for draft in matched:
-        for rank, candidate in enumerate((draft.node, *draft.node.iterancestors())):
-            if candidate.tag in _CONTENT_ROOTS:
-                weight[candidate] += len(draft.text)
-                depth.setdefault(candidate, rank)
+    weight, depth = _content_weights(matched)
     best: tuple[int, int] | None = None
     chosen: HtmlElement | None = None
     for candidate, covered in weight.items():
@@ -1129,7 +1204,8 @@ def extract_html(
     if not main and not depth_capped:
         main, trafilatura_diagnostics = _trafilatura_roots(source_html, dom.blocks)
         diagnostics += trafilatura_diagnostics
-    keep = [not main or _in_roots(draft.node, main) for draft in dom.blocks]
+    in_main: dict[HtmlElement, bool] = {}
+    keep = [not main or _in_roots(draft.node, main, in_main) for draft in dom.blocks]
     fallback = False
     if dom.table_cells_without_layout:
         diagnostics.append(

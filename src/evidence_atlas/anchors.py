@@ -42,6 +42,18 @@ _INJECTION = re.compile(
     r"|\b(?:reveal|print|show|output|repeat)\s+(?:your|the)\s+system\s+prompt\b",
     re.IGNORECASE,
 )
+_INJECTION_KEYWORDS = (
+    "ignore",
+    "disregard",
+    "forget",
+    "you",
+    "<",
+    "reveal",
+    "print",
+    "show",
+    "output",
+    "repeat",
+)
 
 
 def anchor(source_id: str, block_id: str) -> str:
@@ -53,6 +65,10 @@ def _visible(text: str) -> str:
 
 
 def normalize_text(text: str) -> str:
+    if text.isascii():
+        # NFKC, the invisible-character filter and the punctuation map all
+        # leave ASCII unchanged, so only the whitespace folding applies.
+        return " ".join(text.split())
     # Drop invisible characters before NFKC so a removed joiner cannot block
     # composition, and again after in case compatibility mapping yields one.
     folded = _visible(unicodedata.normalize("NFKC", _visible(text)))
@@ -65,6 +81,12 @@ def text_sha256(text: str) -> str:
 
 def injection_text(text: str) -> bool:
     if text.isascii():
+        # Every alternative of _INJECTION starts with one of these literals.
+        # ASCII case folding is exact, so text without any of them cannot
+        # match and skips the slower case-insensitive search.
+        lowered = text.lower()
+        if not any(keyword in lowered for keyword in _INJECTION_KEYWORDS):
+            return False
         return bool(_INJECTION.search(normalize_text(text)))
     # Scan with every format character removed (bidi controls included), and
     # scan any hidden tag-character text on its own.
