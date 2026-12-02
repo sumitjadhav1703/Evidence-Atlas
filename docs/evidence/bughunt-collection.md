@@ -30,6 +30,32 @@ Handbook updates: `docs/security-model.md` (robots rule handling, `same-origin` 
 
 The 19 skips are the suite's existing platform and optional-host skips; none is in the changed tests.
 
+## Review round 1 fixes
+
+Blocker: `SeedScope.upgrades` ignored the `http` seed's port, so seed `http://h.test:8080` let `same-origin` (and, already before this branch, `seeds-only`) admit `https://h.test` on port 443, a different origin. The upgrade set is now built only from `http` seeds on port 80, mapped to `https` on port 443. This narrows `seeds-only` too, as intended.
+
+| Test | Before the fix | After |
+| --- | --- | --- |
+| `test_m2_frontier.py::test_review_only_a_port_80_http_seed_upgrades_to_https[same-origin, seeds-only]` | `AssertionError: assert not True` (`admits(URL('https://h.test/research'))` for seed `http://h.test:8080/research`) | pass |
+
+The test also checks that the `:8080` seed's own origin is still admitted and that a plain `http` seed on port 80 still upgrades to `https` on 443.
+
+Non-blocking: `docs/security-model.md` said any bytes after a gzip member other than NUL padding are an error, but a whole gzip member after the padding still decodes. The sentence now says so. `docs/data-flow.md` step 16, `docs/security-model.md` (Scope) and `CHANGELOG.md` now say an `http` seed on port 80 upgrades to its `https` URL on port 443.
+
+Gates on `dde0734`:
+
+| Command | Result |
+| --- | --- |
+| `uv lock --check` | pass |
+| `uv run --locked ruff check .` | pass |
+| `uv run --locked ruff format --check .` | pass, 160 files |
+| `uv run --locked pytest -q -W error --ignore=tests/test_m2_collect.py` | 1706 passed, 19 skipped |
+| `uv run --locked pytest -q -W error tests/test_m2_collect.py` | 5 passed |
+| `python3 tools/skill_scan.py --format text` | PASS, 17 files, 0 findings |
+| `git diff origin/main --check` | clean |
+
+1706 is the earlier 1704 plus the two new parametrized frontier cases.
+
 ## Not tested
 
 - Linux and Windows; CI covers them.
