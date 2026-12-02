@@ -13,6 +13,7 @@ See docs/cli-and-mcp.md for the contract and ADR 0003 for the decision.
 """
 
 import json
+import math
 import os
 import re
 import select
@@ -164,6 +165,8 @@ def validate(schema: dict, value, where: str = "") -> tuple[str, str] | None:
         if "pattern" in schema and not _pattern(schema["pattern"]).search(value):
             return where, f"{name} must match the pattern {schema['pattern']}"
     if _is_type(value, "number"):
+        if isinstance(value, float) and not math.isfinite(value):  # NaN passes bounds
+            return where, f"{name} must be a finite number (got {value})"
         if "minimum" in schema and value < schema["minimum"]:
             return where, f"{name} must be at least {schema['minimum']:,} (got {value})"
         if "maximum" in schema and value > schema["maximum"]:

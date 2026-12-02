@@ -1455,3 +1455,26 @@ def test_capture_title_of_a_file_name_that_is_not_utf8(profile):
     assert json.loads(mcp_evidence.read_text("utf-8"))["sources"][0]["title"] == (
         "n\ufffdme.txt"
     )
+
+
+def test_non_finite_numbers_are_invalid_arguments(profile):
+    # Review of C2: NaN passes min/max checks (every comparison is false).
+    server = _server()
+    _call(
+        server, "eatlas_capture", {"source_type": "text", "content": TEXT, "out": "n"}
+    )
+    report = '"rose 3 metres" [S1#B2]\n'
+    for bad in (float("nan"), float("inf"), float("-inf"), 10**400):
+        result = _call(
+            server,
+            "eatlas_check",
+            {"run": "n", "report_markdown": report, "fuzzy": bad},
+        )
+        assert result["isError"] is True, (bad, result)
+        envelope = result["structuredContent"]
+        assert envelope["code"] == "INVALID_ARGUMENTS", (bad, envelope)
+        assert envelope["details"]["param"] == "fuzzy"
+    fine = _call(
+        server, "eatlas_check", {"run": "n", "report_markdown": report, "fuzzy": 0.5}
+    )
+    assert fine["isError"] is False, fine
