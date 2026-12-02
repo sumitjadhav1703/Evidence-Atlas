@@ -666,7 +666,7 @@ For `INVALID_ARGUMENTS` (a schema violation, conflicting arguments, `arguments` 
 
 ### Prompts
 
-`prompts/list` returns one prompt per tool, named `prompt_<tool>` (`prompt_eatlas_capture` through `prompt_eatlas_get_tool_prompt`), each with one optional argument `goal`, and two workflow prompts: `prompt_research_workflow` (optional `topic`) and `prompt_verify_report` (optional `run`). Prompt arguments must be strings; an unknown name is `-32602`.
+`prompts/list` returns one prompt per tool, named `prompt_<tool>` (`prompt_eatlas_capture` through `prompt_eatlas_get_tool_prompt`), each with one optional argument `goal`, and two workflow prompts: `prompt_research_workflow` (optional `topic`) and `prompt_verify_report` (optional `run`). `arguments` must be an object or absent (`null` counts as absent); any other value, including `[]`, `false`, `0` and `""`, is `-32602`. Prompt arguments must be strings; an unknown name is `-32602`.
 
 `prompts/get` returns one `user` message. A tool prompt (`mcp_server.tool_prompt`) is generated from the tool's schema: purpose, when to use, every argument with its type, whether it is required, bounds, pattern and default, the tool's rules, an example call, the recovery rule and the untrusted-content rule. A `goal` is appended as `GOAL (from the user): ...`. `eatlas_get_tool_prompt` returns exactly the prompt text of `prompts/get` without arguments, for clients that show tools but not prompts. The research workflow covers seed approval, the `dry_run` preview, collection, reading, quoting, `eatlas_check` and repair with `eatlas_cite`; the verify prompt covers the check-and-fix loop.
 

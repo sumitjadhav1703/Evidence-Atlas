@@ -1942,7 +1942,8 @@ class Server:
         name = params.get("name")
         if not isinstance(name, str) or name not in PROMPTS:
             raise _RpcError(INVALID_PARAMS, f"Unknown prompt: {name}")
-        arguments = params.get("arguments") or {}
+        arguments = params.get("arguments")
+        arguments = {} if arguments is None else arguments
         declared = {item["name"] for item in PROMPTS[name]["arguments"]}
         if not isinstance(arguments, dict):
             raise _RpcError(INVALID_PARAMS, "params.arguments must be an object.")

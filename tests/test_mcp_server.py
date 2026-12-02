@@ -1365,3 +1365,19 @@ def test_whole_number_floats_are_integers_and_reach_tools_as_int(profile, no_net
         assert refused["isError"] is True, (bad, refused)
         refused = _call(server, "eatlas_collect", {**plan, "depth": bad})
         assert refused["isError"] is True, (bad, refused)
+
+
+def test_prompts_get_rejects_every_non_object_arguments(profile):
+    # C5: falsy non-objects used to pass as {}; only null or a missing key may.
+    server = _server()
+
+    def get(params):
+        message = {"jsonrpc": "2.0", "id": 2, "method": "prompts/get"}
+        return server.handle({**message, "params": params})
+
+    name = "prompt_eatlas_read"
+    for bad in ([], False, 0, "", ["x"], "x"):
+        reply = get({"name": name, "arguments": bad})
+        assert reply["error"]["code"] == -32602, (bad, reply)
+    for fine in ({"name": name}, {"name": name, "arguments": None}):
+        assert "result" in get(fine)
