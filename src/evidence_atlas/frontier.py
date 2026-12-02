@@ -137,11 +137,10 @@ class SeedScope:
     def admits(self, url: URL) -> bool:
         if self.mode == "same-domain":
             return _domain(url) in self.domains
+        # Seeds-only and same-origin never widen to other hosts, even through
+        # a redirect; both admit an http seed's own https upgrade.
         key = origin_key(url)
-        if self.mode == "seeds-only":
-            # Seeds-only never widens to other hosts, even through a redirect.
-            return key in self.origins or key in self.upgrades
-        return key in self.origins
+        return key in self.origins or key in self.upgrades
 
     def admits_followed(self, url: URL) -> bool:
         return self.admits(url) and not unsuitable_page(url)

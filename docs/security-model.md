@@ -45,7 +45,7 @@ An attacker answers DNS for a public name with an internal address, rebinds betw
 
 - **Connect-time checks.** `netguard.GuardedResolver.resolve` drops every DNS answer that fails `_check_address`. `netguard.guarded_socket` checks the address actually being dialed again before the socket is created, which defeats DNS rebinding. `create_guarded_connector` wires both into aiohttp with DNS caching off (`use_dns_cache=False`).
 - **Redirects.** `Fetcher._exchange` never lets aiohttp follow redirects (`allow_redirects=False`). `Fetcher._follow` follows at most `_MAX_REDIRECTS` (5) hops. Each `Location` goes through `guard_url` (resolved against the current URL), canonicalization, the robots check for its origin and the crawl scope. Loops end the chain.
-- **Scope.** `frontier.SeedScope.admits` supports `seeds-only` (only the exact seed origins, plus the `https` upgrade of an `http` seed), `same-origin` and `same-domain`. `seeds-only` never widens through a redirect. `same-domain` uses only the bundled public suffix list (`_OfflineSuffixParser` refuses updates). `admits_followed` also drops login, checkout, download and binary or media URLs (`unsuitable_page`).
+- **Scope.** `frontier.SeedScope.admits` supports `seeds-only` (only the exact seed origins, plus the `https` upgrade of an `http` seed), `same-origin` (the seed origins, also with that upgrade) and `same-domain`. `seeds-only` never widens through a redirect. `same-domain` uses only the bundled public suffix list (`_OfflineSuffixParser` refuses updates). `admits_followed` also drops login, checkout, download and binary or media URLs (`unsuitable_page`).
 
 ### Malicious robots.txt
 
