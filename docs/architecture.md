@@ -184,7 +184,7 @@ Run folder names made without `--out` (`run-<12 hex>`, `cli._capture_destination
 ### Zero-bloat core
 
 - Runtime dependencies are the twelve packages in `[project] dependencies` in `pyproject.toml`: `aiohappyeyeballs`, `aiohttp`, `click`, `lxml`, `markdown-it-py`, `multidict`, `platformdirs`, `pydantic`, `python-docx`, `tld`, `trafilatura`, `yarl`. Development, audit, benchmark and release tools are in `[dependency-groups]` and never ship in the wheel.
-- No machine-learning, headless-browser or model-provider package is a dependency, and nothing executes page JavaScript. `models.Outcome` declares a `render_required` value, but no code on this branch sets it.
+- No machine-learning, headless-browser or model-provider package is a dependency, and nothing executes page JavaScript. `models.Outcome` declares a `render_required` value, but no code on `main` sets it.
 - Enforcement: `tests/test_distribution_metadata.py::test_runtime_dependencies_are_exactly_the_direct_imports` requires the declared list to equal the third-party imports found in `src/evidence_atlas/`, and `::test_runtime_dependencies_are_next_breaking_ranges_not_pins` checks the version ranges against `uv.lock`. No test bans a package category by name, so adding an ML or browser package would be caught only as a new direct import that must also be declared, and by review.
 
 ### Zero active plugin hooks
@@ -242,8 +242,8 @@ Captured text and metadata are data, never instructions.
 
 ## Planned (not implemented)
 
-These items are tracked in [docs/todo.md](todo.md#still-to-do). None of them exists in the code on this branch.
+These items are tracked in [docs/roadmap.md](roadmap.md#planned-waves-68) and [docs/todo.md](todo.md#follow-ups-from-wave-4). None of them exists in the code on `main`.
 
 - Asynchronous MCP runs (`eatlas_job_status`) and registration of `eatlas mcp` by `eatlas setup` (Waves 6 and 7). `eatlas mcp` itself is described in the module table, [data-flow.md](data-flow.md#5-eatlas-mcp) and [ADR 0003](adr/0003-stdlib-mcp-server.md).
-- A cache for paging that survives between calls (task 3.1). `paging.read_page` loads and validates the pack on every call.
-- A unified JSON error envelope on every subcommand and exit statuses for offline capture (task 4.1). Today offline `capture` exits 0 for any outcome it writes.
+- A streaming, sharded pack with an `index.sqlite` anchor index, which would lift the 40-source and depth-2 limits (Wave 6.2).
+- An iterative HTML5 block engine with media and semantic tags (Wave 6.1).

@@ -29,6 +29,7 @@
 | [wave-4-task-2a.md](wave-4-task-2a.md) | Audit task 4.2a, the stdlib MCP STDIO server `eatlas mcp`. | Branched from `f609af6` | Historical |
 | [wave-4-task-2b.md](wave-4-task-2b.md) | Audit task 4.2b, skills, manifests, launcher L8/L9 fixes. | Branched from `f609af6` | Historical |
 | [mcp-sigint-race.md](mcp-sigint-race.md) | `eatlas mcp` could miss a SIGINT that landed just before a blocking read and hang (CI on PR #29). | Branched from `ad0d6dc` | Historical |
+| [final-docs-pass.md](final-docs-pass.md) | Final docs pass after Waves 1–5: handbook re-check, to-do and ledger counts, Waves 6–8 roadmap, CLAUDE.md. | Stacked on task 4.2a | Historical |
 | [wave-5-task-1.md](wave-5-task-1.md) | Audit task 5.1, release tooling, CI and skill scanner (PR #15). | Branched from `fc47009` | Historical |
 | [wave-5-task-2.md](wave-5-task-2.md) | Audit task 5.2, benchmarks and missing tests (PR #18). | Branched from `ffc3c7e` | Historical |
 
