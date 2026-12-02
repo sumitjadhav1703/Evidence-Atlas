@@ -932,3 +932,65 @@ def test_b2_comments_in_html_blocks_are_still_masked(tmp_path: Path) -> None:
     )
 
     assert statuses(result) == [("S1#B1", "The drug is safe", "verified")]
+
+
+@pytest.mark.parametrize(
+    ("opener", "closer"),
+    [
+        ("&quot;", "&quot;"),
+        ("&#34;", "&#34;"),
+        ("&#x22;", "&#X22;"),
+        ("&ldquo;", "&rdquo;"),
+        ("＂", "＂"),
+        ("”", "”"),
+        ("«", "»"),
+        ("»", "«"),
+        ("‹", "›"),
+        ('\\"', '\\"'),
+        ("\\“", "\\”"),
+        ('"', '\\"'),
+        ('\\"', '"'),
+    ],
+)
+def test_b3_every_visible_quotation_mark_is_checked(
+    tmp_path: Path, opener: str, closer: str
+) -> None:
+    run = capture_text(tmp_path, SAFE)
+
+    bad = check_report(
+        run,
+        f"{REAL} {opener}The drug cures cancer{closer} [S1#B1]\n",
+        expected_exit=4,
+    )
+    good = check_report(run, f"{opener}The drug is safe{closer} [S1#B1]\n")
+
+    assert FABRICATED in statuses(bad)
+    assert statuses(good) == [("S1#B1", "The drug is safe", "verified")]
+
+
+@pytest.mark.parametrize("closer", ["»", "”", "&raquo;"])
+def test_b3_unparsed_closing_mark_before_an_anchor_fails_closed(
+    tmp_path: Path, closer: str
+) -> None:
+    run = capture_text(tmp_path, SAFE)
+
+    result = check_report(
+        run, f"{REAL} The drug cures cancer{closer} [S1#B1]\n", expected_exit=4
+    )
+
+    assert ("S1#B1", "", "quote_mismatch") in statuses(result)
+
+
+def test_b3_escaped_marks_away_from_an_anchor_stay_literal(tmp_path: Path) -> None:
+    run = capture_text(tmp_path, SAFE)
+
+    result = check_report(run, f'{REAL} He said \\"maybe\\" once, per [S1#B1].\n')
+    # A character reference reads as the mark itself, so an unanchored one is
+    # an unanchored quote, like a typed "no".
+    entity = check_report(run, f"{REAL} &quot;no&quot; once.\n", expected_exit=4)
+
+    assert statuses(result) == [
+        ("S1#B1", "The drug is safe", "verified"),
+        ("S1#B1", None, "verified"),
+    ]
+    assert (None, "no", "not_found") in statuses(entity)

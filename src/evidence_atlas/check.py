@@ -1,5 +1,6 @@
 """Verify plain report citations against canonical evidence blocks."""
 
+import html
 import re
 from bisect import bisect_right
 from collections import Counter, defaultdict
@@ -34,6 +35,22 @@ _FILTERED_TAG = re.compile(
     re.IGNORECASE,
 )
 _LITERALS = "evidence_atlas.check.literals"
+# Quotation marks that close a phrase, each with the marks that may open it.
+_OPENERS = {
+    '"': '"',
+    "”": "“”„",
+    "“": "“”„",
+    "»": "«»",
+    "«": "«»",
+    "›": "‹›",
+    "‹": "‹›",
+}
+_MARK_CHARACTERS = frozenset(_OPENERS)
+_MARKS = re.compile(
+    rf"{_ESCAPE}|(?P<wide>\uff02)"
+    r"|(?P<entity>&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});)"
+)
+_GAP = frozenset(".,;:()\u2014\u2013-")  # _LINK_GAP without whitespace
 # Trivial punctuation that may sit between a closing quote and its anchor.
 _LINK_GAP = re.compile(r"[\s.,;:()\u2014\u2013-]*")
 # Approximate suggestions are advisory and bounded (audit M10). Each quote
@@ -318,28 +335,72 @@ def _literal_ranges(report: str):
                     )
 
 
-def _mask_literals(report: str) -> str:
-    # Slot-for-slot placeholders keep columns intact and prevent artificial
-    # adjacency. Block literals also terminate any open prose section.
+def _quote_marks(report: str):
+    """Yield (start, end, mark) for quotation marks a reader sees as such.
+
+    Character references such as ``&quot;`` and ``&ldquo;`` render as
+    quotation marks, and a fullwidth ＂ reads as a straight one. Backslash
+    escapes are consumed first, so ``\\&quot;`` stays literal text.
+    """
+    if "&" not in report and "\uff02" not in report:
+        return
+    for match in _MARKS.finditer(report):
+        if match.lastgroup == "wide":
+            yield match.start(), match.end(), '"'
+        elif match.lastgroup == "entity":
+            mark = html.unescape(match[0]).replace("\uff02", '"')
+            if mark in _MARK_CHARACTERS:
+                yield match.start(), match.end(), mark
+
+
+def _prose(report: str) -> tuple[str, dict[int, int]]:
+    """Return the report as the quote scanner reads it, and where marks start.
+
+    Literals become slot-for-slot placeholders, which keep columns intact and
+    prevent artificial adjacency; block literals also end the prose section.
+    A character reference becomes its quotation mark in its last slot, after
+    ``\\0`` placeholders, and the returned map gives that slot's raw start.
+    """
+    edits = [
+        (start, end, marker * (end - start))
+        for start, end, marker in _literal_ranges(report)
+    ]
+    edits.extend(
+        (start, end, "\0" * (end - start - 1) + mark)
+        for start, end, mark in _quote_marks(report)
+    )
     parts = []
+    starts = {}
     offset = 0
-    for start, end, marker in sorted(_literal_ranges(report)):
+    for start, end, replacement in sorted(edits):
         if start < offset:
             continue
-        parts.extend((report[offset:start], marker * (end - start)))
+        parts.extend((report[offset:start], replacement))
+        if replacement[-1] in _MARK_CHARACTERS:
+            starts[end - 1] = start
         offset = end
     parts.append(report[offset:])
-    return "".join(parts)
+    return "".join(parts), starts
+
+
+def _closing_mark(prose: str, start: int, bound: int) -> int | None:
+    """Return the quotation mark that ends just before an anchor, if any."""
+    end = start
+    while end > bound and (prose[end - 1].isspace() or prose[end - 1] in _GAP):
+        end -= 1
+    if end > bound and prose[end - 1] in _OPENERS:
+        return end - 1
+    return None
 
 
 def _references(report: str):
-    prose = _mask_literals(report)
+    prose, starts = _prose(report)
     breaks = ((match.start(), match.end()) for match in _PROSE_BREAK.finditer(prose))
     section_start = 0
     for section_end, next_section in chain(breaks, ((len(report), len(report)),)):
         pending = None
         linked = False
-        previous_end = 0
+        previous_end = section_start
         position = section_start
         quotes = _Quotes(prose, section_start, section_end)
         while item := _ITEM.search(prose, position, section_end):
@@ -367,20 +428,47 @@ def _references(report: str):
                     yield pending
                 pending = None
             if kind == "quote":
-                quote = _ESCAPED_PUNCTUATION.sub(
-                    r"\1", report[start + 1 : position - 1 if closed else position]
-                )
-                pending = _Reference(start, quote=quote)
+                end = starts.get(position - 1, position - 1) if closed else position
+                quote = _ESCAPED_PUNCTUATION.sub(r"\1", report[start + 1 : end])
+                pending = _Reference(starts.get(start, start), quote=quote)
                 linked = False
             elif pending:
                 yield _Reference(pending.offset, item["citation"][1:-1], pending.quote)
                 linked = True
             else:
-                yield _Reference(start, item["citation"][1:-1])
+                yield _unparsed(prose, report, starts, start, previous_end, item)
             previous_end = position
         if pending and not linked:
             yield pending
         section_start = next_section
+
+
+def _unparsed(prose, report, starts, start, bound, item) -> "_Reference":
+    """Check an anchor that no parsed quote reaches (audit B3).
+
+    A quotation mark the scanner does not open with (an escaped mark, ”…”,
+    guillemets) may still end a phrase just before the anchor. The phrase
+    back to the nearest mark of the same family is checked as a quote. With
+    no such mark the anchor fails closed with an empty quote, except after a
+    straight mark, which is read as an inch or ditto mark as before.
+    """
+    anchor_id = item["citation"][1:-1]
+    close = _closing_mark(prose, start, bound)
+    if close is None:
+        return _Reference(start, anchor_id)
+    opener = max(prose.rfind(mark, bound, close) for mark in _OPENERS[prose[close]])
+    end = starts.get(close, close)
+    if end == close:
+        backslashes = close
+        while backslashes > bound and prose[backslashes - 1] == "\\":
+            backslashes -= 1
+        end -= (close - backslashes) % 2
+    if opener < 0:
+        if prose[close] == '"':
+            return _Reference(start, anchor_id)
+        return _Reference(end, anchor_id, "")
+    quote = _ESCAPED_PUNCTUATION.sub(r"\1", report[opener + 1 : end])
+    return _Reference(starts.get(opener, opener), anchor_id, quote)
 
 
 class _Blocks(Mapping[str, str]):
