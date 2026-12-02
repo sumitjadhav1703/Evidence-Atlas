@@ -1422,7 +1422,7 @@ def test_cli_cite_with_a_lone_surrogate_matches_mcp(profile, monkeypatch):
     assert text.stdout == "No exact match found.\n"
 
 
-def test_capture_title_of_a_file_name_that_is_not_utf8(profile, tmp_path):
+def test_capture_title_of_a_file_name_that_is_not_utf8(profile):
     # C6: a POSIX file name may be any bytes; the title must still be JSON-safe.
     from evidence_atlas.capture import capture_source
 
@@ -1437,12 +1437,21 @@ def test_capture_title_of_a_file_name_that_is_not_utf8(profile, tmp_path):
     if os.name == "nt":
         pytest.skip("Windows file names are UTF-16, never undecodable bytes")
     try:
-        path = Path(os.fsdecode(bytes(tmp_path) + b"/n\xffme.txt"))
+        # Inside the home folder, where MCP accepts file paths.
+        path = Path(os.fsdecode(bytes(profile) + b"/n\xffme.txt"))
         path.write_text(TEXT, encoding="utf-8")
     except OSError as exc:  # macOS APFS refuses names that are not UTF-8
         pytest.skip(f"cannot create a non-UTF-8 file name here: {exc}")
     captured = cli_json("capture", path, "--out", profile / "named")
     evidence = json.loads((profile / "named" / "evidence.json").read_text("utf-8"))
     assert evidence["sources"][0]["title"] == "n�me.txt", captured
-    mcp = _call(_server(), "eatlas_capture", {"source_type": "file", "path": str(path)})
+    mcp = _call(
+        _server(),
+        "eatlas_capture",
+        {"source_type": "file", "path": str(path), "out": "named-mcp"},
+    )
     assert mcp["isError"] is False, mcp
+    mcp_evidence = runs_folder() / "named-mcp" / "evidence.json"
+    assert json.loads(mcp_evidence.read_text("utf-8"))["sources"][0]["title"] == (
+        "n\ufffdme.txt"
+    )
