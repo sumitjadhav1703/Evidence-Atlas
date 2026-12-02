@@ -1478,3 +1478,17 @@ def test_non_finite_numbers_are_invalid_arguments(profile):
         server, "eatlas_check", {"run": "n", "report_markdown": report, "fuzzy": 0.5}
     )
     assert fine["isError"] is False, fine
+
+
+def test_cli_fuzzy_nan_is_an_argument_error_like_mcp(profile, tmp_path):
+    # Review of C2: click.FloatRange lets NaN through, since every comparison is false.
+    report = tmp_path / "r.md"
+    report.write_text('"rose" [S1#B2]\n', encoding="utf-8")
+    run = cli_json("capture", "-", stdin=TEXT.encode())["run"]
+    for bad in ("nan", "inf"):
+        args = ["check", str(report), "--run", run, "--fuzzy", bad, "--json"]
+        result = CliRunner().invoke(main, args)
+        assert result.exit_code == 2, (result.stdout, result.stderr)
+        envelope = json.loads(result.stderr)
+        assert envelope["code"] == "INVALID_ARGUMENTS", envelope
+        assert envelope["details"]["param"] == "--fuzzy", envelope

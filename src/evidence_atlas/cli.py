@@ -310,6 +310,15 @@ class _Main(click.Group):
         sys.exit(result if isinstance(result, int) else 0)
 
 
+def _finite(value: float | None) -> float | None:
+    # click.FloatRange lets NaN through: every comparison with it is false.
+    import math
+
+    if value is not None and math.isnan(value):
+        raise click.BadParameter(f"{value} is not a number in the range.")
+    return value
+
+
 def _json_option(function):
     return click.option(
         "--json", "machine", is_flag=True, help="Emit machine-readable output."
@@ -1250,6 +1259,7 @@ def _report_text(data: bytes) -> str:
 @click.option(
     "--fuzzy",
     type=click.FloatRange(0, 1, min_open=True),
+    callback=lambda ctx, param, value: _finite(value),
     help="Set the minimum similarity for bounded approximate suggestions.",
 )
 @_json_option
