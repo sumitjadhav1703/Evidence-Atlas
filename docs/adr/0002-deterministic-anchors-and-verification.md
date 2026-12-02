@@ -27,9 +27,10 @@ Approximate matching or model-based judgment would accept paraphrases, but the r
 `anchors.normalize_text` is the single normalization for block hashes (`text_sha256`), quote matching (`check.py`) and injection scanning (`injection_text`):
 
 1. Remove invisible format characters: soft hyphen, Mongolian vowel separator, U+200B to U+200D, U+2060 to U+2064, BOM and Unicode tag characters.
-2. Apply NFKC, then remove those characters again.
-3. Fold curly single and double quotes to `'` and `"`, and Unicode hyphens, dashes and minus to `-`.
-4. Collapse all whitespace runs to one space and trim.
+2. Map each superscript character to `^` and each subscript character to `_`, followed by its plain form (`anchors._SCRIPTS`): `10²` becomes `10^2`, `H₂O` becomes `H_2O` and `m⁻¹` becomes `m^-^1`. This covers U+00B2, U+00B3, U+00B9 and the superscripts and subscripts block U+2070 to U+209F (digits, signs, parentheses and letters). Without it NFKC folds `10²` into `102`, so a different number verified (owner decision 2026-12-02, audit B5). Circled and parenthesized digits (`③`, `⑶`) still fold to their digits: they label items, and the folded form keeps their value. Compatibility characters that contain a superscript, such as `㎡`, still fold through NFKC (`m2`).
+3. Apply NFKC, then remove the invisible characters again.
+4. Fold curly single and double quotes to `'` and `"`, and Unicode hyphens, dashes and minus to `-`.
+5. Collapse all whitespace runs to one space and trim.
 
 Case is kept. Bidirectional controls are kept, because they change the visible order of text; a quote that differs from its source only by them must not verify (`tests/test_m2_citations.py::test_h7_bidi_reordered_quote_does_not_verify`).
 

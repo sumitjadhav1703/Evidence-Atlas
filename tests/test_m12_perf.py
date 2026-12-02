@@ -87,7 +87,9 @@ def _random_text(randomizer: random.Random, count: int = 12) -> str:
 
 
 def _reference_normalize(text: str) -> str:
-    folded = anchors._visible(unicodedata.normalize("NFKC", anchors._visible(text)))
+    # Audit B5 maps superscripts and subscripts before NFKC.
+    visible = anchors._visible(text).translate(anchors._SCRIPTS)
+    folded = anchors._visible(unicodedata.normalize("NFKC", visible))
     return " ".join(folded.translate(anchors._PUNCTUATION).split())
 
 

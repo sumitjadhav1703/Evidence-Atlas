@@ -1032,3 +1032,26 @@ def test_b4_punctuation_edges_and_block_edges_need_no_boundary(tmp_path: Path) -
     result = check_report(run, '"safe)" [S1#B1] "(safe" [S1#B1] "dose." [S1#B1]\n')
 
     assert [item["status"] for item in result["checks"]] == ["verified"] * 3
+
+
+def test_b5_superscripts_and_subscripts_stay_distinct() -> None:
+    assert normalize_text("10²") == "10^2"
+    assert normalize_text("H₂O") == "H_2O"
+    assert normalize_text("x⁻¹") == "x^-^1"
+    assert normalize_text("10²") != normalize_text("102")
+    # Circled digits stay folded: they label items, they are not exponents.
+    assert normalize_text("③") == "3"
+
+
+def test_b5_superscript_number_does_not_verify_a_different_number(
+    tmp_path: Path,
+) -> None:
+    run = capture_text(tmp_path, "The trial enrolled 10² patients.\n")
+
+    bad = check_report(
+        run, '"The trial enrolled 102 patients." [S1#B1]\n', expected_exit=4
+    )
+    good = check_report(run, '"The trial enrolled 10² patients." [S1#B1]\n')
+
+    assert [item["status"] for item in bad["checks"]] == ["quote_mismatch"]
+    assert [item["status"] for item in good["checks"]] == ["verified"]
