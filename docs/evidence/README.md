@@ -28,6 +28,7 @@
 | [wave-4-task-1.md](wave-4-task-1.md) | Audit task 4.1, CLI machine contract, error envelope, export, show raw text, limits, schemas and untrusted-content fencing. | Branched from `04fb943` | Historical |
 | [wave-4-task-2a.md](wave-4-task-2a.md) | Audit task 4.2a, the stdlib MCP STDIO server `eatlas mcp`. | Branched from `f609af6` | Historical |
 | [wave-4-task-2b.md](wave-4-task-2b.md) | Audit task 4.2b, skills, manifests, launcher L8/L9 fixes. | Branched from `f609af6` | Historical |
+| [mcp-sigint-race.md](mcp-sigint-race.md) | `eatlas mcp` could miss a SIGINT that landed just before a blocking read and hang (CI on PR #29). | Branched from `ad0d6dc` | Historical |
 | [wave-5-task-1.md](wave-5-task-1.md) | Audit task 5.1, release tooling, CI and skill scanner (PR #15). | Branched from `fc47009` | Historical |
 | [wave-5-task-2.md](wave-5-task-2.md) | Audit task 5.2, benchmarks and missing tests (PR #18). | Branched from `ffc3c7e` | Historical |
 

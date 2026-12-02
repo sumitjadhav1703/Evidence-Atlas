@@ -14,7 +14,7 @@ import socket
 import subprocess
 import sys
 import threading
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 import pytest
@@ -907,6 +907,68 @@ def test_sigint_from_the_host_is_a_clean_shutdown(profile):
     assert opened.process.wait(timeout=30) == 0
     opened.close()
     assert all(json.loads(line)["jsonrpc"] == "2.0" for line in opened.stdout_lines)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="select() needs a POSIX pipe")
+def test_stdin_reader_never_blocks_without_a_timeout(monkeypatch):
+    # A SIGINT that lands after one message is handled and before the next blocking
+    # read() starts only sets CPython's pending flag; a plain readline() then blocks
+    # until input arrives, so the server hung (CI on PR #29, 3 of 200 local runs).
+    # Every wait must time out so the interpreter can raise KeyboardInterrupt.
+    import select
+
+    from evidence_atlas import mcp_server
+
+    read_fd, write_fd = os.pipe()
+    waits = []
+    real_select = select.select
+
+    def recording_select(rlist, wlist, xlist, timeout=None):
+        waits.append(timeout)
+        if len(waits) == 2:
+            os.write(write_fd, b'{"a":1}\n')
+        return real_select(rlist, wlist, xlist, timeout)
+
+    monkeypatch.setattr(select, "select", recording_select)
+    monkeypatch.setattr(mcp_server, "_POLL_SECONDS", 0.01)
+    reader = mcp_server._PollingReader(read_fd)
+    try:
+        assert reader.readline(100) == b'{"a":1}\n'
+    finally:
+        os.close(read_fd)
+        os.close(write_fd)
+    assert len(waits) >= 2
+    assert all(wait is not None and wait > 0 for wait in waits)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="select() needs a POSIX pipe")
+@pytest.mark.parametrize("limit", [1, 5, 9, 64, 1 << 16])
+def test_stdin_reader_matches_buffered_readline(limit):
+    import io
+
+    from evidence_atlas import mcp_server
+
+    data = b'{"x":1}\r\n\nabcdefghij\n' + b"z" * 70_000 + b"\nno-newline"
+    read_fd, write_fd = os.pipe()
+
+    def feed() -> None:
+        with suppress(OSError):  # the read end closes early if an assertion fails
+            os.write(write_fd, data)
+        os.close(write_fd)
+
+    writer = threading.Thread(target=feed, daemon=True)
+    writer.start()
+    reader = mcp_server._PollingReader(read_fd)
+    expected = io.BytesIO(data)
+    try:
+        while True:
+            line = reader.readline(limit)
+            assert line == expected.readline(limit)
+            if not line:
+                break
+    finally:
+        os.close(read_fd)
+        writer.join(timeout=10)
 
 
 def test_oversize_message_is_rejected_and_the_server_keeps_serving(profile):

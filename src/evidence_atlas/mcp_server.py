@@ -15,6 +15,7 @@ See docs/cli-and-mcp.md for the contract and ADR 0003 for the decision.
 import json
 import os
 import re
+import select
 import stat
 import sys
 import traceback
@@ -2021,6 +2022,49 @@ def serve(reader, writer, server: Server | None = None) -> int:
                 return 0
 
 
+# Longest idle wait before the interpreter gets a chance to act on a pending signal.
+_POLL_SECONDS = 0.5
+
+
+class _PollingReader:
+    """Line reader for a POSIX stdin descriptor that never blocks without a timeout.
+
+    CPython runs Python signal handlers only between bytecodes. A SIGINT that lands
+    after one message is handled but before the next blocking ``read()`` starts only
+    sets a pending flag, so a plain ``readline()`` would wait for more input and the
+    server would never stop. Waiting in ``select()`` with a timeout returns to the
+    interpreter at least every ``_POLL_SECONDS``, which then raises
+    ``KeyboardInterrupt``. ``readline(limit)`` behaves like ``BufferedReader.readline``.
+    """
+
+    def __init__(self, fd: int) -> None:
+        self._fd = fd
+        self._buffer = bytearray()
+        self._eof = False
+
+    def readline(self, limit: int) -> bytes:
+        searched = 0
+        while True:
+            end = self._buffer.find(b"\n", searched, limit)
+            if end >= 0:
+                size = end + 1
+                break
+            if len(self._buffer) >= limit or self._eof:
+                size = min(limit, len(self._buffer))
+                break
+            searched = len(self._buffer)
+            ready, _, _ = select.select([self._fd], [], [], _POLL_SECONDS)
+            if ready:
+                chunk = os.read(self._fd, 1 << 16)
+                if chunk:
+                    self._buffer += chunk
+                else:
+                    self._eof = True
+        line = bytes(self._buffer[:size])
+        del self._buffer[:size]
+        return line
+
+
 def _binary_mode(fd: int) -> None:
     if os.name == "nt":
         import msvcrt
@@ -2059,6 +2103,10 @@ def run_stdio() -> int:
     except (AttributeError, OSError, ValueError):
         pass
     writer = os.fdopen(protocol_fd, "wb")
+    if os.name != "nt":
+        # Windows select() does not take pipes; hosts there close stdin to stop.
+        with suppress(AttributeError, OSError, ValueError):
+            reader = _PollingReader(sys.stdin.fileno())
     os.dup2(stderr_fd, stdout_fd)
     try:
         with redirect_stdout(sys.stderr):
