@@ -224,6 +224,14 @@ INDENTED_CODE = re.compile(r"(?: {4}| {0,3}\t)")
 PRE_OPEN = re.compile(r"<pre\b[^>]*>", re.IGNORECASE)
 PRE_CLOSE = re.compile(r"</pre\s*>", re.IGNORECASE)
 MARKDOWN_SUFFIXES = frozenset({".md", ".markdown"})
+# Binary assets allowed without a text scan, by extension, when the file starts
+# with that format's signature. Anything else under these names fails.
+BINARY_MAGIC = {
+    ".png": (b"\x89PNG\r\n\x1a\n",),
+    ".jpg": (b"\xff\xd8\xff",),
+    ".jpeg": (b"\xff\xd8\xff",),
+    ".gif": (b"GIF87a", b"GIF89a"),
+}
 # Every unambiguous prefix of -EncodedCommand, plus the documented -ec alias.
 ENCODED_COMMAND = "|".join(
     ["ec", *("encodedcommand"[:size] for size in range(1, len("encodedcommand") + 1))]
@@ -1029,6 +1037,12 @@ def _frontmatter_findings(
 
 def scan_file(path: Path, label: str, relative: Path) -> list[Finding]:
     data = path.read_bytes()
+    suffix = path.suffix.lower()
+    if suffix in BINARY_MAGIC:
+        if data.startswith(BINARY_MAGIC[suffix]):
+            return []
+        detail = f"content does not match the {suffix} file signature"
+        return [Finding(label, 1, 1, "binary_mismatch", detail)]
     findings: list[Finding] = []
     has_bom = data.startswith(b"\xef\xbb\xbf")
     if has_bom:
@@ -1044,7 +1058,7 @@ def scan_file(path: Path, label: str, relative: Path) -> list[Finding]:
         return findings
     lines = text.split("\n")
     findings += _character_findings(label, lines, skip_first=has_bom)
-    markdown = path.suffix.lower() in MARKDOWN_SUFFIXES
+    markdown = suffix in MARKDOWN_SUFFIXES
     findings += _pattern_findings(label, lines, markdown=markdown)
     if _in_scripts(path, relative):
         findings += _launcher_findings(label, lines)
