@@ -718,7 +718,7 @@ def test_bug_hunt_a6_launcher_raw_network_is_reported(
 def test_bug_hunt_a6_words_containing_nc_are_not_launcher_network(
     tool, tmp_path, capsys
 ):
-    text = "#!/bin/sh\nsync\nfunc() { :; }\nexec eatlas --since-ncycle \"$@\"\n"
+    text = '#!/bin/sh\nsync\nfunc() { :; }\nexec eatlas --since-ncycle "$@"\n'
     code, report, _ = scan_text(
         tool, capsys, tmp_path, text, name="skills/demo/scripts/run.sh"
     )
@@ -753,7 +753,7 @@ def test_bug_hunt_a10_binary_extension_with_other_content_fails(
 
 
 def test_bug_hunt_a10_binary_file_names_are_still_checked(tool, tmp_path, capsys):
-    root = make_tree(tmp_path, {"skills/demo/assets/na‮me.png": PNG})
+    root = make_tree(tmp_path, {"skills/demo/assets/na\u202eme.png": PNG})
     code, report, _ = scan(tool, capsys, root)
     assert code == 1 and "hidden_unicode" in rules(report)
 
