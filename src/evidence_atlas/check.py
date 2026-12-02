@@ -6,11 +6,14 @@ from collections import Counter, defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
-from heapq import merge, nsmallest
+from heapq import nsmallest
 from itertools import accumulate, chain, product
 from string import punctuation
 
-from markdown_it import MarkdownIt
+from markdown_it import MarkdownIt, rules_inline
+from markdown_it.common.html_re import HTML_TAG_RE
+from markdown_it.helpers import parseLinkLabel
+from markdown_it.rules_inline import StateInline
 
 from .anchors import CITATION, anchor, normalize_text
 from .models import Evidence
@@ -18,16 +21,19 @@ from .models import Evidence
 _STATUSES = ("verified", "not_found", "anchor_missing", "quote_mismatch")
 _ESCAPE = rf"\\([{re.escape(punctuation)}“”„])"
 _ESCAPED_PUNCTUATION = re.compile(_ESCAPE)
-_MARKDOWN = MarkdownIt("commonmark").disable("inline")
 _LINE_END = re.compile(r"\r\n?|\n")
 _QUOTE_OPENERS = '["“„]'
-_BLANK_LINE = re.compile(r"(?m)^[ \t]*\r?\n")
-_TICKS = re.compile(r"`+")
-_INLINE = re.compile(rf"{_ESCAPE}|(?P<code>`+)|(?P<comment><!--)")
 _PROSE_BREAK = re.compile(r"(?m)^[^\S\n]*\n|\x01+")
 _ITEM = re.compile(
     rf"{_ESCAPE}|(?P<quote>{_QUOTE_OPENERS})|(?P<citation>{CITATION.pattern})"
 )
+# GitHub's tag filter renders these tags as text, so they are not masked.
+_FILTERED_TAG = re.compile(
+    r"</?(?:title|textarea|style|xmp|iframe|noembed|noframes|script|plaintext)"
+    r"(?=[\s/>])",
+    re.IGNORECASE,
+)
+_LITERALS = "evidence_atlas.check.literals"
 # Trivial punctuation that may sit between a closing quote and its anchor.
 _LINK_GAP = re.compile(r"[\s.,;:()\u2014\u2013-]*")
 # Approximate suggestions are advisory and bounded (audit M10). Each quote
@@ -118,67 +124,198 @@ class _Reference:
     quote: str | None = None
 
 
-def _markdown_spans(report: str):
-    """Map CommonMark code blocks and inline containers to report offsets."""
-    offsets = [0, *(match.end() for match in _LINE_END.finditer(report)), len(report)]
-    for token in _MARKDOWN.parse(report):
-        if token.type in {"inline", "fence", "code_block"} and token.map is not None:
-            start, end = token.map
-            yield offsets[start], offsets[end], token.type
+def _record(name: str, rule):
+    """Wrap an inline rule so it reports the literal span it consumed.
+
+    Positions are offsets into the inline source of the block being parsed.
+    Image alt text is parsed in a nested state with its own source and is
+    ignored, so only spans in the block's own source are recorded.
+    """
+
+    def recorded(state: StateInline, silent: bool) -> bool:
+        start, count = state.pos, len(state.tokens)
+        if not rule(state, silent):
+            return False
+        literals = state.env.get(_LITERALS)
+        if silent or literals is None or state.src is not literals[0]:
+            return True
+        if name == "backticks":
+            # An unmatched backtick run is plain text, not a code span.
+            if len(state.tokens) > count and state.tokens[-1].type == "code_inline":
+                literals[1].append((start, state.pos))
+        elif name == "html_inline":
+            if not _FILTERED_TAG.match(state.src, start):
+                literals[1].append((start, state.pos))
+        elif name == "autolink":
+            literals[1].append((start, state.pos))
+        else:
+            # Link text stays visible; the destination, title or reference
+            # label after it does not.
+            label = parseLinkLabel(state, start + (name == "image"), name == "link")
+            if label >= 0:
+                literals[1].append((label, state.pos))
+        return True
+
+    return recorded
+
+
+_MARKDOWN = MarkdownIt("commonmark").enable("table").disable("inline")
+for _name, _rule in (
+    ("backticks", rules_inline.backtick),
+    ("link", rules_inline.link),
+    ("image", rules_inline.image),
+    ("autolink", rules_inline.autolink),
+    ("html_inline", rules_inline.html_inline),
+):
+    _MARKDOWN.inline.ruler.at(_name, _record(_name, _rule))
+
+
+def _locate(raw: str, line: str) -> tuple[int, int] | None:
+    """Return where a content line starts in its report line, and its padding.
+
+    Block parsing removes container markers and indentation, trims the
+    paragraph and may pad a line whose tab it split with spaces.
+    """
+    for text in (raw, raw.rstrip()):
+        if text.endswith(line):
+            return len(text) - len(line), 0
+    tail = line.lstrip(" ")
+    for text in (raw, raw.rstrip()):
+        if tail and text.endswith(tail):
+            return len(text) - len(tail), len(line) - len(tail)
+    found = raw.find(line)  # an ATX heading without its closing sequence
+    return None if found < 0 else (found, 0)
+
+
+def _content_map(text: str, offsets: list[int], token, cell_from: int | None):
+    """Map an inline token's content offsets to report offsets.
+
+    Returns sorted (content offset, report offset) breakpoints, between which
+    both advance together, or None when the content cannot be placed.
+    """
+    content = token.content
+    first = token.map[0]
+    if first + 1 >= len(offsets):
+        return None
+    if cell_from is not None:
+        # A GFM table cell; markdown-it removed the backslash of each \\|.
+        found = text.find(content.replace("|", "\\|"), cell_from, offsets[first + 1])
+        if found < 0:
+            return None
+        points = [(0, found)]
+        for index, char in enumerate(content):
+            if char == "|":
+                found += 1
+                points.append((index, found + index))
+        return points
+    points = []
+    index = 0
+    for number, line in enumerate(content.split("\n")):
+        row = first + number
+        if row + 1 >= len(offsets):
+            return None
+        start = offsets[row]
+        located = _locate(text[start : offsets[row + 1]].rstrip("\n"), line)
+        if located is None:
+            return None
+        at, pad = located
+        if pad:
+            points.append((index, start + at))
+        points.append((index + pad, start + at))
+        index += len(line) + 1
+    return points
+
+
+def _place(points: list[tuple[int, int]], keys: list[int], offset: int) -> int:
+    index = bisect_right(keys, offset) - 1
+    return points[index][1] + offset - points[index][0]
+
+
+def _html_tags(text: str, start: int, end: int):
+    """Yield the tags and comments in raw HTML, as CommonMark recognizes them.
+
+    A construct is tried only when its terminator occurs later in the block,
+    as markdown-it's html_inline does, so runs of unclosed openers stay linear.
+    """
+    last: dict[str, int] = {}
+    position = start
+    while (position := text.find("<", position, end)) >= 0:
+        if text.startswith("<!--", position):
+            terminator = "-->"
+        elif text.startswith("<![CDATA[", position):
+            terminator = "]]>"
+        elif text.startswith("<?", position):
+            terminator = "?>"
+        else:
+            terminator = ">"
+        if terminator not in last:
+            last[terminator] = text.rfind(terminator, start, end)
+        match = (
+            HTML_TAG_RE.match(text, position, end)
+            if last[terminator] > position
+            else None
+        )
+        if match is None or _FILTERED_TAG.match(text, position):
+            position += 1
+            continue
+        yield position, match.end()
+        position = match.end()
 
 
 def _literal_ranges(report: str):
-    """Yield literal spans in order, giving precedence to their opening marker.
+    """Yield (start, end, marker) for literal Markdown, from a CommonMark parse.
 
-    Code spans pair backticks exactly as CommonMark does, regardless of
-    quotes, so the checker masks what a reader sees as code and nothing else.
-    A quote whose backtick pairs outside it therefore fails closed; authors
-    escape such backticks (\\`) to quote them.
+    Block literals (fenced and indented code) get ``\\x01``, which also ends a
+    prose section. Inline literals get ``\\0``: code spans, raw HTML (tags and
+    comments), autolinks and link destinations and titles, each exactly as
+    markdown-it parses it with GFM tables, so a backtick or ``<!--`` that a
+    reader sees as text masks nothing. Raw HTML blocks keep their text
+    visible; only their tags and comments are masked. Tags that GitHub's tag
+    filter shows as text are never masked.
     """
-    blocks = []
-    boundaries = {match.start() for match in _BLANK_LINE.finditer(report)}
-    for start, end, kind in _markdown_spans(report):
-        boundaries.update((start, end))
-        if kind != "inline":
-            blocks.append((start, end, "block", None))
-    boundaries = sorted(boundaries)
-    positions = defaultdict(list)
-    for run in _TICKS.finditer(report):
-        positions[len(run[0])].append(run.start())
-    inline = (
-        (token.start(), token.end(), token.lastgroup, token[0])
-        for token in _INLINE.finditer(report)
-        if token.lastgroup is not None
-    )
-    covered_until = 0
-    comment_closers = True
-    for start, end, kind, value in merge(blocks, inline, key=lambda event: event[0]):
-        if start < covered_until:
+    # markdown-it replaces NUL with U+FFFD; doing it first keeps offsets.
+    text = report.replace("\0", "�")
+    offsets = [0, *(match.end() for match in _LINE_END.finditer(text)), len(text)]
+    env: dict = {}
+    row = 0  # where the next table cell of the current row may start
+    in_cell = False
+    for token in _MARKDOWN.parse(text, env):
+        if token.type == "tr_open" and token.map:
+            row = offsets[token.map[0]]
+        in_cell = token.type in {"th_open", "td_open"} or (
+            in_cell and token.type not in {"th_close", "td_close"}
+        )
+        if token.map is None:
             continue
-        if kind == "comment":
-            # An unclosed opener is literal text, never a mask for the rest
-            # of the report. Once no closer remains, later openers skip the
-            # search so many unclosed openers stay linear.
-            close = report.find("-->", end) if comment_closers else -1
-            if close >= 0:
-                covered_until = close + 3
-                yield start, covered_until, "\0"
-            else:
-                comment_closers = False
-        elif kind == "block":
-            covered_until = end
-            yield start, end, "\x01"
-        elif kind == "code":
-            width = len(value)
-            same_width = positions[width]
-            next_tick = bisect_right(same_width, start)
-            next_block = bisect_right(boundaries, start)
-            boundary = (
-                boundaries[next_block] if next_block < len(boundaries) else len(report)
-            )
-            if next_tick < len(same_width) and same_width[next_tick] < boundary:
-                covered_until = same_width[next_tick] + width
-                yield start, covered_until, "\0"
+        cell_from = row if in_cell else None
+        first, last = token.map
+        if token.type in {"fence", "code_block"}:
+            yield offsets[first], offsets[last], "\x01"
+        elif token.type == "html_block":
+            for start, end in _html_tags(text, offsets[first], offsets[last]):
+                yield start, end, "\0"
+        elif token.type == "inline" and token.content:
+            points = _content_map(text, offsets, token, cell_from)
+            if points is None:
+                # Unplaceable content is checked unmasked, which fails closed.
+                continue
+            if in_cell:
+                row = points[-1][1] + len(token.content) - points[-1][0]
+            spans: list[tuple[int, int]] = []
+            state = StateInline(token.content, _MARKDOWN, env, [])
+            env[_LITERALS] = (state.src, spans)
+            try:
+                _MARKDOWN.inline.tokenize(state)
+            finally:
+                del env[_LITERALS]
+            keys = [point[0] for point in points]
+            for start, end in spans:
+                if end > start:
+                    yield (
+                        _place(points, keys, start),
+                        _place(points, keys, end - 1) + 1,
+                        "\0",
+                    )
 
 
 def _mask_literals(report: str) -> str:
@@ -186,7 +323,9 @@ def _mask_literals(report: str) -> str:
     # adjacency. Block literals also terminate any open prose section.
     parts = []
     offset = 0
-    for start, end, marker in _literal_ranges(report):
+    for start, end, marker in sorted(_literal_ranges(report)):
+        if start < offset:
+            continue
         parts.extend((report[offset:start], marker * (end - start)))
         offset = end
     parts.append(report[offset:])

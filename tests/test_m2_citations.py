@@ -860,3 +860,75 @@ def test_m10_fuzzy_ratio_work_is_capped_per_report(
     verify_report(evidence, report, 0.01)
     assert pairs
     assert sum(pairs) <= 1024 * 160 * 160, (len(pairs), sum(pairs))
+
+
+# --- Bug hunt December 2026 regressions (B1-B6, docs/audit/bug-hunt-2026-12.md) ---
+
+SAFE = "The drug is safe for adults.\n"
+REAL = 'Real: "The drug is safe" [S1#B1].'
+FABRICATED = ("S1#B1", "The drug cures cancer", "quote_mismatch")
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        f'{REAL} See <https://x.test/`> and "The drug cures cancer" [S1#B1] then `.',
+        f'{REAL} <span title="`"></span> "The drug cures cancer" [S1#B1] then `.',
+        f'{REAL} [a](https://x.test/`) and "The drug cures cancer" [S1#B1] then `.',
+        (
+            f"{REAL}\n\n| a | b |\n| --- | --- |\n"
+            '| `x | "The drug cures cancer" [S1#B1] |\n| y` | z |'
+        ),
+    ],
+    ids=["autolink", "html-attribute", "link-destination", "table-cell"],
+)
+def test_b1_backtick_in_a_literal_cannot_hide_a_visible_quote(
+    tmp_path: Path, report: str
+) -> None:
+    run = capture_text(tmp_path, SAFE)
+
+    result = check_report(run, report + "\n", expected_exit=4)
+
+    assert ("S1#B1", "The drug is safe", "verified") in statuses(result)
+    assert FABRICATED in statuses(result)
+
+
+def test_b1_code_spans_and_literals_are_still_masked(tmp_path: Path) -> None:
+    run = capture_text(tmp_path, SAFE)
+
+    result = check_report(
+        run,
+        f'{REAL} `"fake" [S1#B1]` <span title=\'"fake" [S1#B1]\'></span> '
+        '[link](https://x.test/ "fake [S1#B1]") <https://x.test/"fake">\n',
+    )
+
+    assert statuses(result) == [("S1#B1", "The drug is safe", "verified")]
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        f'{REAL} Note x <!-- y\n\n"The drug cures cancer" [S1#B1]\n\nz --> end',
+        (
+            f"{REAL} <span title='<!--'></span> \"The drug cures cancer\" [S1#B1] "
+            "<span title='-->'></span>"
+        ),
+    ],
+    ids=["across-paragraphs", "inside-attributes"],
+)
+def test_b2_visible_comment_opener_does_not_mask(tmp_path: Path, report: str) -> None:
+    run = capture_text(tmp_path, SAFE)
+
+    result = check_report(run, report + "\n", expected_exit=4)
+
+    assert FABRICATED in statuses(result)
+
+
+def test_b2_comments_in_html_blocks_are_still_masked(tmp_path: Path) -> None:
+    run = capture_text(tmp_path, SAFE)
+
+    result = check_report(
+        run, f'{REAL}\n\n<!--\n"fake" [S1#B1]\n\nmore -->\n\nAfter.\n'
+    )
+
+    assert statuses(result) == [("S1#B1", "The drug is safe", "verified")]
