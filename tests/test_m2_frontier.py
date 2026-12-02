@@ -48,3 +48,11 @@ def test_same_domain_scope_still_admits_sibling_subdomains() -> None:
     scope = SeedScope([URL("https://www.atlas-fixture.co.uk/research")], "same-domain")
 
     assert scope.admits(URL("https://cdn.atlas-fixture.co.uk/research"))
+
+
+def test_a7_same_origin_admits_the_https_upgrade_of_an_http_seed() -> None:
+    scope = SeedScope([URL("http://www.atlas-fixture.co.uk/research")], "same-origin")
+
+    assert scope.admits(URL("https://www.atlas-fixture.co.uk/research"))
+    assert not scope.admits(URL("https://www.atlas-fixture.co.uk:8443/research"))
+    assert not scope.admits(URL("https://cdn.atlas-fixture.co.uk/research"))

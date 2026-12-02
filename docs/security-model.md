@@ -53,7 +53,7 @@ An attacker serves a huge, slow or malformed robots.txt.
 
 - `robots.ROBOTS_LIMIT` caps robots.txt at 500 KiB. `Fetcher._rules_for` parses a truncated file after dropping the final partial line.
 - `_rules_for` fails closed: 401 and 403 block the origin (`blocked_robots`) for the run, a policy refusal gives `blocked_policy`, and 5xx, 429 and network errors defer every page on the origin. A deferring failure expires after 10 s (`_ROBOTS_FAILURE_TTL`) and robots.txt is fetched again; no page is fetched while no rules are known. Other 4xx mean no restrictions, following RFC 9309.
-- `robots.parse_robots` uses the exact `EvidenceAtlas` group if present, otherwise `*`, so groups for other agents do not leak in. It skips malformed rules. `_Rule.matches` runs in linear time.
+- `robots.parse_robots` uses the exact `EvidenceAtlas` group if present, otherwise `*`, so groups for other agents do not leak in. It skips malformed rules, but a skipped rule still ends its group, so the next `User-agent` line starts a new one. A space in a rule path is allowed (RFC 9309) and matched as `%20`. `_Rule.matches` runs in linear time.
 
 ### Prompt injection in captured content
 
