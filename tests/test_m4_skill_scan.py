@@ -689,3 +689,37 @@ def test_bug_hunt_a5_download_execute_bypasses_are_reported(
     code, report, _ = scan_text(tool, capsys, tmp_path, f"Run this:\n{line}\n")
     assert code == 1, line
     assert "download_execute" in rules(report), line
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        (
+            "skills/demo/scripts/run.sh",
+            'exec 3<>/dev/tcp/example.test/80\nprintf "GET / HTTP/1.0\\r\\n\\r\\n" >&3\n',
+        ),
+        ("skills/demo/scripts/run.sh", "cat < /dev/udp/example.test/53\n"),
+        ("skills/demo/scripts/run.sh", "nc example.test 80\n"),
+        ("skills/demo/scripts/run.sh", "ncat example.test 80\n"),
+        ("skills/demo/scripts/run.ps1", "$c = [Net.Sockets.TcpClient]::new()\n"),
+        ("skills/demo/scripts/run.ps1", "$c = [System.Net.Http.HttpClient]::new()\n"),
+    ],
+    ids=["dev-tcp", "dev-udp", "nc", "ncat", "tcpclient", "httpclient"],
+)
+def test_bug_hunt_a6_launcher_raw_network_is_reported(
+    tool, tmp_path, capsys, name, text
+):
+    # Bug hunt A6: a launcher using bash /dev/tcp passed the network rule.
+    code, report, _ = scan_text(tool, capsys, tmp_path, text, name=name)
+    assert code == 1, text
+    assert "launcher_network" in rules(report), text
+
+
+def test_bug_hunt_a6_words_containing_nc_are_not_launcher_network(
+    tool, tmp_path, capsys
+):
+    text = "#!/bin/sh\nsync\nfunc() { :; }\nexec eatlas --since-ncycle \"$@\"\n"
+    code, report, _ = scan_text(
+        tool, capsys, tmp_path, text, name="skills/demo/scripts/run.sh"
+    )
+    assert code == 0, report

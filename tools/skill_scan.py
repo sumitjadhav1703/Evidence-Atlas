@@ -349,7 +349,8 @@ ESCAPE = re.compile(r"\\u([0-9A-Fa-f]{4})|\\U([0-9A-Fa-f]{8})")
 LATEST = re.compile(r"@latest\b", FLAGS)
 LAUNCHER_NETWORK = re.compile(
     r"https?://|\b(?:curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|urllib|urlretrieve"
-    r"|httpx|aiohttp|requests|socket|ftplib|netcat)\b|Net\.WebClient",
+    r"|httpx|aiohttp|requests|socket|ftplib|netcat|nc|ncat|TcpClient|HttpClient)\b"
+    r"|Net\.WebClient|/dev/(?:tcp|udp)/",
     FLAGS,
 )
 BASE64_CANDIDATE = re.compile(r"[A-Za-z0-9+/_-]{" + str(BASE64_RUN) + r",}={0,2}")
