@@ -71,3 +71,19 @@ def test_the_report_lists_what_was_not_tested(install):
     assert any("Windows" in item for item in install.UNTESTED)
     assert any("uvx" in item for item in install.UNTESTED)
     assert any("offline" in item for item in install.UNTESTED)
+
+
+def test_the_report_describes_the_dependency_pins_as_they_are(install):
+    # Bug hunt C8: direct dependencies are version ranges since M23; only
+    # requirements-release.txt is locked and hash-pinned.
+    import json
+
+    from _tools import BENCH, ROOT
+
+    item = next(entry for entry in install.UNTESTED if "hash-verified" in entry)
+    assert "exactly" not in item
+    assert "version ranges" in item and "requirements-release.txt" in item
+    assert (ROOT / "requirements-release.txt").is_file()
+    saved = json.loads((BENCH / "results" / "install.json").read_text(encoding="utf-8"))
+    assert item in saved["untested"]
+    assert item in (BENCH / "README.md").read_text(encoding="utf-8")
