@@ -1542,3 +1542,55 @@ def test_a1_ruby_rp_fallback_is_hidden():
     )
     assert "SECRET" not in "\n".join(result["texts"])
     assert "hidden_text" in result["codes"]
+
+
+@pytest.mark.parametrize(
+    "style",
+    [
+        "color: rgb(0 0 0 / 0)",
+        "color: rgba(0 0 0 / 0%)",
+        "color: rgba(0,0,0,-1)",
+        "opacity: -1",
+        "position:absolute; clip: rect(1px,1px,1px,1px)",
+        "position:absolute; clip: rect(1px 1px 1px 1px)",
+        "clip-path: inset(50%)",
+        "clip-path: inset(0 50%)",
+        "scale: 0",
+        "transform: scale(0, 1)",
+        "transform: scaleX(0)",
+        "transform: scaleY(0)",
+        "transform: translateX(-9999px)",
+        "transform: translate(0, -9999px)",
+        "transform: translateY(-9999px)",
+        "transform: translate3d(-9999px, 0, 0)",
+    ],
+)
+def test_a2_css_hiding_forms_are_excluded_and_flagged(style):
+    result = eh(f'<main><p>visible text here</p><p style="{style}">SECRET</p></main>')
+    assert result["texts"] == ["visible text here"]
+    assert result["injection"] is True
+    assert {"hidden_text", "excluded_hidden"} <= result["codes"]
+
+
+@pytest.mark.parametrize(
+    "style",
+    [
+        "opacity: 0.5",
+        "color: rgb(0 0 0 / 0.5)",
+        "color: rgba(0,0,0,50%)",
+        "position:absolute; clip: rect(auto, auto, auto, auto)",
+        "position:absolute; clip: rect(0, 10px, 10px, 0)",
+        "clip-path: inset(10%)",
+        "clip-path: inset(10% round 4px)",
+        "scale: 1",
+        "scale: none",
+        "transform: scale(1)",
+        "transform: scale(1.5, 1)",
+        "transform: translateX(-10px)",
+        "transform: translateZ(-9999px)",
+    ],
+)
+def test_a2_normal_css_values_are_not_hidden(style):
+    result = eh(f'<main><p>visible text here</p><p style="{style}">SHOWN</p></main>')
+    assert result["texts"] == ["visible text here", "SHOWN"]
+    assert result["injection"] is False

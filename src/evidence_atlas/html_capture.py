@@ -84,6 +84,8 @@ _CSS_COMMENT = re.compile(r"/\*.*?(?:\*/|\Z)", re.DOTALL)
 _CSS_NUMBER = re.compile(r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)")
 _RGBA = re.compile(r"rgba?\(([^()]*)\)", re.IGNORECASE)
 _SCALE = re.compile(r"scale[xy]?\(([^()]*)\)", re.IGNORECASE)
+_TRANSLATE = re.compile(r"translate(?:[xy]|3d)?\(([^()]*)\)", re.IGNORECASE)
+_INSET = re.compile(r"inset\(([^()]*)\)", re.IGNORECASE)
 _BRACE = re.compile(r"[{}]")
 # Upper bound on <style> text inspected for hiding rules, across the document.
 _STYLE_SCAN_LIMIT = 256 * 1024
@@ -116,6 +118,12 @@ def _is_large_negative(value: str | None, limit: float = _OFFSCREEN) -> bool:
     return number is not None and number <= limit
 
 
+def _at_most_zero(value: str | None) -> bool:
+    # CSS clamps a negative alpha or opacity to 0.
+    number = _leading_number(value)
+    return number is not None and number <= 0
+
+
 def _is_transparent(value: str | None) -> bool:
     if not value:
         return False
@@ -124,31 +132,69 @@ def _is_transparent(value: str | None) -> bool:
     match = _RGBA.search(value)
     if not match:
         return False
-    parts = [part.strip() for part in match[1].split(",")]
-    if len(parts) == 4:
-        alpha = _leading_number(parts[3])
-        return alpha is not None and alpha == 0
-    return False
+    # Legacy ``rgba(r, g, b, a)`` or modern ``rgb(r g b / a)``.
+    channels, slash, alpha = match[1].partition("/")
+    if not slash:
+        parts = channels.split(",")
+        if len(parts) != 4:
+            return False
+        alpha = parts[3]
+    return _at_most_zero(alpha)
 
 
 def _is_zero_scale(value: str | None) -> bool:
     if not value:
         return False
     for call in _SCALE.finditer(value):
-        numbers = [float(item) for item in _CSS_NUMBER.findall(call[1])]
-        if numbers and all(number == 0 for number in numbers):
+        if any(float(item) == 0 for item in _CSS_NUMBER.findall(call[1])):
+            return True
+    return False
+
+
+def _is_offscreen_translate(value: str | None) -> bool:
+    """Whether a ``translate*()`` moves the box at or beyond ``_OFFSCREEN``."""
+    if not value:
+        return False
+    for call in _TRANSLATE.finditer(value):
+        # Only the x and y shifts move text off-screen; translate3d's z does not.
+        if any(_is_large_negative(item) for item in _CSS_NUMBER.findall(call[1])[:2]):
             return True
     return False
 
 
 def _is_zero_clip(value: str | None) -> bool:
+    """Whether ``clip: rect(top, right, bottom, left)`` leaves no area."""
     if not value:
         return False
     match = re.match(r"\s*rect\(([^()]*)\)", value, re.IGNORECASE)
     if not match:
         return False
-    numbers = _CSS_NUMBER.findall(match[1])
-    return len(numbers) >= 4 and all(float(item) == 0 for item in numbers[:4])
+    edges = match[1].replace(",", " ").split()
+    if len(edges) != 4:
+        return False
+    # ``auto`` is the box edge: 0 for top/left, unbounded for right/bottom.
+    top, right, bottom, left = (_leading_number(edge) for edge in edges)
+    return (bottom is not None and bottom <= (top or 0)) or (
+        right is not None and right <= (left or 0)
+    )
+
+
+def _is_full_inset(value: str | None) -> bool:
+    """Whether ``clip-path: inset()`` percentages meet across the box."""
+    match = _INSET.search(value or "")
+    if not match:
+        return False
+    # Lengths cannot be compared without the box size, so only % counts.
+    sizes = [
+        float(item[:-1]) if item.endswith("%") else 0.0
+        for item in match[1].split(" round ")[0].split()
+    ]
+    if not 1 <= len(sizes) <= 4:
+        return False
+    top, right = sizes[0], sizes[1 % len(sizes)]
+    bottom = sizes[2] if len(sizes) > 2 else top
+    left = sizes[3] if len(sizes) > 3 else right
+    return top + bottom >= 100 or left + right >= 100
 
 
 _CSS_WIDE = {"inherit", "initial", "unset", "revert", "revert-layer"}
@@ -293,7 +339,7 @@ def _style_hidden(declarations: dict[str, str]) -> bool:
         return True
     if declarations.get("content-visibility") == "hidden":
         return True
-    if "opacity" in declarations and _is_zero_length(declarations["opacity"]):
+    if "opacity" in declarations and _at_most_zero(declarations["opacity"]):
         return True
     if "font-size" in declarations and _is_zero_length(declarations["font-size"]):
         return True
@@ -303,11 +349,17 @@ def _style_hidden(declarations: dict[str, str]) -> bool:
         declarations["text-indent"]
     ):
         return True
-    if declarations.get("clip-path", "").replace(" ", "") == "inset(100%)":
+    if _is_full_inset(declarations.get("clip-path")):
         return True
     if _is_zero_clip(declarations.get("clip")):
         return True
     if _is_zero_scale(declarations.get("transform")):
+        return True
+    if _is_zero_scale(f"scale({declarations.get('scale', '')})"):
+        return True
+    if _is_offscreen_translate(declarations.get("transform")):
+        return True
+    if _is_offscreen_translate(f"translate({declarations.get('translate', '')})"):
         return True
     if any(
         _is_large_negative(declarations.get(side), _OFFSET_HIDDEN)
