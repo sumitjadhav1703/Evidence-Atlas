@@ -56,6 +56,7 @@ Check [docs/todo.md](todo.md) before starting audit work, to see which tasks own
 | [docs/dev/RELEASE.md](dev/RELEASE.md) | The owner's release guide. | Owner |
 | [docs/dev/TODO.md](dev/TODO.md) | Detailed notes for the pre-audit product follow-ups (demo GIF, Dependabot re-export, plugin icon). | Maintainers |
 | [docs/audit/evidence-atlas-audit.md](audit/evidence-atlas-audit.md) | The line-by-line code audit that Waves 1–5 fix. | Contributors working on audit tasks |
+| [docs/audit/bug-hunt-2026-12.md](audit/bug-hunt-2026-12.md) | Second line-by-line bug hunt on `main` after Waves 1–5: 25 reproduced findings, not yet fixed. | Contributors fixing bugs, maintainers |
 | [docs/evidence/README.md](evidence/README.md) | Index of the evidence records for each milestone and PR. | Reviewers, maintainers |
 | [bench/README.md](../bench/README.md) | Benchmark method, commands and results. | Contributors, users checking claims |
 | [plugins/evidence-atlas/skills/evidence-atlas/SKILL.md](../plugins/evidence-atlas/skills/evidence-atlas/SKILL.md) | Skill: capture, check citations and export. References: [errors.md](../plugins/evidence-atlas/skills/evidence-atlas/references/errors.md), [schema.md](../plugins/evidence-atlas/skills/evidence-atlas/references/schema.md). | Agents using the tool, skill authors |

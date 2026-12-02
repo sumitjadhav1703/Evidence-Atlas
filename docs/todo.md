@@ -134,3 +134,13 @@ Raised by the independent reviews of tasks 4.2a and 4.2b (see [wave-4-task-2a.md
 - [ ] **Antigravity starter prompt:** `/eatlas-research …` was not tried in a real Antigravity session.
 - [ ] **Flaky timing test:** `test_m2_citations.py::test_c1_many_unclosed_comments_stay_linear` allows 5 s and took 5.3 s on a `macos-15-intel` CI runner (PR #27). Make the bound relative to a baseline, or raise it.
 - [ ] **CI capacity:** `macos-latest` (arm64) jobs were cancelled with "The job was not acquired by Runner of type hosted" during PR #27. Rerun the failed jobs when this happens; it is not a test failure.
+
+## Bug hunt, December 2026
+
+A second line-by-line review of `main` at `9b6c38c` found 25 reproduced defects: 6 high, 7 medium and 12 low. None is fixed yet. Each one has a trigger, the observed and expected results, and a suggested fix in [docs/audit/bug-hunt-2026-12.md](audit/bug-hunt-2026-12.md).
+
+- [ ] **High, citation checks:** B1 (hidden code spans), B2 (visible comment openers), B3 (unrecognized quotation marks) and B4 (quotes that start or end inside a word) each let a fabricated quote pass `eatlas check`.
+- [ ] **High, capture:** A1 (text in `noframes`, `noembed`, `datalist`, `video` and `audio`) and A3 (script text inside links steers the crawl).
+- [ ] **Medium:** A2, A4, A5, A7, A8, B5 and B6.
+- [ ] **Low:** A6, A9, A10, B7, C2, C3, C4, C5, C6, C7 and C8.
+- [ ] **Owner decisions:** B4 and B5 change the matching rules in [ADR 0002](adr/0002-deterministic-anchors-and-verification.md), and B5 changes anchor hashes.
