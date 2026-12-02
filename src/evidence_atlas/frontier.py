@@ -129,9 +129,11 @@ class SeedScope:
         self.mode = mode
         self.origins = {origin_key(url) for url in urls}
         self.domains = {_domain(url) for url in urls}
-        # An http seed may upgrade to https on the same host's default port.
+        # An http seed on port 80 may upgrade to https on port 443 of its host.
         self.upgrades = {
-            ("https", host, 443) for scheme, host, _ in self.origins if scheme == "http"
+            ("https", host, 443)
+            for scheme, host, port in self.origins
+            if scheme == "http" and port == 80
         }
 
     def admits(self, url: URL) -> bool:
