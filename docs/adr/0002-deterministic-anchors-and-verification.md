@@ -35,7 +35,8 @@ Case is kept. Bidirectional controls are kept, because they change the visible o
 
 ### Verification
 
-- A quote verifies only when its normalized text is a non-empty substring of the normalized text of the one block it cites (`check.verify_report`). A quote cannot span two blocks.
+- A quote verifies only when its normalized text is a non-empty substring of the normalized text of the one block it cites, at word boundaries (`check.verify_report`, `check._find`). A quote cannot span two blocks.
+- Word boundaries (owner decision 2026-12-02, audit B4): when the quote's first character is a word character, the character before the match must be a non-word character or the start of the block; when its last character is a word character, the character after the match must be a non-word character or the end of the block. Every occurrence in the block is tried. A word character is a Python `\w` character (letters, digits and underscore in any script) or a combining mark, which continues the word of the letter before it. So `"safe for adults."` does not verify against "unsafe for adults.", while `"(safe"` matches "(safe)". `eatlas cite` and `suggested_anchor` use the same rule.
 - A bare anchor verifies when the block exists. `eatlas check` reports it but does not judge paraphrase.
 - Statuses are `verified`, `not_found` (a quote with no anchor), `anchor_missing` and `quote_mismatch`. The report passes only when there is at least one check and all are verified. Otherwise `eatlas check` exits 4.
 - `--fuzzy` adds a separate, bounded `approximate` suggestion and never changes a status (`check._Approximate`).
@@ -61,6 +62,7 @@ Audit finding H8 proposed giving quotes precedence over code spans so the two-ba
 ## Consequences
 
 - Anyone can re-run `eatlas check` on the same report and pack and get the same result. Results do not depend on a model, a network or the clock.
+- The word-boundary rule rejects partial words. In scripts written without spaces between words (Chinese, Japanese, Thai), the letters on both sides of a quote are word characters, so a quote there verifies only when it starts and ends next to punctuation, whitespace or a block edge. Authors quote whole sentences or clauses.
 - Exact matching rejects paraphrase. Agents must copy quoted words verbatim, use `eatlas cite` to find the block, and label paraphrased claims themselves. Typographic differences (curly quotes, dashes, spacing, compatibility forms, invisible characters) do not cause failures.
 - Some legitimate reports fail: multi-paragraph quotations and backticks inside two quotes in one paragraph. Authors fix them by closing each paragraph's quote or escaping the backticks. These are deliberate trade-offs against bypasses.
 - Changing `normalize_text` changes every `normalized_text_sha256` and `text_sha256`, so it needs a parser version decision and a determinism check.

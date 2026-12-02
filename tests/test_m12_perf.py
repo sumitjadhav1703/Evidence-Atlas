@@ -376,6 +376,31 @@ def _reference_blocks(evidence) -> dict[str, str]:
     }
 
 
+def _reference_word(char: str) -> bool:
+    return bool(re.match(r"\w", char)) or unicodedata.category(char)[0] == "M"
+
+
+def _reference_contains(text: str, phrase: str) -> bool:
+    """Whether ``phrase`` occurs in ``text`` at word boundaries (audit B4)."""
+    for start in range(len(text) - len(phrase) + 1):
+        end = start + len(phrase)
+        if phrase and text[start:end] == phrase:
+            if (
+                start
+                and _reference_word(phrase[0])
+                and _reference_word(text[start - 1])
+            ):
+                continue
+            if (
+                end < len(text)
+                and _reference_word(phrase[-1])
+                and _reference_word(text[end])
+            ):
+                continue
+            return True
+    return False
+
+
 def _reference_suggest(search, phrase, cited, blocks):
     """check._Approximate.suggest as on main, with set_seq2 on every window."""
     if not 0 < len(phrase) <= check._MAX_FUZZY_QUOTE:
@@ -531,7 +556,9 @@ def test_block_search_matches_the_reference(corpus_evidence: Evidence) -> None:
     # The first search scans block by block, later ones use the joined text.
     blocks = check._Blocks(corpus_evidence)
     for phrase in phrases:
-        expected = [key for key, text in reference.items() if phrase and phrase in text]
+        expected = [
+            key for key, text in reference.items() if _reference_contains(text, phrase)
+        ]
         assert list(blocks.matches(phrase)) == expected, phrase
     assert dict(blocks.items()) == reference
     assert list(blocks) == list(reference) and len(blocks) == len(reference)
@@ -552,7 +579,9 @@ def test_check_and_find_match_the_reference(
             super().__init__(_reference_blocks(evidence))
 
         def matches(self, phrase):
-            return (key for key, text in self.items() if phrase and phrase in text)
+            return (
+                key for key, text in self.items() if _reference_contains(text, phrase)
+            )
 
     monkeypatch.setattr(check, "_Blocks", ReferenceBlocks)
     monkeypatch.setattr(check, "normalize_text", _reference_normalize)
@@ -581,7 +610,9 @@ def test_verified_report_normalizes_only_cited_blocks(
     monkeypatch.setattr(check, "normalize_text", counting)
     source = corpus_evidence.sources[0]
     report = "\n\n".join(
-        f'"{block.text[:30]}" [{source.id}#{block.id}]' for block in source.blocks[:3]
+        # Cut at a space: a quote must end at a word boundary (audit B4).
+        f'"{block.text[:30].rsplit(" ", 1)[0]}" [{source.id}#{block.id}]'
+        for block in source.blocks[:3]
     )
     result = check.verify_report(corpus_evidence, report)
     assert result["status"] == "verified"

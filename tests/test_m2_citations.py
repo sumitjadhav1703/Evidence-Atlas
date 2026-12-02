@@ -994,3 +994,41 @@ def test_b3_escaped_marks_away_from_an_anchor_stay_literal(tmp_path: Path) -> No
         ("S1#B1", None, "verified"),
     ]
     assert (None, "no", "not_found") in statuses(entity)
+
+
+def test_b4_quote_must_match_at_word_boundaries(tmp_path: Path) -> None:
+    run = capture_text(tmp_path, "The drug is unsafe for adults.\n")
+
+    bad = check_report(run, '"safe for adults." [S1#B1]\n', expected_exit=4)
+    mixed = check_report(
+        run, '"unsafe for adults." [S1#B1] "for adult" [S1#B1]\n', expected_exit=4
+    )
+
+    assert statuses(bad) == [("S1#B1", "safe for adults.", "quote_mismatch")]
+    assert bad["checks"][0]["suggested_anchor"] is None
+    assert [item["status"] for item in mixed["checks"]] == [
+        "verified",
+        "quote_mismatch",
+    ]
+
+
+def test_b4_every_occurrence_is_tried(tmp_path: Path) -> None:
+    run = capture_text(tmp_path, "It is unsafe here and safe there.\n")
+
+    result = check_report(run, '"safe" [S1#B1] ", safe" [S1#B1]\n', expected_exit=4)
+
+    assert [item["status"] for item in result["checks"]] == [
+        "verified",
+        "quote_mismatch",
+    ]
+    cite = CliRunner().invoke(main, ["cite", str(run), "safe for", "--json"])
+    assert cite.exit_code == 4
+    assert json.loads(cite.stdout)["anchors"] == []
+
+
+def test_b4_punctuation_edges_and_block_edges_need_no_boundary(tmp_path: Path) -> None:
+    run = capture_text(tmp_path, "(safe) dose.\n")
+
+    result = check_report(run, '"safe)" [S1#B1] "(safe" [S1#B1] "dose." [S1#B1]\n')
+
+    assert [item["status"] for item in result["checks"]] == ["verified"] * 3

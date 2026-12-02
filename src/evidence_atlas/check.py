@@ -2,6 +2,7 @@
 
 import html
 import re
+import unicodedata
 from bisect import bisect_right
 from collections import Counter, defaultdict
 from collections.abc import Mapping
@@ -471,6 +472,29 @@ def _unparsed(prose, report, starts, start, bound, item) -> "_Reference":
     return _Reference(starts.get(opener, opener), anchor_id, quote)
 
 
+def _word(char: str) -> bool:
+    # A combining mark continues the word of the letter it follows.
+    return char.isalnum() or char == "_" or unicodedata.category(char)[0] == "M"
+
+
+def _find(text: str, phrase: str, start: int = 0) -> int:
+    """Return the first match of ``phrase`` at word boundaries, or -1 (B4).
+
+    Where the phrase begins (ends) with a word character, the character
+    before (after) the match must be a non-word character or the text edge.
+    Every occurrence is tried, so a later bounded match still counts.
+    """
+    head, tail = _word(phrase[0]), _word(phrase[-1])
+    while (found := text.find(phrase, start)) >= 0:
+        end = found + len(phrase)
+        if not (head and found and _word(text[found - 1])) and not (
+            tail and end < len(text) and _word(text[end])
+        ):
+            return found
+        start = found + 1
+    return -1
+
+
 class _Blocks(Mapping[str, str]):
     """Normalized block text by anchor, in pack order, normalized on first use.
 
@@ -548,12 +572,12 @@ class _Blocks(Mapping[str, str]):
                 text = normalized.get(key)
                 if text is None:
                     text = normalized[key] = normalize_text(raw)
-                if phrase in text:
+                if _find(text, phrase) >= 0:
                     yield key
             return
         joined = self._join()
         position = 0
-        while (found := joined.find(phrase, position)) >= 0:
+        while (found := _find(joined, phrase, position)) >= 0:
             index = bisect_right(self._starts, found) - 1
             yield self._keys[index]
             if index + 1 == len(self._starts):
@@ -705,7 +729,7 @@ def verify_report(evidence: Evidence, report: str, fuzzy: float | None = None) -
         elif reference.anchor not in blocks:
             status = "anchor_missing"
         elif reference.quote is not None and (
-            not phrase or phrase not in blocks[reference.anchor]
+            not phrase or _find(blocks[reference.anchor], phrase) < 0
         ):
             status = "quote_mismatch"
         else:
