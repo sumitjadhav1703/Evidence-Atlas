@@ -82,6 +82,9 @@ def _is_type(value, kind) -> bool:
     if isinstance(kind, list):
         return any(_is_type(value, item) for item in kind)
     if kind == "integer":
+        # JSON Schema 2020-12 counts 2000.0 as an integer; nan and inf are not.
+        if isinstance(value, float):
+            return value.is_integer()
         return isinstance(value, int) and not isinstance(value, bool)
     if kind == "number":
         return isinstance(value, (int, float)) and not isinstance(value, bool)
@@ -95,7 +98,26 @@ def _is_type(value, kind) -> bool:
 
 
 def _same(left, right) -> bool:
+    if _is_type(left, "number") and _is_type(right, "number"):
+        return left == right
     return type(left) is type(right) and left == right
+
+
+def _whole(schema: dict, value):
+    """``value`` with whole-number floats converted to int where ``schema``
+    expects an integer, so tools get the same values the CLI passes."""
+    kinds = schema.get("type")
+    kinds = kinds if isinstance(kinds, list) else [kinds]
+    if isinstance(value, float) and "integer" in kinds and "number" not in kinds:
+        return int(value)
+    if isinstance(value, dict):
+        properties = schema.get("properties", {})
+        return {
+            key: _whole(properties.get(key, {}), item) for key, item in value.items()
+        }
+    if isinstance(value, list) and isinstance(schema.get("items"), dict):
+        return [_whole(schema["items"], item) for item in value]
+    return value
 
 
 def _type_of(value) -> str:
@@ -1558,6 +1580,7 @@ def call_tool(name: str, arguments) -> dict:
         where, message = found
         param = re.split(r"[.\[]", where, maxsplit=1)[0] or "arguments"
         return _error_result(_invalid(param, message).envelope(), tool)
+    arguments = _whole(tool.input_schema, arguments)
     try:
         result = _HANDLERS[name](arguments)
     except (Problem, ValueError, OSError) as exc:

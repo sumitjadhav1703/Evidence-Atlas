@@ -1338,3 +1338,30 @@ def test_mcp_module_import_stays_light():
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "[]"
+
+
+def test_whole_number_floats_are_integers_and_reach_tools_as_int(profile, no_network):
+    # C2: JSON Schema 2020-12 counts 2000.0 as an integer; booleans never are.
+    server = _server()
+    captured = _call(
+        server,
+        "eatlas_capture",
+        {"source_type": "text", "content": TEXT, "out": "whole"},
+    )
+    assert captured["isError"] is False, captured
+    as_int = _call(server, "eatlas_read", {"run": "whole", "max_tokens": 2000})
+    as_float = _call(server, "eatlas_read", {"run": "whole", "max_tokens": 2000.0})
+    assert as_float["isError"] is False, as_float
+    assert as_float["structuredContent"] == as_int["structuredContent"]
+    seed = [{"url": "https://evidence.test/a", "why": "x"}]
+    plan = {"seeds": seed, "topic": "t", "out": "p", "dry_run": True}
+    depth_int = _call(server, "eatlas_collect", {**plan, "depth": 1})
+    depth_float = _call(server, "eatlas_collect", {**plan, "depth": 1.0})
+    assert depth_float["isError"] is False, depth_float
+    assert depth_float["structuredContent"] == depth_int["structuredContent"]
+    assert isinstance(depth_float["structuredContent"]["depth"], int)
+    for bad in (2.5, True, float("nan"), float("inf")):
+        refused = _call(server, "eatlas_read", {"run": "whole", "max_tokens": bad})
+        assert refused["isError"] is True, (bad, refused)
+        refused = _call(server, "eatlas_collect", {**plan, "depth": bad})
+        assert refused["isError"] is True, (bad, refused)

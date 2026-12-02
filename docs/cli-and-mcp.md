@@ -613,7 +613,7 @@ Schemas and descriptions:
 - Every `inputSchema` has `additionalProperties: false` on every object, including the `seeds` items, and gives each argument a `type` or `enum`, a description and, where they apply, `minimum`, `maximum`, `exclusiveMinimum`, `minLength`, `maxLength`, `pattern` and `default`. The schema's `examples` are valid calls. Cross-argument rules that a flat schema cannot express (one input per `source_type`, one report source, `resume` alone, `depth` agreeing with `preset`) are checked by the tool and fail with `INVALID_ARGUMENTS`. Input schemas use no `oneOf`, `allOf` or `if`, so clients with limited JSON Schema support can read them.
 - Every tool has an `outputSchema` of type object whose `anyOf` lists the success shape (two for `eatlas_collect`: the result and the dry-run plan) and the error envelope.
 - Every `description` has four lines: `PURPOSE`, `WHEN TO USE`, `REQUIRED FORMAT` and `RECOVERY RULE`.
-- The server validates the arguments against the input schema (`mcp_server.validate`) before doing any work, then the CLI code validates them again.
+- The server validates the arguments against the input schema (`mcp_server.validate`) before doing any work, then the CLI code validates them again. As in JSON Schema 2020-12, a whole-number float such as `2000.0` is an integer and reaches the tool as `2000`; `2.5`, `true`, NaN and infinity are not integers, and `enum` and `const` compare numbers by value but never match a boolean to a number.
 
 Results (`isError: false`):
 
