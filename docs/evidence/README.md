@@ -34,6 +34,7 @@
 | [wave-5-task-2.md](wave-5-task-2.md) | Audit task 5.2, benchmarks and missing tests (PR #18). | Branched from `ffc3c7e` | Historical |
 | [bughunt-ci-bench.md](bughunt-ci-bench.md) | Bug hunt 2026-12, group G1: CI shell and warnings, bench GIF write and install report (C3, C4, C7, C8). | Branched from `e02b733` | Historical |
 | [bughunt-skill-scan.md](bughunt-skill-scan.md) | Bug hunt group G2, skill scanner: A5, A6, A10. | Branched from `e02b733` | Historical |
+| [bughunt-collection.md](bughunt-collection.md) | Bug hunt 2026-12, collection: robots.txt group bleed and spaces (A4), `same-origin` HTTPS upgrade (A7), empty and NUL-padded gzip bodies (A9). | Branched from `e02b733` | Historical |
 
 PR numbers for the wave notes come from the merge commits on `main` (`git log --oneline`). Progress across the audit is summarized in [docs/todo.md](../todo.md).
 

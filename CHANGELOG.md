@@ -53,6 +53,9 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 - CI (bug hunt C4): the 12 OS and Python test lanes run `pytest -q -W error`, like the release gate, so a warning seen only on one OS or Python fails CI.
 - Benchmarks (bug hunt C7): `bench/render_gif.py` saves the GIF to a temporary file next to the target and replaces it, so a failed save keeps the old `demo.gif`.
 - Benchmarks (bug hunt C8): the install report no longer says the wheel pins direct dependencies exactly. They are version ranges; the locked, hash-pinned set is `requirements-release.txt`.
+- A robots.txt rule that is rejected, such as `Disallow: my-files/` with no leading slash, still ends its group, so the next `User-agent` group (for example `GPTBot` with `Disallow: /`) no longer applies to Evidence Atlas. A space in a rule path is accepted, as RFC 9309 allows, and matches the `%20` in a request path (bug hunt A4).
+- `--scope same-origin` admits an HTTP seed's redirect to its own HTTPS URL on port 443, as `seeds-only` already did. A redirect to another origin is still blocked (bug hunt A7).
+- A gzip- or deflate-labeled response with an empty body is `empty` instead of `network_error`, and an empty gzip robots.txt places no restriction instead of deferring the origin. NUL padding after a gzip member is ignored. Other trailing bytes, corrupt streams and the byte limits still fail as before (bug hunt A9).
 
 ### Security
 
