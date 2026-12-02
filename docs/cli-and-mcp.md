@@ -394,7 +394,7 @@ JSON result:
 | `status` | `preview` or `uninstalled` | |
 | `purge` | boolean | |
 | `remove` | array | `{path, kind}`; `kind` is `skill`, `settings`, `manifest`, `lock`, `cache`, `run`, `quarantine`, `backup` or `folder`. |
-| `keep` | array | `{path, reason}`; `reason` is one of `modified since setup`, `existed before setup`, `not created by Evidence Atlas`, `saved evidence; use --purge`, `backup of your edited file; use --purge`, `quarantined data; use --purge`, `not a valid evidence pack`, `cannot be read; left in place` (a folder uninstall cannot list, or a run with such a folder inside; it is kept whole and never deleted), `symbolic or hard link; not followed`, `folder still holds files`, `uninstall staging folder; delete it by hand`, or `left by an interrupted uninstall; index.json inside lists each file's original path`. |
+| `keep` | array | `{path, reason}`; `reason` is one of `modified since setup`, `existed before setup`, `not created by Evidence Atlas`, `saved evidence; use --purge`, `backup of your edited file; use --purge`, `quarantined data; use --purge`, `not a valid evidence pack`, `cannot be read; left in place` (a folder uninstall cannot list, such as `runs/` itself or one run, or a run with such a folder inside or with a `run.json` or `evidence.json` it cannot read; it is kept whole and never deleted), `symbolic or hard link; not followed`, `folder still holds files`, `uninstall staging folder; delete it by hand`, or `left by an interrupted uninstall; index.json inside lists each file's original path`. |
 | `next_steps` | array | `uv tool uninstall evidence-atlas` and the Claude Code plugin removal step. |
 
 `--purge` without `--yes` refuses and exits 2. In machine mode it writes this object to stderr:
@@ -520,7 +520,7 @@ Every code defined or used in `src/evidence_atlas/`. "Where" says whether the co
 | `DISK_FULL` | every command (exit 5); doctor check | yes | `ENOSPC`, or the profile volume has no free space. | Free disk space and retry. |
 | `PATH_TOO_LONG` | every command (exit 5) | no | `ENAMETOOLONG` (Windows error 206). | Use a shorter path in your profile. |
 | `READ_ONLY_FILESYSTEM` | every command (exit 5) | no | `EROFS`. | The folder is on a read-only volume. Choose a writable location and retry. |
-| `PATH_UNAVAILABLE` | every command (exit 5); doctor check | yes | Permission denied (`PermissionError`), or doctor cannot read and write a managed folder or read one entry under `runs/` or the cache. | Check write permissions or close the program holding the file, then retry. |
+| `PATH_UNAVAILABLE` | every command (exit 5); doctor check | yes | Permission denied (`PermissionError`), or doctor cannot read and write a managed folder, list `runs/` or the cache, or read one entry in them. | Check write permissions or close the program holding the file, then retry. |
 | `FILESYSTEM_ERROR` | every command (exit 5) | no | Any other `OSError`. | Check the profile path and retry. |
 | `COMMAND_FAILED` | every command | no | A Click error that is not a usage error; no current command raises one. | Run eatlas --help and correct the command. |
 
@@ -533,7 +533,7 @@ The filesystem codes come from `errors.filesystem_problem` and now apply to ever
 | `MANAGED_DIRECTORY` | ok | A managed folder exists with mode 0700 (POSIX) or the profile ACL (Windows). | — |
 | `MANAGED_DIRECTORY_MISSING` | problem, fixed | A managed folder (`data`, `cache`, `config`, `runs`, `quarantine`) is missing. | Creates it with mode 0700. |
 | `MANAGED_PERMISSIONS` | problem, fixed | A managed folder's mode is not 0700. | Sets mode 0700. |
-| `PATH_UNAVAILABLE` | problem | The user cannot read and write a managed folder, or cannot read one entry under `runs/` or the cache (for example a folder left root-owned by `sudo`). Doctor reports that entry and checks the rest. | Nothing. Check permissions. |
+| `PATH_UNAVAILABLE` | problem | The user cannot read and write a managed folder, or cannot list `runs/` or the cache or read one entry in them (for example a folder left root-owned by `sudo`). Doctor reports that folder or entry and checks the rest. | Nothing. Check permissions. |
 | `CONFIG` | ok | `config.json` is exactly `{"schema_version": 1}`. | — |
 | `CONFIG_MISSING` | problem, fixed | No `config.json`. | Writes the default. |
 | `ENV_STATE_CORRUPT` | problem, fixed | Unreadable config, invalid install manifest, unknown manifest entries, corrupt run or cache entry. | Backs up and resets the config; rebuilds or prunes the manifest; moves a corrupt run or cache entry to quarantine. |

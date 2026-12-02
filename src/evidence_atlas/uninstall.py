@@ -154,6 +154,17 @@ def _collect_directories(root: Path, removed: set[Path], plan: Plan) -> bool:
     return empty
 
 
+def _listed(plan: Plan, folder: Path) -> list[Path]:
+    """The entries of a real folder; one that cannot be listed is kept and reported."""
+    if not _real_dir(folder):
+        return []
+    try:
+        return sorted(folder.iterdir())
+    except OSError:
+        plan.keep.append((folder, UNREADABLE))
+        return []
+
+
 def _valid_run(path: Path) -> bool:
     from .doctor import _validate_run
 
@@ -297,28 +308,26 @@ def _plan_state(profile: Profile, plan: Plan, removed: set[Path]) -> None:
                 claimed.add(entry)
                 plan.keep.append((entry, STAGING_FOUND))
 
-    if _real_dir(runs):
-        for entry in sorted(runs.iterdir()):
-            claimed.add(entry)
-            if not _real_dir(entry):
-                plan.keep.append((entry, LINKED if _linked(entry) else FOREIGN))
-                continue
-            try:
-                valid = _valid_run(entry)
-            except OSError:
-                plan.keep.append((entry, UNREADABLE))
-                continue
-            if not valid:
-                plan.keep.append((entry, INVALID_RUN))
-            else:
-                _plan_folder(plan, removed, entry, "run", RUN_KEPT)
-    if _real_dir(quarantine):
-        for entry in sorted(quarantine.iterdir()):
-            claimed.add(entry)
-            if _QUARANTINE_ENTRY.fullmatch(entry.name):
-                _plan_folder(plan, removed, entry, "quarantine", QUARANTINE_KEPT)
-            else:
-                plan.keep.append((entry, FOREIGN))
+    for entry in _listed(plan, runs):
+        claimed.add(entry)
+        if not _real_dir(entry):
+            plan.keep.append((entry, LINKED if _linked(entry) else FOREIGN))
+            continue
+        try:
+            valid = _valid_run(entry)
+        except OSError:
+            plan.keep.append((entry, UNREADABLE))
+            continue
+        if not valid:
+            plan.keep.append((entry, INVALID_RUN))
+        else:
+            _plan_folder(plan, removed, entry, "run", RUN_KEPT)
+    for entry in _listed(plan, quarantine):
+        claimed.add(entry)
+        if _QUARANTINE_ENTRY.fullmatch(entry.name):
+            _plan_folder(plan, removed, entry, "quarantine", QUARANTINE_KEPT)
+        else:
+            plan.keep.append((entry, FOREIGN))
     if _real_dir(backups):
         files, links = _tree(backups)
         plan.keep += [(path, LINKED) for path in links]

@@ -419,3 +419,32 @@ def test_an_unreadable_run_folder_is_reported_and_kept(profile):  # noqa: F811
         if hidden.exists():
             hidden.chmod(0o700)
     assert (locked / "run.json").read_bytes() == b"{}"
+
+
+@pytest.mark.skipif(
+    os.name == "nt" or os.geteuid() == 0,
+    reason="mode 000 blocks nobody on Windows or as root",
+)
+def test_an_unreadable_runs_folder_is_reported_and_kept(profile):  # noqa: F811
+    # Review of B7: runs/ itself at mode 000 must not abort doctor or uninstall.
+    home, _ = profile
+    cli("setup", "--yes")
+    owned = managed(home)
+    run = capture_run()
+    runs = owned["runs"]
+    runs.chmod(0)
+    try:
+        result = cli("doctor", expected=5)
+        assert result["status"] == "needs_attention", result
+        flagged = [c for c in result["checks"] if c.get("path") == str(runs)]
+        assert "PATH_UNAVAILABLE" in [c["code"] for c in flagged], flagged
+        assert any(c["code"] == "UV" for c in result["checks"])
+        preview = cli("uninstall")
+        assert reasons(preview)[runs.resolve()] == "cannot be read; left in place"
+        result = cli("uninstall", "--purge", "--yes")
+        assert result["status"] == "uninstalled"
+        assert reasons(result)[runs.resolve()] == "cannot be read; left in place"
+        assert runs.is_dir()
+    finally:
+        runs.chmod(0o700)
+    assert (run / "evidence.json").is_file()
