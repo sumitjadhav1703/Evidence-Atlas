@@ -591,7 +591,11 @@ class DomBlocks:
         def walk(element: HtmlElement) -> None:
             parts.append(element.text or "")
             for child in element:
-                if isinstance(child.tag, str) and not self._hidden(child):
+                if (
+                    isinstance(child.tag, str)
+                    and child.tag not in _DISCARD
+                    and not self._hidden(child)
+                ):
                     walk(child)
                 parts.append(child.tail or "")
 
@@ -1296,6 +1300,7 @@ def extract_html(
         if dom.excluded[code]
     ]
     links = []
+    link_injection = False
     context = _LinkContext(main, semantic)
     for link in body.iter("a"):
         target = _target(link, base_url)
@@ -1311,7 +1316,9 @@ def extract_html(
                 and not context.boilerplate(link)
                 and not context.in_page_header(link)
             )
-            # Hidden descendants are left out of the anchor text, as for blocks.
+            # Text the reader never sees (script, hidden spans) is left out of the
+            # anchor text, but an injection planted there still flags the page.
+            link_injection = link_injection or injection_text(_plain_text(link))
             links.append(
                 CapturedLink(
                     target=target,
@@ -1321,6 +1328,7 @@ def extract_html(
             )
     injection = (
         dom.hidden
+        or link_injection
         or injection_text(document_title)
         or any(injection_text(draft.text) for draft in dom.blocks)
     )
