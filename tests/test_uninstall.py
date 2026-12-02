@@ -375,3 +375,47 @@ def test_apply_refuses_a_folder_that_became_a_link_after_planning(profile, tmp_p
     with pytest.raises(ValueError):
         uninstall_module.apply_uninstall(current, plan)
     assert (moved / "evidence.json").is_file()
+
+
+@pytest.mark.skipif(
+    os.name == "nt" or os.geteuid() == 0,
+    reason="mode 000 blocks nobody on Windows or as root",
+)
+def test_an_unreadable_run_folder_is_reported_and_kept(profile):  # noqa: F811
+    # B7: one mode-000 folder under runs/ used to abort doctor and uninstall.
+    home, _ = profile
+    cli("setup", "--yes")
+    owned = managed(home)
+    run = capture_run()
+    locked = owned["runs"] / "root-owned"
+    locked.mkdir()
+    (locked / "run.json").write_bytes(b"{}")
+    locked.chmod(0)
+    hidden = locked / "unused"
+    try:
+        for args in (("doctor",), ("doctor", "--fix")):
+            result = cli(*args, expected=5)  # needs_attention, with a full result
+            assert result["status"] == "needs_attention", result
+            flagged = [c for c in result["checks"] if c.get("path") == str(locked)]
+            assert [c["code"] for c in flagged] == ["PATH_UNAVAILABLE"], flagged
+            assert flagged[0]["status"] == "problem"
+        preview = cli("uninstall")
+        assert reasons(preview)[locked.resolve()] == "cannot be read; left in place"
+        assert run.resolve() in paths_of(preview["keep"])
+        # A valid run with an unlistable folder inside is kept whole, not half purged.
+        partly = capture_run("Second pack.\n")
+        hidden = partly / "hidden"
+        hidden.mkdir()
+        hidden.chmod(0)
+        result = cli("uninstall", "--purge", "--yes")
+        assert result["status"] == "uninstalled"
+        found = reasons(result)
+        assert found[locked.resolve()] == "cannot be read; left in place"
+        assert found[partly.resolve()] == "cannot be read; left in place"
+        assert not run.exists()
+        assert locked.is_dir() and (partly / "evidence.json").is_file()
+    finally:
+        locked.chmod(0o700)
+        if hidden.exists():
+            hidden.chmod(0o700)
+    assert (locked / "run.json").read_bytes() == b"{}"

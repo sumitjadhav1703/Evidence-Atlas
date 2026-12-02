@@ -14,7 +14,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from uuid import uuid4
 
 from .collection_state import locked
-from .errors import Problem
+from .errors import Problem, filesystem_problem
 from .models import Evidence
 from .pack import (
     EvidenceTooLarge,
@@ -430,6 +430,10 @@ def _state_entries(
             checks.append(_too_large(path, exc))
         except Problem as exc:
             checks.append({**exc.as_dict(), "status": "problem", "path": str(path)})
+        except OSError as exc:
+            # One unreadable entry (say, left root-owned by sudo) must not hide the rest.
+            found = filesystem_problem(exc).as_dict()
+            checks.append({**found, "status": "problem", "path": str(path)})
         except (UnicodeError, ValueError) as exc:
             problem = _first_line(exc)
             if fix:

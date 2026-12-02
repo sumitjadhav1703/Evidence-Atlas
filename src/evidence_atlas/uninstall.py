@@ -60,6 +60,7 @@ RUN_KEPT = "saved evidence; use --purge"
 BACKUP_KEPT = "backup of your edited file; use --purge"
 QUARANTINE_KEPT = "quarantined data; use --purge"
 INVALID_RUN = "not a valid evidence pack"
+UNREADABLE = "cannot be read; left in place"
 LINKED = "symbolic or hard link; not followed"
 NOT_EMPTY = "folder still holds files"
 STAGING_KEPT = "uninstall staging folder; delete it by hand"
@@ -105,11 +106,16 @@ def _real_dir(path: Path) -> bool:
     return os.path.lexists(path) and not _linked(path) and path.is_dir()
 
 
-def _tree(root: Path) -> tuple[list[Path], list[Path]]:
-    """Regular files under root, and any links found (never followed)."""
+def _tree(root: Path, onerror=None) -> tuple[list[Path], list[Path]]:
+    """Regular files under root, and any links found (never followed).
+
+    A folder that cannot be listed is skipped, or passed to ``onerror``.
+    """
     files: list[Path] = []
     links: list[Path] = []
-    for directory, subdirectories, names in os.walk(root, followlinks=False):
+    for directory, subdirectories, names in os.walk(
+        root, onerror=onerror, followlinks=False
+    ):
         base = Path(directory)
         # os.walk enters Windows junctions even with followlinks=False, so prune them.
         entered = []
@@ -129,8 +135,15 @@ def _collect_directories(root: Path, removed: set[Path], plan: Plan) -> bool:
     """Add root and its subfolders when every file below them will be removed."""
     if not _real_dir(root):
         return False
+    try:
+        entries = sorted(root.iterdir())
+    except OSError:
+        # Never remove what cannot be read; report it once.
+        if (root, UNREADABLE) not in plan.keep:
+            plan.keep.append((root, UNREADABLE))
+        return False
     empty = True
-    for entry in sorted(root.iterdir()):
+    for entry in entries:
         if _real_dir(entry):
             if not _collect_directories(entry, removed, plan):
                 empty = False
@@ -244,7 +257,11 @@ def _plan_folder(
     if _linked(entry):
         files, links = [], [entry]
     elif entry.is_dir():
-        files, links = _tree(entry)
+        unreadable: list[OSError] = []
+        files, links = _tree(entry, unreadable.append)
+        if unreadable:  # kept whole: a partial purge would lose its unlisted files
+            plan.keep.append((entry, UNREADABLE))
+            return
     else:
         files, links = [entry], []
     if links:
@@ -285,7 +302,13 @@ def _plan_state(profile: Profile, plan: Plan, removed: set[Path]) -> None:
             claimed.add(entry)
             if not _real_dir(entry):
                 plan.keep.append((entry, LINKED if _linked(entry) else FOREIGN))
-            elif not _valid_run(entry):
+                continue
+            try:
+                valid = _valid_run(entry)
+            except OSError:
+                plan.keep.append((entry, UNREADABLE))
+                continue
+            if not valid:
                 plan.keep.append((entry, INVALID_RUN))
             else:
                 _plan_folder(plan, removed, entry, "run", RUN_KEPT)
