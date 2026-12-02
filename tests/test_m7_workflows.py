@@ -135,3 +135,12 @@ def test_ci_steps_default_to_bash_so_any_failing_command_fails_the_step(ci):
         assert "shell" not in job.get("defaults", {}).get("run", {}), name
         for step in job.get("steps", []):
             assert step.get("shell", "bash") == "bash", (name, step.get("name"))
+
+
+def test_every_ci_pytest_run_turns_warnings_into_errors(ci):
+    # Bug hunt C4: the matrix lanes are the only ones on Windows, macOS and
+    # Python 3.11 and 3.13, so they must fail on a warning like the release gate.
+    lines = [line for line in runs(ci["jobs"]["test"]).splitlines() if "pytest" in line]
+    assert lines
+    for line in lines:
+        assert "-W error" in line, line
