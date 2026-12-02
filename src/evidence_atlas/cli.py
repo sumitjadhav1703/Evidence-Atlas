@@ -321,9 +321,17 @@ def _as_json(machine: bool) -> bool:
 
 
 def _write_json(result: dict, *, err: bool = False) -> None:
+    import json
+
     from .pack import json_bytes
 
-    click.echo(json_bytes(result), nl=False, err=err)
+    try:
+        data = json_bytes(result)
+    except UnicodeEncodeError:
+        # Lone surrogates (argv bytes that are not UTF-8) cannot be UTF-8;
+        # ASCII escapes keep the JSON valid, as in mcp_server._encode.
+        data = (json.dumps(result, indent=2) + "\n").encode("ascii")
+    click.echo(data, nl=False, err=err)
 
 
 @click.group(cls=_Main)

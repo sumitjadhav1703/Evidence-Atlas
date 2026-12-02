@@ -40,7 +40,7 @@ def _as_json(machine: bool) -> bool:
 
 So results are JSON when `--json` is given **or** when stdout is not a terminal (piped, redirected, or run from a script or agent). A human sees text only when stdout is a terminal and `--json` is absent. `export` is the exception: its output depends only on `--json`, never on the terminal (audit H12; see [`export`](#export)).
 
-JSON is written by `cli._write_json` through `pack.json_bytes`: UTF-8, `ensure_ascii=False`, two-space indentation, keys in insertion order, one trailing newline. Results go to stdout. Error envelopes go to stderr.
+JSON is written by `cli._write_json` through `pack.json_bytes`: UTF-8, `ensure_ascii=False`, two-space indentation, keys in insertion order, one trailing newline. A value that cannot be UTF-8, such as a lone surrogate from command-line bytes that are not UTF-8, makes it fall back to ASCII escapes (`ensure_ascii=True`), as the MCP server does. Results go to stdout. Error envelopes go to stderr.
 
 Machine mode also changes what `read` and `show` return:
 
@@ -80,7 +80,7 @@ Option types use Click's names. "Flag" means a boolean switch that defaults to o
 
 Behavior:
 
-- **File or stdin** is captured in-process as source `S1`. The title is the file name or `Standard input`. If more than `--max-bytes` arrive, `caps_applied` gets `max_bytes` and the outcome is `size_capped`. A pack with no text blocks has outcome `empty`.
+- **File or stdin** is captured in-process as source `S1`. The title is the file name or `Standard input`; bytes of a file name that are not UTF-8 become U+FFFD. If more than `--max-bytes` arrive, `caps_applied` gets `max_bytes` and the outcome is `size_capped`. A pack with no text blocks has outcome `empty`.
 - **URL** runs the collection engine in `capture` mode: one seed, depth 0, `max_urls` 1, scope `seeds-only`. It stages and resumes like [`collect`](#collect) and writes `run.json` and `links.json` into the pack.
 
 Output:

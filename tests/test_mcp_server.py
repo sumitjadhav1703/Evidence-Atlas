@@ -1381,3 +1381,68 @@ def test_prompts_get_rejects_every_non_object_arguments(profile):
         assert reply["error"]["code"] == -32602, (bad, reply)
     for fine in ({"name": name}, {"name": name, "arguments": None}):
         assert "result" in get(fine)
+
+
+SURROGATE_QUOTE = os.fsdecode(b"rose \xff") if os.name != "nt" else "rose \udcff"
+
+
+def test_cli_cite_with_a_lone_surrogate_matches_mcp(profile, monkeypatch):
+    # C6: argv bytes that are not UTF-8 arrive as lone surrogates.
+    server = _server()
+    _call(
+        server, "eatlas_capture", {"source_type": "text", "content": TEXT, "out": "s"}
+    )
+    run = runs_folder() / "s"
+    mcp = _call(server, "eatlas_cite", {"run": "s", "quote": SURROGATE_QUOTE})
+    assert mcp["structuredContent"]["status"] == "not_found"
+    cli = cli_json("cite", run, SURROGATE_QUOTE, expected_exit=4)
+    assert without_untrusted(mcp["structuredContent"]) == cli
+    if os.name != "nt":
+        piped = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "evidence_atlas",
+                "cite",
+                run,
+                b"rose \xff",
+                "--json",
+            ],
+            capture_output=True,
+            check=False,
+            env=dict(os.environ),
+        )
+        assert piped.returncode == 4, piped.stderr
+        assert json.loads(piped.stdout) == cli
+    from evidence_atlas import cli as cli_module
+
+    monkeypatch.setattr(cli_module, "_as_json", lambda machine: machine)
+    text = CliRunner().invoke(main, ["cite", str(run), SURROGATE_QUOTE])
+    assert text.exit_code == 4, (text.output, text.exception)
+    assert text.stdout == "No exact match found.\n"
+
+
+def test_capture_title_of_a_file_name_that_is_not_utf8(profile, tmp_path):
+    # C6: a POSIX file name may be any bytes; the title must still be JSON-safe.
+    from evidence_atlas.capture import capture_source
+
+    title = capture_source(
+        b"text",
+        "text",
+        source_id="S1",
+        title=os.fsdecode(b"n\xffme.txt"),
+        fetched_at=FIXED,
+    ).title
+    assert title == "n�me.txt"
+    if os.name == "nt":
+        pytest.skip("Windows file names are UTF-16, never undecodable bytes")
+    try:
+        path = Path(os.fsdecode(bytes(tmp_path) + b"/n\xffme.txt"))
+        path.write_text(TEXT, encoding="utf-8")
+    except OSError as exc:  # macOS APFS refuses names that are not UTF-8
+        pytest.skip(f"cannot create a non-UTF-8 file name here: {exc}")
+    captured = cli_json("capture", path, "--out", profile / "named")
+    evidence = json.loads((profile / "named" / "evidence.json").read_text("utf-8"))
+    assert evidence["sources"][0]["title"] == "n�me.txt", captured
+    mcp = _call(_server(), "eatlas_capture", {"source_type": "file", "path": str(path)})
+    assert mcp["isError"] is False, mcp
