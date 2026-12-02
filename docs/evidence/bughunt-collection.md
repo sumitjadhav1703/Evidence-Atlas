@@ -23,7 +23,7 @@ Handbook updates: `docs/security-model.md` (robots rule handling, `same-origin` 
 | `uv lock --check` | pass |
 | `uv run --locked ruff check .` | pass |
 | `uv run --locked ruff format --check .` | pass, 159 files |
-| `uv run --locked pytest -q -W error --ignore=tests/test_m2_collect.py` | 1703 passed, 19 skipped |
+| `uv run --locked pytest -q -W error --ignore=tests/test_m2_collect.py` | 1704 passed, 19 skipped (1703 before this note existed; one test is parametrized over evidence notes or docs) |
 | `uv run --locked pytest -q -W error tests/test_m2_collect.py` | 5 passed |
 | `python3 tools/skill_scan.py --format text` | PASS, 17 files, 0 findings |
 | `git diff origin/main --check` | clean |
