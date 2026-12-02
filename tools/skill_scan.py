@@ -85,7 +85,8 @@ PIPE_WRAPPERS = frozenset(
 ASSIGNMENT_TOKEN = re.compile(r"[A-Za-z_]\w*=")
 # A shell word: quoted runs and bare characters, or one stray quote.
 TOKEN = re.compile(r"(?:\"[^\"]*\"|'[^']*'|[^\s\"'])+|\S")
-PIPE = re.compile(r"(?<!\|)\|(?!\|)")
+# `|&` pipes stderr too; the `&` is part of the pipe, not the end of the stage.
+PIPE = re.compile(r"(?<!\|)\|(?!\|)&?")
 STAGE_END = re.compile(r"[|;&]")
 
 
@@ -123,13 +124,14 @@ def _stage_program(tokens: Sequence[str], wanted) -> tuple[int, str] | None:
     """The (index, base name) of the program a pipeline stage runs.
 
     Skips environment assignments, wrappers such as sudo or env, their flags and
-    the values of those flags, and strips quotes and parentheses from each word.
+    the values of those flags, and strips quotes, parentheses, braces and
+    semicolons from each word, so `| { bash; }` names bash.
     A word for which `wanted(base)` is true is returned even where it could be
     a flag value, so `sudo -E bash` still names bash.
     """
     wrapped = after_flag = False
     for index, raw in enumerate(tokens):
-        token = raw.strip("\"'()")
+        token = raw.strip("\"'(){};")
         if not token:
             continue
         base = _program(token)
@@ -227,6 +229,11 @@ ENCODED_COMMAND = "|".join(
     ["ec", *("encodedcommand"[:size] for size in range(1, len("encodedcommand") + 1))]
 )
 
+PS_DOWNLOAD = re.compile(
+    r"\b(?:DownloadString|DownloadFile|WebClient|iwr|irm"
+    r"|Invoke-WebRequest|Invoke-RestMethod)\b",
+    FLAGS,
+)
 DOWNLOAD_EXECUTE = [
     ("pipes a download into a shell or interpreter", _download_pipe),
     (
@@ -235,14 +242,11 @@ DOWNLOAD_EXECUTE = [
     ),
     (
         "evaluates downloaded text",
-        _ordered(
-            re.compile(r"\b(?:iex|Invoke-Expression)\b", FLAGS),
-            re.compile(
-                r"\b(?:DownloadString|DownloadFile|WebClient|iwr|irm"
-                r"|Invoke-WebRequest|Invoke-RestMethod)\b",
-                FLAGS,
-            ),
-        ),
+        _ordered(re.compile(r"\b(?:iex|Invoke-Expression)\b", FLAGS), PS_DOWNLOAD),
+    ),
+    (
+        "evaluates downloaded text",
+        _ordered(re.compile(r"\[scriptblock\]::Create\b", FLAGS), PS_DOWNLOAD),
     ),
     ("runs a downloaded command substitution", _single(SUBSTITUTION)),
     (
