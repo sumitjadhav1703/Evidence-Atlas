@@ -162,6 +162,12 @@ def _download_pipe(line: str):
     if download is None:
         return None
     for pipe in PIPE.finditer(line, download.end()):
+        rest = line[pipe.end() :]
+        if rest.lstrip().startswith(("{", "(")):
+            # A `{ …; }` or `( … )` group passes its input to every command in it.
+            # Each command up to the line end is checked: over-detecting is the safe side.
+            hit = any(_stage_runs_input(stage) for stage in STAGE_END.split(rest))
+            return _Hit(pipe.start()) if hit else None
         end = STAGE_END.search(line, pipe.end())
         stage = line[pipe.end() : end.start() if end else len(line)]
         if _stage_runs_input(stage):
@@ -242,6 +248,12 @@ PS_DOWNLOAD = re.compile(
     r"|Invoke-WebRequest|Invoke-RestMethod)\b",
     FLAGS,
 )
+# Ways to turn text into a script block or run it as script, other than iex.
+SCRIPTBLOCK = re.compile(
+    r"\[(?:(?:System\.)?Management\.Automation\.)?ScriptBlock\]::Create\b"
+    r"|\$ExecutionContext\.InvokeCommand\.(?:NewScriptBlock|InvokeScript)\b",
+    FLAGS,
+)
 DOWNLOAD_EXECUTE = [
     ("pipes a download into a shell or interpreter", _download_pipe),
     (
@@ -254,7 +266,7 @@ DOWNLOAD_EXECUTE = [
     ),
     (
         "evaluates downloaded text",
-        _ordered(re.compile(r"\[scriptblock\]::Create\b", FLAGS), PS_DOWNLOAD),
+        _ordered(SCRIPTBLOCK, PS_DOWNLOAD),
     ),
     ("runs a downloaded command substitution", _single(SUBSTITUTION)),
     (
@@ -1038,7 +1050,8 @@ def _frontmatter_findings(
 def scan_file(path: Path, label: str, relative: Path) -> list[Finding]:
     data = path.read_bytes()
     suffix = path.suffix.lower()
-    if suffix in BINARY_MAGIC:
+    # A skill's scripts/ folder holds launchers, so an image name there gets no allowance.
+    if suffix in BINARY_MAGIC and not _in_scripts(path, relative):
         if data.startswith(BINARY_MAGIC[suffix]):
             return []
         detail = f"content does not match the {suffix} file signature"
