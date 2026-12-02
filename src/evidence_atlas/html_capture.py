@@ -64,6 +64,9 @@ _DISCARD = {
     "iframe",
     "object",
 }
+# Elements whose content a browser never renders. Unlike _DISCARD they are
+# hidden text: excluded, but reported, so text planted in them is flagged.
+_NEVER_RENDERED = {"noframes", "noembed", "datalist", "video", "audio", "rp"}
 _BOILERPLATE = {"nav", "footer", "aside", "form"}
 _BOILERPLATE_ROLE = {"banner", "complementary", "contentinfo", "navigation", "search"}
 _BOILERPLATE_LABEL = re.compile(
@@ -400,7 +403,7 @@ def _is_boilerplate(node: HtmlElement) -> bool:
 
 
 def _is_hidden(node: HtmlElement) -> bool:
-    if "hidden" in node.attrib:
+    if node.tag in _NEVER_RENDERED or "hidden" in node.attrib:
         return True
     if node.get("aria-hidden", "").strip().lower() == "true":
         return True

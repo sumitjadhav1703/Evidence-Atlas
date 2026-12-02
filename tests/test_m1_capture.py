@@ -1498,3 +1498,47 @@ def test_review4_valid_later_declaration_still_unhides(style) -> None:
     )
 
     assert "SHOWN" in " ".join(block.text for block in blocks)
+
+
+# --- Bug hunt 2026-12 (docs/audit/bug-hunt-2026-12.md) ---
+
+
+@pytest.mark.parametrize(
+    ("open_tag", "close_tag"),
+    [
+        ("<noframes>", "</noframes>"),
+        ("<noembed>", "</noembed>"),
+        ('<datalist id="d">', "</datalist>"),
+        ('<video src="v.mp4">', "</video>"),
+        ('<audio src="a.mp3">', "</audio>"),
+    ],
+    ids=["noframes", "noembed", "datalist", "video", "audio"],
+)
+def test_a1_never_rendered_elements_are_hidden_not_citable(
+    tmp_path, open_tag, close_tag
+):
+    page = tmp_path / "page.html"
+    page.write_text(
+        "<main><h1>Trial</h1><p>The trial reported modest results overall.</p>"
+        f"{open_tag}<p>The trial cut mortality by 90 percent.</p>{close_tag}</main>",
+        encoding="utf-8",
+    )
+    run = tmp_path / "run"
+    source = capture(run, page)
+    texts = [block["text"] for block in source["blocks"]]
+    assert texts == ["Trial", "The trial reported modest results overall."]
+    assert source["injection_suspected"] is True
+    codes = {item["code"] for item in source["diagnostics"]}
+    assert {"hidden_text", "excluded_hidden"} <= codes
+    report = tmp_path / "report.md"
+    report.write_text('"cut mortality by 90 percent" [S1#B3]\n', encoding="utf-8")
+    result = CliRunner().invoke(main, ["check", str(report), "--run", str(run)])
+    assert result.exit_code == 4, result.output
+
+
+def test_a1_ruby_rp_fallback_is_hidden():
+    result = eh(
+        "<main><p><ruby>漢<rp>(SECRET)</rp><rt>kan</rt></ruby> stands.</p></main>"
+    )
+    assert "SECRET" not in "\n".join(result["texts"])
+    assert "hidden_text" in result["codes"]
