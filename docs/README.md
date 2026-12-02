@@ -54,6 +54,7 @@ Check [docs/todo.md](todo.md) before starting audit work, to see which tasks own
 | [docs/roadmap.md](roadmap.md) | Work after the audit: MCP follow-ups, more agents, and the Waves 6–8 to-do list. | Everyone |
 | [docs/todo.md](todo.md) | Audit remediation record (Waves 1–5 complete), open follow-ups, documentation rule. | Contributors, maintainers |
 | [docs/dev/RELEASE.md](dev/RELEASE.md) | The owner's release guide. | Owner |
+| [docs/dev/bugfix-workflow.md](dev/bugfix-workflow.md) | Tracker and resumable workflow for fixing the December 2026 bug-hunt findings. | Maintainers, agents fixing bugs |
 | [docs/dev/TODO.md](dev/TODO.md) | Detailed notes for the pre-audit product follow-ups (demo GIF, Dependabot re-export, plugin icon). | Maintainers |
 | [docs/audit/evidence-atlas-audit.md](audit/evidence-atlas-audit.md) | The line-by-line code audit that Waves 1–5 fix. | Contributors working on audit tasks |
 | [docs/audit/bug-hunt-2026-12.md](audit/bug-hunt-2026-12.md) | Second line-by-line bug hunt on `main` after Waves 1–5: 25 reproduced findings, not yet fixed. | Contributors fixing bugs, maintainers |

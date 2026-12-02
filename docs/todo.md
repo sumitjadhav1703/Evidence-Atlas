@@ -139,6 +139,8 @@ Raised by the independent reviews of tasks 4.2a and 4.2b (see [wave-4-task-2a.md
 
 A second line-by-line review of `main` at `9b6c38c` found 25 reproduced defects: 6 high, 7 medium and 12 low. None is fixed yet. Each one has a trigger, the observed and expected results, and a suggested fix in [docs/audit/bug-hunt-2026-12.md](audit/bug-hunt-2026-12.md).
 
+The fixes are grouped by file, done in parallel and merged one at a time. [docs/dev/bugfix-workflow.md](dev/bugfix-workflow.md) has the tracker and explains how to resume after an interruption.
+
 - [ ] **High, citation checks:** B1 (hidden code spans), B2 (visible comment openers), B3 (unrecognized quotation marks) and B4 (quotes that start or end inside a word) each let a fabricated quote pass `eatlas check`.
 - [ ] **High, capture:** A1 (text in `noframes`, `noembed`, `datalist`, `video` and `audio`) and A3 (script text inside links steers the crawl).
 - [ ] **Medium:** A2, A4, A5, A7, A8, B5 and B6.
