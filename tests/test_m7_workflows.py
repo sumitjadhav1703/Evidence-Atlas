@@ -125,3 +125,13 @@ def test_package_installs_from_dist_never_reuse_a_cached_wheel():
 
 def test_ci_checks_the_installed_modules_match_the_source(ci):
     assert "Installed package modules differ from src" in runs(ci["jobs"]["test"])
+
+
+def test_ci_steps_default_to_bash_so_any_failing_command_fails_the_step(ci):
+    # Bug hunt C3: on Windows the default pwsh checks only the last command's
+    # exit code, so an earlier failing command in a multi-line step was ignored.
+    assert ci["defaults"]["run"]["shell"] == "bash"
+    for name, job in ci["jobs"].items():
+        assert "shell" not in job.get("defaults", {}).get("run", {}), name
+        for step in job.get("steps", []):
+            assert step.get("shell", "bash") == "bash", (name, step.get("name"))

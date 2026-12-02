@@ -16,6 +16,12 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Bash on every OS, Windows included, runs each step with -e -o pipefail, so a
+# failing command fails the step even when it is not the last one.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   lint:
     # Ruff gives the same answer on every OS and Python, so it runs once.
