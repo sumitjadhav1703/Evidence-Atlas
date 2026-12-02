@@ -43,6 +43,10 @@ async def read_payload(
             if decoder.eof:
                 if encoding != "gzip":
                     raise zlib.error("Bytes follow the end of the deflate stream")
+                # Browsers ignore NUL padding after a member, as gzip(1) does.
+                chunk = chunk.lstrip(b"\0")
+                if not chunk:
+                    break
                 # RFC 1952 permits one or more concatenated gzip members.
                 decoder = zlib.decompressobj(window)
             try:
@@ -63,6 +67,8 @@ async def read_payload(
         if len(data) > limit or wire_capped:
             del data[limit:]
             return bytes(data), True
-    if decoder is not None and not decoder.eof:
+    # An encoded body with no wire bytes at all is an empty payload.
+    received = wire_remaining < limit + _WIRE_OVERHEAD
+    if decoder is not None and received and not decoder.eof:
         raise zlib.error("The compressed stream ended before its checksum")
     return bytes(data), False
