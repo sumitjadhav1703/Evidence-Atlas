@@ -3,6 +3,7 @@
 import re
 from collections import Counter
 from dataclasses import dataclass, field
+from functools import partial
 from heapq import merge
 from urllib.parse import urljoin, urlsplit
 
@@ -104,7 +105,9 @@ _OFFSET_HIDDEN = -100.0
 
 
 def _leading_number(value: str | None) -> float | None:
-    match = _CSS_NUMBER.match((value or "").strip())
+    if not value:
+        return None
+    match = _CSS_NUMBER.match(value.strip())
     return float(match[0]) if match else None
 
 
@@ -296,7 +299,10 @@ def _valid_value(name: str, value: str) -> bool:
     if name == "opacity":
         return _CSS_ALPHA.fullmatch(value) is not None
     if name == "font-size":
-        return value in _FONT_SIZE_WORDS or _CSS_LENGTH.fullmatch(value) is not None
+        # A negative size is invalid, so it cannot replace an earlier size.
+        return value in _FONT_SIZE_WORDS or (
+            _CSS_LENGTH.fullmatch(value) is not None and not value.startswith("-")
+        )
     if name in _OFFSET_PROPERTIES:
         return value == "auto" or _CSS_LENGTH.fullmatch(value) is not None
     return True
@@ -332,16 +338,60 @@ def _declarations(style: str) -> dict[str, str]:
     return pairs
 
 
-def _style_hidden(declarations: dict[str, str]) -> bool:
+# Font sizes that scale the parent's size, so a zero parent size stays zero.
+_RELATIVE_FONT = re.compile(rf"{_CSS_NUMBER_ONLY}(?:em|ex|ch|cap|ic|lh|%)?")
+_RELATIVE_FONT_WORDS = {"smaller", "larger", "math"}
+Inherited = tuple[bool | None, bool | None]
+
+
+def _inherited_hiding(declarations: dict[str, str]) -> Inherited:
+    """``(zero font size, invisible)`` set by the two inherited hiding properties.
+
+    ``True`` hides the element and its descendants, ``False`` resets the
+    property so a descendant of a hidden element shows again, and ``None``
+    keeps the parent's value.
+    """
+    size = declarations.get("font-size")
+    if size is None or size in _CSS_WIDE - {"initial"}:
+        zero = None
+    elif _is_zero_length(size):
+        zero = True
+    elif size in _RELATIVE_FONT_WORDS or _RELATIVE_FONT.fullmatch(size):
+        zero = None
+    else:
+        zero = False
+    visibility = declarations.get("visibility")
+    if visibility in {"hidden", "collapse"}:
+        invisible = True
+    elif visibility in {"visible", "initial"}:
+        invisible = False
+    else:
+        invisible = None
+    return zero, invisible
+
+
+def _merge_inherited(first: Inherited, second: Inherited) -> Inherited:
+    """Combine two sources for one element, failing closed: hiding wins."""
+
+    def pick(one: bool | None, other: bool | None) -> bool | None:
+        if one is None or other is None:
+            return other if one is None else one
+        return one or other
+
+    return pick(first[0], second[0]), pick(first[1], second[1])
+
+
+def _style_pruned(declarations: dict[str, str]) -> bool:
+    """Whether these declarations hide the element and every descendant.
+
+    Inherited ``visibility`` and ``font-size`` are left to
+    ``_inherited_hiding``, since a descendant can reset them.
+    """
     if declarations.get("display") == "none":
-        return True
-    if declarations.get("visibility") in {"hidden", "collapse"}:
         return True
     if declarations.get("content-visibility") == "hidden":
         return True
     if "opacity" in declarations and _at_most_zero(declarations["opacity"]):
-        return True
-    if "font-size" in declarations and _is_zero_length(declarations["font-size"]):
         return True
     if _is_transparent(declarations.get("color")):
         return True
@@ -355,11 +405,13 @@ def _style_hidden(declarations: dict[str, str]) -> bool:
         return True
     if _is_zero_scale(declarations.get("transform")):
         return True
-    if _is_zero_scale(f"scale({declarations.get('scale', '')})"):
+    if "scale" in declarations and _is_zero_scale(f"scale({declarations['scale']})"):
         return True
     if _is_offscreen_translate(declarations.get("transform")):
         return True
-    if _is_offscreen_translate(f"translate({declarations.get('translate', '')})"):
+    if "translate" in declarations and _is_offscreen_translate(
+        f"translate({declarations['translate']})"
+    ):
         return True
     if any(
         _is_large_negative(declarations.get(side), _OFFSET_HIDDEN)
@@ -398,14 +450,20 @@ def _style_rules(text: str):
         last = position + 1
 
 
-def _hidden_selectors(root: HtmlElement) -> tuple[tuple[set[str], set[str]], bool]:
+HiddenSelectors = tuple[set[str], set[str], dict[str, Inherited]]
+
+
+def _hidden_selectors(root: HtmlElement) -> tuple[HiddenSelectors, bool]:
     """Collect simple class/id selectors that <style> rules hide.
 
-    At most ``_STYLE_SCAN_LIMIT`` characters of style text are inspected; the
-    second value reports whether that cap cut any rules off.
+    Returns the classes and ids whose rules hide a whole subtree, and the
+    inherited ``visibility``/``font-size`` state rules set, keyed by ``.class``
+    or ``#id``. At most ``_STYLE_SCAN_LIMIT`` characters of style text are
+    inspected; the second value reports whether that cap cut any rules off.
     """
     classes: set[str] = set()
     ids: set[str] = set()
+    inherited: dict[str, Inherited] = {}
     budget = _STYLE_SCAN_LIMIT
     capped = False
     for style in root.iter("style"):
@@ -414,16 +472,22 @@ def _hidden_selectors(root: HtmlElement) -> tuple[tuple[set[str], set[str]], boo
             text, capped = text[:budget], True
         budget -= len(text)
         for selector, body in _style_rules(_CSS_COMMENT.sub("", text)):
-            if not _style_hidden(_declarations(body)):
+            declarations = _declarations(body)
+            pruned = _style_pruned(declarations)
+            own = _inherited_hiding(declarations)
+            if not pruned and own == (None, None):
                 continue
             for group in selector.split(","):
                 simple = _SIMPLE_SELECTOR.fullmatch(group.strip())
                 if simple is None:
                     continue
-                (classes if simple[1] == "." else ids).add(simple[2])
+                if pruned:
+                    (classes if simple[1] == "." else ids).add(simple[2])
+                key = simple[1] + simple[2]
+                inherited[key] = _merge_inherited(inherited.get(key, (None, None)), own)
         if capped:
             break
-    return (classes, ids), capped
+    return (classes, ids, inherited), capped
 
 
 _MARKS: dict[str, InlineType] = {
@@ -454,7 +518,8 @@ def _is_boilerplate(node: HtmlElement) -> bool:
     )
 
 
-def _is_hidden(node: HtmlElement) -> bool:
+def _is_pruned(node: HtmlElement) -> bool:
+    """Whether ``node``'s own markup hides it and all of its descendants."""
     if node.tag in _NEVER_RENDERED or "hidden" in node.attrib:
         return True
     if node.get("aria-hidden", "").strip().lower() == "true":
@@ -462,7 +527,7 @@ def _is_hidden(node: HtmlElement) -> bool:
     if _HIDDEN_LABEL.search(node.get("class", "")):
         return True
     style = node.get("style")
-    return bool(style) and _style_hidden(_declarations(style.lower()))
+    return bool(style) and _style_pruned(_declarations(style.lower()))
 
 
 def _target(node: HtmlElement, base_url: str | None) -> str | None:
@@ -553,10 +618,10 @@ class DomBlocks:
     def __init__(
         self,
         base_url: str | None,
-        hidden_selectors: tuple[set[str], set[str]] = (set(), set()),
+        hidden_selectors: HiddenSelectors = (set(), set(), {}),
     ) -> None:
         self.base_url = base_url
-        self.hidden_classes, self.hidden_ids = hidden_selectors
+        self.hidden_classes, self.hidden_ids, self.inherited_rules = hidden_selectors
         self.blocks: list[Draft] = []
         self.excluded = Counter()
         self.table_count = 0
@@ -565,6 +630,8 @@ class DomBlocks:
         self.hidden = False
         self._hidden_cache: dict[HtmlElement, bool] = {}
         self._subtree_cache: dict[HtmlElement, bool] = {}
+        self._inherited_cache: dict[HtmlElement, tuple[bool, bool]] = {}
+        self._reset_ancestors: set[HtmlElement] | None = None
 
     def _hidden(self, node: HtmlElement) -> bool:
         cached = self._hidden_cache.get(node)
@@ -573,7 +640,7 @@ class DomBlocks:
         return cached
 
     def _hidden_uncached(self, node: HtmlElement) -> bool:
-        if _is_hidden(node):
+        if _is_pruned(node):
             return True
         if self.hidden_classes and any(
             token in self.hidden_classes for token in node.get("class", "").split()
@@ -581,23 +648,96 @@ class DomBlocks:
             return True
         return bool(self.hidden_ids) and node.get("id") in self.hidden_ids
 
+    def _own_inherited(self, node: HtmlElement) -> Inherited:
+        style = (node.get("style") or "").lower()
+        own: Inherited = (None, None)
+        # Skip the parse when neither property can be declared (a comment
+        # could split a property name, so any comment forces the parse).
+        if "font-size" in style or "visibility" in style or "/*" in style:
+            own = _inherited_hiding(_declarations(style))
+        if self.inherited_rules:
+            keys = [f".{token}" for token in node.get("class", "").split()]
+            if (ident := node.get("id")) is not None:
+                keys.append(f"#{ident}")
+            for key in keys:
+                if (rule := self.inherited_rules.get(key)) is not None:
+                    own = _merge_inherited(own, rule)
+        return own
+
+    def invisible(self, node: HtmlElement) -> bool:
+        """Whether inherited ``font-size:0`` or ``visibility`` hides ``node``'s text.
+
+        Each element's state is computed once from its parent's, so the cost
+        stays linear in the document.
+        """
+        path: list[HtmlElement] = []
+        state = (False, False)
+        while node is not None:
+            cached = self._inherited_cache.get(node)
+            if cached is not None:
+                state = cached
+                break
+            path.append(node)
+            node = node.getparent()
+        for item in reversed(path):
+            zero, hidden = self._own_inherited(item)
+            state = (
+                state[0] if zero is None else zero,
+                state[1] if hidden is None else hidden,
+            )
+            self._inherited_cache[item] = state
+        return state[0] or state[1]
+
+    def _reset_below(self, node: HtmlElement) -> bool:
+        """Whether a descendant of ``node`` resets an inherited hiding property."""
+        if self._reset_ancestors is None:
+            # One pass over the document, only for pages with inherited hiding.
+            self._reset_ancestors = set()
+            for element in node.getroottree().getroot().iter():
+                if isinstance(element.tag, str) and False in self._own_inherited(
+                    element
+                ):
+                    for ancestor in element.iterancestors():
+                        if ancestor in self._reset_ancestors:
+                            break
+                        self._reset_ancestors.add(ancestor)
+        return node in self._reset_ancestors
+
+    def prunes(self, node: HtmlElement) -> bool:
+        """Whether ``node`` and its whole subtree are hidden.
+
+        An element hidden only by inherited ``visibility``/``font-size`` is
+        walked instead when a descendant resets them; its own text is then
+        dropped by ``drop``.
+        """
+        return self._hidden(node) or (
+            self.invisible(node) and not self._reset_below(node)
+        )
+
+    def drop(self, text: str | None) -> None:
+        """Record text of an element that inherited styles hide."""
+        if text and text.strip():
+            self.hidden = True
+            self.excluded["excluded_hidden"] += 1
+
     def in_hidden_subtree(self, node: HtmlElement) -> bool:
-        return _any_up(node, self._subtree_cache, self._hidden)
+        return _any_up(node, self._subtree_cache, self._hidden) or self.prunes(node)
 
     def visible_text(self, node: HtmlElement) -> str:
         """Whitespace-normalized text of ``node`` without hidden descendants."""
         parts: list[str] = []
 
         def walk(element: HtmlElement) -> None:
-            parts.append(element.text or "")
+            muted = self.invisible(element)
+            parts.append("" if muted else element.text or "")
             for child in element:
                 if (
                     isinstance(child.tag, str)
                     and child.tag not in _DISCARD
-                    and not self._hidden(child)
+                    and not self.prunes(child)
                 ):
                     walk(child)
-                parts.append(child.tail or "")
+                parts.append("" if muted else child.tail or "")
 
         walk(node)
         return " ".join("".join(parts).split())
@@ -608,7 +748,7 @@ class DomBlocks:
         Hidden subtrees are excluded by default so injected or fabricated text
         cannot reach the evidence pack, but their presence is still reported.
         """
-        if not self._hidden(node):
+        if not self.prunes(node):
             return False
         if node.text_content().strip():
             self.hidden = True
@@ -688,10 +828,13 @@ class DomBlocks:
 
         def visit(element: HtmlElement, marks: tuple[Mark, ...]) -> None:
             nonlocal first
-            buffer.add(element.text, marks)
+            # Text of an element walked only for a visible descendant is hidden.
+            muted = self.invisible(element)
+            add = self.drop if muted else partial(buffer.add, marks=marks)
+            add(element.text)
             for child in element:
                 if not isinstance(child.tag, str) or child.tag in _DISCARD:
-                    buffer.add(child.tail, marks)
+                    add(child.tail)
                     continue
                 if child.tag in _BLOCKS or child.tag in _CONTAINERS:
                     flush()
@@ -730,7 +873,7 @@ class DomBlocks:
                     if mark_type:
                         child_marks += (Mark(mark_type, _target(child, self.base_url)),)
                     visit(child, child_marks)
-                buffer.add(child.tail, marks)
+                add(child.tail)
 
         visit(node, active)
         flush()
@@ -837,7 +980,8 @@ class DomBlocks:
         nested_tables: list[HtmlElement],
         primary: bool,
     ) -> None:
-        buffer.add(node.text, marks)
+        add = self.drop if self.invisible(node) else partial(buffer.add, marks=marks)
+        add(node.text)
         for child in node:
             if not self.skip(child, primary):
                 if child.tag == "table":
@@ -854,7 +998,7 @@ class DomBlocks:
                     self.cell_text(child, buffer, child_marks, nested_tables, primary)
                     if child.tag in _BLOCKS or child.tag in _CONTAINERS:
                         buffer.add(" ", marks)
-            buffer.add(child.tail, marks)
+            add(child.tail)
 
 
 def _html_span(value: str | None, maximum: int) -> int:

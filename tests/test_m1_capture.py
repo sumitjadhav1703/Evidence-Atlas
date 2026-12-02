@@ -680,12 +680,10 @@ def test_html_nesting_resource_limit_is_reported(tmp_path):
 
 # =====================================================================
 # Wave 1 · Task 1.3 regressions (H3, H4, H5, M4, M5, M6, M7, L4, L5, F-02)
-# HTML capture hardening. These drive extract_html / _is_hidden directly.
+# HTML capture hardening. These drive extract_html directly.
 # =====================================================================
 
-from lxml import html as _lxml_html
-
-from evidence_atlas.html_capture import _is_hidden, extract_html
+from evidence_atlas.html_capture import extract_html
 
 
 def eh(source_html, base_url=None, *, high_recall=False):
@@ -704,8 +702,9 @@ def eh(source_html, base_url=None, *, high_recall=False):
     }
 
 
-def _styled(style):
-    return _lxml_html.fragment_fromstring(f'<p style="{style}">x</p>')
+def _hides(style):
+    result = eh(f'<main><p>visible text</p><p style="{style}">SECRET</p></main>')
+    return "SECRET" not in "\n".join(result["texts"])
 
 
 # --- H3: hidden text is excluded, not just flagged ---
@@ -768,12 +767,12 @@ _VISIBLE_STYLES = [
 
 @pytest.mark.parametrize("style", _HIDDEN_STYLES)
 def test_h4_inline_style_variants_are_detected_as_hidden(style):
-    assert _is_hidden(_styled(style)) is True
+    assert _hides(style) is True
 
 
 @pytest.mark.parametrize("style", _VISIBLE_STYLES)
 def test_h4_visible_styles_are_not_false_positives(style):
-    assert _is_hidden(_styled(style)) is False
+    assert _hides(style) is False
 
 
 def test_h4_style_block_class_rule_hides_matching_element():
@@ -1621,3 +1620,90 @@ def test_a3_injection_hidden_in_link_flags_the_page():
         "https://ok.test/",
     )
     assert benign["injection"] is False
+
+
+_A8_VISIBLE = "Revenue grew 12 percent in 2024."
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        # The inline-block whitespace hack from the bug report.
+        (
+            '<div style="font-size:0"><span style="display:inline-block;font-size:16px">'
+            f"{_A8_VISIBLE}</span></div>"
+        ),
+        f'<div style="font-size:0"><p style="font-size:1rem">{_A8_VISIBLE}</p></div>',
+        f'<div style="font-size:0"><p style="font-size:medium">{_A8_VISIBLE}</p></div>',
+        (
+            f'<div style="visibility:hidden"><p style="visibility:visible">{_A8_VISIBLE}'
+            "</p></div>"
+        ),
+        (
+            '<div style="visibility:hidden"><div><span style="visibility:visible">'
+            f"{_A8_VISIBLE}</span></div></div>"
+        ),
+        (
+            "<head><style>.row{font-size:0}.col{font-size:16px}</style></head>"
+            f'<div class="row"><p class="col">{_A8_VISIBLE}</p></div>'
+        ),
+        (
+            "<head><style>#box{visibility:hidden}</style></head>"
+            f'<div id="box"><p style="visibility:initial">{_A8_VISIBLE}</p></div>'
+        ),
+    ],
+    ids=["font-px", "font-rem", "font-keyword", "vis", "vis-deep", "rules", "initial"],
+)
+def test_a8_descendant_reset_of_inherited_hiding_is_visible(source):
+    result = eh(f"<body><main><h1>Report</h1>{source}</main></body>")
+    assert result["texts"] == ["Report", _A8_VISIBLE]
+    assert result["injection"] is False
+    assert "hidden_text" not in result["codes"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        # Relative sizes scale the zero parent size, so they stay invisible.
+        '<div style="font-size:0"><p style="font-size:2em">SECRET</p></div>',
+        '<div style="font-size:0"><p style="font-size:150%">SECRET</p></div>',
+        '<div style="font-size:0"><p style="font-size:-5px">SECRET</p></div>',
+        '<div style="visibility:hidden"><p style="visibility:inherit">SECRET</p></div>',
+        '<div style="visibility:hidden"><p style="font-size:16px">SECRET</p></div>',
+        # A reset never undoes display:none or opacity:0 on an ancestor.
+        '<div style="display:none"><p style="display:block">SECRET</p></div>',
+        '<div style="opacity:0"><p style="opacity:1">SECRET</p></div>',
+        # The parent's own text stays hidden next to a visible child.
+        (
+            '<div style="visibility:hidden">SECRET<p style="visibility:visible">'
+            f"{_A8_VISIBLE}</p></div>"
+        ),
+        (
+            '<p style="font-size:0">SECRET <span style="font-size:16px">'
+            f"{_A8_VISIBLE}</span> SECRET</p>"
+        ),
+        # Fail closed: a hiding class beats an inline reset on the same element.
+        (
+            "<head><style>.x{visibility:hidden}</style></head>"
+            '<div class="x"><p class="x" style="visibility:visible">SECRET</p></div>'
+        ),
+    ],
+)
+def test_a8_text_that_stays_hidden_is_excluded_and_flagged(source):
+    result = eh(f"<body><main><h1>Report</h1>{source}</main></body>")
+    assert "SECRET" not in "\n".join(result["texts"])
+    assert result["injection"] is True
+    assert {"hidden_text", "excluded_hidden"} <= result["codes"]
+    if _A8_VISIBLE in source:
+        assert _A8_VISIBLE in result["texts"]
+
+
+def test_a8_link_under_hidden_parent_keeps_only_its_visible_part():
+    result = eh(
+        '<main><p>v</p><div style="visibility:hidden"><a href="/a">gone</a>'
+        '<a href="/b">x<span style="visibility:visible">shown</span></a></div></main>',
+        "https://ok.test/",
+    )
+    assert [(link.target, link.text) for link in result["links"]] == [
+        ("https://ok.test/b", "shown")
+    ]
