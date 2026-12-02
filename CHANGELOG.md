@@ -49,6 +49,10 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 - `check --fuzzy` searches whole blocks and tries windows one word shorter or longer. Work is budgeted per quote and per report in characters compared, so every mismatched quote can get a suggestion while the worst case stays faster than before.
 - `export --to docx` lists the requested and final URLs, the fetch time and the prompt-injection warning for each source, and keeps inline formatting. A table that can't be merged falls back to labeled cells, and a missing style falls back to Normal.
 - `verify_report` counts line numbers correctly for CR-only and CRLF line endings. It now reads every line ending as LF, so a multi-line `quote` in its result contains `\n` where the input had `\r\n`. `eatlas check` output is unchanged.
+- CI (bug hunt C3): every `run:` step defaults to `bash`, so on Windows a failing command in a multi-line step fails the step even when it is not the last command. Before, `pwsh` checked only the last exit code.
+- CI (bug hunt C4): the 12 OS and Python test lanes run `pytest -q -W error`, like the release gate, so a warning seen only on one OS or Python fails CI.
+- Benchmarks (bug hunt C7): `bench/render_gif.py` saves the GIF to a temporary file next to the target and replaces it, so a failed save keeps the old `demo.gif`.
+- Benchmarks (bug hunt C8): the install report no longer says the wheel pins direct dependencies exactly. They are version ranges; the locked, hash-pinned set is `requirements-release.txt`.
 
 ### Security
 
