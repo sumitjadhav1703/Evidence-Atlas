@@ -156,16 +156,19 @@ def _stage_runs_input(stage: str) -> bool:
     return found is not None and bool(PIPE_INTERPRETER.fullmatch(found[1]))
 
 
+GROUP_OPEN = re.compile(r"[ \t]*[{(]")
+
+
 def _download_pipe(line: str):
     """Find a pipe into an interpreter after a download. Linear in the line length."""
     download = re.search(DOWNLOAD, line, FLAGS)
     if download is None:
         return None
     for pipe in PIPE.finditer(line, download.end()):
-        rest = line[pipe.end() :]
-        if rest.lstrip().startswith(("{", "(")):
+        if GROUP_OPEN.match(line, pipe.end()):
             # A `{ …; }` or `( … )` group passes its input to every command in it.
             # Each command up to the line end is checked: over-detecting is the safe side.
+            rest = line[pipe.end() :]
             hit = any(_stage_runs_input(stage) for stage in STAGE_END.split(rest))
             return _Hit(pipe.start()) if hit else None
         end = STAGE_END.search(line, pipe.end())
