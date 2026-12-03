@@ -22,7 +22,7 @@ Each group owns its files, so groups don't conflict in code. Each group's PR upd
 | G1 | `fix/bughunt-ci-bench` | `.github/workflows/ci.yml`, `bench/render_gif.py`, `bench/install.py`, `bench/results/install.json`, `bench/README.md` | C3, C4, C7, C8 | merged |
 | G2 | `fix/bughunt-skill-scan` | `tools/skill_scan.py` | A5, A6, A10 | merged |
 | G3 | `fix/bughunt-collection` | `robots.py`, `frontier.py`, `http_body.py` | A4, A7, A9 | merged |
-| G4 | `fix/bughunt-mcp-cli-profile` | `mcp_server.py`, `cli.py`, `doctor.py`, `uninstall.py` | C2, C5, C6, B7 | todo |
+| G4 | `fix/bughunt-mcp-cli-profile` | `mcp_server.py`, `cli.py`, `doctor.py`, `uninstall.py` | C2, C5, C6, B7 | merged |
 | G5 | `fix/bughunt-capture` | `html_capture.py`, `crawl.py` (link text only), `PARSER_VERSION` in `capture.py` | A1, A2, A3, A8 | todo |
 | G6 | `fix/bughunt-check` | `check.py`, `anchors.py`, ADR 0002, quote-matching docs | B1, B2, B3, B4, B5, B6 | todo |
 
