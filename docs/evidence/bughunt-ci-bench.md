@@ -41,3 +41,7 @@ The 19 offline skips are the usual macOS ones: no `pwsh`, no agent-host tests, W
 - The workflow changes cannot run locally. They are checked only by parsing `ci.yml` with PyYAML in `tests/test_m7_workflows.py`. Whether the `test` job passes under bash on `windows-latest`, and with `-W error` on Windows, Linux, Intel macOS and Python 3.11 and 3.12, is known only after the CI run on this branch.
 - The C7 failure path was tested with a stub, not with a real Pillow save that runs out of disk space.
 - The committed `docs/assets/demo.gif` differs from what Pillow 13.0.0 renders here, with both the old and the new script. This predates the branch and was left unchanged.
+
+## Independent review
+
+The read-only review approved the branch with no blockers. Its own gate run on the same commit: `ruff format --check` 160 files already formatted; `pytest -q -W error --ignore=tests/test_m2_collect.py` 1690 passed, 19 skipped; `tests/test_m2_collect.py` 5 passed. The counts above came from the coder's earlier run. All four new tests fail on `origin/main`. GitHub CI on PR #33 passed all 48 checks, including bash on the Windows lanes and `-W error` on every lane.
