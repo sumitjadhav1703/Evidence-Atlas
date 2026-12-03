@@ -1,4 +1,5 @@
 import json
+import os
 import random
 import time
 from pathlib import Path
@@ -1099,9 +1100,25 @@ def test_b1_to_b4_mcp_check_matches_the_cli(
 ) -> None:
     from evidence_atlas import mcp_server
 
-    # The MCP server accepts a run path only inside the home folder.
+    # The MCP server accepts a run path only inside the home folder, and its
+    # platform folders must be inside that home too (XDG on Linux).
     for name in ("HOME", "USERPROFILE"):
         monkeypatch.setenv(name, str(tmp_path))
+    for name, folder in (
+        ("XDG_DATA_HOME", ".local/share"),
+        ("XDG_CONFIG_HOME", ".config"),
+        ("XDG_CACHE_HOME", ".cache"),
+        ("XDG_STATE_HOME", ".local/state"),
+        ("APPDATA", "AppData/Roaming"),
+        ("LOCALAPPDATA", "AppData/Local"),
+    ):
+        (tmp_path / folder).mkdir(parents=True, exist_ok=True)
+        monkeypatch.setenv(name, str(tmp_path / folder))
+    if os.name == "nt":
+        monkeypatch.setenv("WIN_PD_OVERRIDE_APPDATA", str(tmp_path / "AppData/Roaming"))
+        monkeypatch.setenv(
+            "WIN_PD_OVERRIDE_LOCAL_APPDATA", str(tmp_path / "AppData/Local")
+        )
     run = capture_text(tmp_path, "The drug is unsafe for adults.\n")
     report = (
         '"unsafe for adults." [S1#B1] "safe for adults." [S1#B1] '
