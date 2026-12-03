@@ -4,7 +4,7 @@ This page explains how to set up a checkout, run the checks and find your way ar
 
 ## Local setup
 
-- **Python.** `pyproject.toml` sets `requires-python = ">=3.11,<3.14"`, and `.python-version` pins 3.13 for local work. CI tests 3.11, 3.12 and 3.13.
+- **Python.** `pyproject.toml` sets `requires-python = ">=3.11,<3.15"`, and `.python-version` pins 3.13 for local work. CI tests 3.11, 3.12, 3.13 and 3.14.
 - **uv.** All commands go through `uv` with the committed `uv.lock`. CI pins uv `0.12.5` in `.github/workflows/ci.yml`.
 - **Install.** Follow [CONTRIBUTING.md, Setting up](../CONTRIBUTING.md#setting-up): `uv sync --locked`, then `uv run --locked eatlas --version`.
 - **Dependency groups** (`[dependency-groups]` in `pyproject.toml`): `dev` (pytest, ruff, jsonschema, pyyaml, hatchling) is installed by default. `audit` (pip-audit), `bench` (tiktoken) and `release` (twine) are installed only when a command asks for them with `--group` or `--only-group`. None of them is part of the wheel or `requirements-release.txt`.

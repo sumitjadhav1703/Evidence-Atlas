@@ -2,7 +2,7 @@ name: Release
 
 # Publishes to PyPI through trusted publishing when the owner pushes a version tag.
 # It never creates a GitHub Release and holds no stored tokens. The `pypi`
-# environment must be configured by the owner (see docs/evidence/M5.md).
+# environment must be configured by the owner (see docs/dev/RELEASE.md).
 on:
   push:
     tags:

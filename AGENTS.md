@@ -10,7 +10,7 @@ Assign disjoint ownership to at most three active subagents. The verifier writes
 
 ## Commands
 
-Run these from the repository root with Python 3.11–3.13 and `uv`:
+Run these from the repository root with Python 3.11–3.14 and `uv`:
 
 ```sh
 uv lock --check

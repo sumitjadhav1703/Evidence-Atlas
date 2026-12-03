@@ -62,7 +62,7 @@ Each PR that changes behavior, a CLI or MCP contract, or the architecture update
 ## Decisions for the owner
 
 - [ ] **H8**: two quotes that each contain one backtick fail closed, matching CommonMark. Escaped backticks verify. Choose (a) accept this as resolved, or (b) add a hint to the check output.
-- [ ] **Branch protection**: add the new `lint` CI job as a required status check. Ruff no longer runs in the 12 test lanes.
+- [ ] **Branch protection**: add the new `lint` CI job as a required status check. Ruff no longer runs in the 16 test lanes.
 
 ## Follow-ups raised in review
 

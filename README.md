@@ -143,7 +143,7 @@ The numbers on this page and in the benchmark report come from committed result 
 
 ### Run from a checkout
 
-With Python 3.11–3.13 and `uv`, run these from the repository directory:
+With Python 3.11–3.14 and `uv`, run these from the repository directory:
 
 ```text
 uv run --locked eatlas --version
