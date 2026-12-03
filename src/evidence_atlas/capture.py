@@ -12,6 +12,7 @@ from .models import Block, Diagnostic, Source
 PARSER_VERSION = "2"
 CAP_DIAGNOSTICS = frozenset({"parser_limit", "table_layout_capped"})
 _BLANK_LINE = re.compile(r"\n[^\S\n]*\n+")
+_LONE_SURROGATES = re.compile("[\ud800-\udfff]")
 
 
 def captured_at() -> str:
@@ -40,6 +41,8 @@ def capture_source(
     content_type: str | None = None,
     http_charset: str | None = None,
 ) -> Source:
+    # A file name that is not UTF-8 arrives with lone surrogates; JSON needs text.
+    title = _LONE_SURROGATES.sub("\ufffd", title)
     decoded, charset, diagnostics = decode(data, format_name, http_charset)
     links = []
     excluded = 0

@@ -1338,3 +1338,158 @@ def test_mcp_module_import_stays_light():
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "[]"
+
+
+def test_whole_number_floats_are_integers_and_reach_tools_as_int(profile, no_network):
+    # C2: JSON Schema 2020-12 counts 2000.0 as an integer; booleans never are.
+    server = _server()
+    captured = _call(
+        server,
+        "eatlas_capture",
+        {"source_type": "text", "content": TEXT, "out": "whole"},
+    )
+    assert captured["isError"] is False, captured
+    as_int = _call(server, "eatlas_read", {"run": "whole", "max_tokens": 2000})
+    as_float = _call(server, "eatlas_read", {"run": "whole", "max_tokens": 2000.0})
+    assert as_float["isError"] is False, as_float
+    assert as_float["structuredContent"] == as_int["structuredContent"]
+    seed = [{"url": "https://evidence.test/a", "why": "x"}]
+    plan = {"seeds": seed, "topic": "t", "out": "p", "dry_run": True}
+    depth_int = _call(server, "eatlas_collect", {**plan, "depth": 1})
+    depth_float = _call(server, "eatlas_collect", {**plan, "depth": 1.0})
+    assert depth_float["isError"] is False, depth_float
+    assert depth_float["structuredContent"] == depth_int["structuredContent"]
+    assert isinstance(depth_float["structuredContent"]["depth"], int)
+    for bad in (2.5, True, float("nan"), float("inf")):
+        refused = _call(server, "eatlas_read", {"run": "whole", "max_tokens": bad})
+        assert refused["isError"] is True, (bad, refused)
+        refused = _call(server, "eatlas_collect", {**plan, "depth": bad})
+        assert refused["isError"] is True, (bad, refused)
+
+
+def test_prompts_get_rejects_every_non_object_arguments(profile):
+    # C5: falsy non-objects used to pass as {}; only null or a missing key may.
+    server = _server()
+
+    def get(params):
+        message = {"jsonrpc": "2.0", "id": 2, "method": "prompts/get"}
+        return server.handle({**message, "params": params})
+
+    name = "prompt_eatlas_read"
+    for bad in ([], False, 0, "", ["x"], "x"):
+        reply = get({"name": name, "arguments": bad})
+        assert reply["error"]["code"] == -32602, (bad, reply)
+    for fine in ({"name": name}, {"name": name, "arguments": None}):
+        assert "result" in get(fine)
+
+
+SURROGATE_QUOTE = os.fsdecode(b"rose \xff") if os.name != "nt" else "rose \udcff"
+
+
+def test_cli_cite_with_a_lone_surrogate_matches_mcp(profile, monkeypatch):
+    # C6: argv bytes that are not UTF-8 arrive as lone surrogates.
+    server = _server()
+    _call(
+        server, "eatlas_capture", {"source_type": "text", "content": TEXT, "out": "s"}
+    )
+    run = runs_folder() / "s"
+    mcp = _call(server, "eatlas_cite", {"run": "s", "quote": SURROGATE_QUOTE})
+    assert mcp["structuredContent"]["status"] == "not_found"
+    cli = cli_json("cite", run, SURROGATE_QUOTE, expected_exit=4)
+    assert without_untrusted(mcp["structuredContent"]) == cli
+    if os.name != "nt":
+        piped = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "evidence_atlas",
+                "cite",
+                run,
+                b"rose \xff",
+                "--json",
+            ],
+            capture_output=True,
+            check=False,
+            env=dict(os.environ),
+        )
+        assert piped.returncode == 4, piped.stderr
+        assert json.loads(piped.stdout) == cli
+    from evidence_atlas import cli as cli_module
+
+    monkeypatch.setattr(cli_module, "_as_json", lambda machine: machine)
+    text = CliRunner().invoke(main, ["cite", str(run), SURROGATE_QUOTE])
+    assert text.exit_code == 4, (text.output, text.exception)
+    assert text.stdout == "No exact match found.\n"
+
+
+def test_capture_title_of_a_file_name_that_is_not_utf8(profile):
+    # C6: a POSIX file name may be any bytes; the title must still be JSON-safe.
+    from evidence_atlas.capture import capture_source
+
+    title = capture_source(
+        b"text",
+        "text",
+        source_id="S1",
+        # What os.fsdecode(b"n\xffme.txt") gives on POSIX; Windows decodes strictly.
+        title="n\udcffme.txt",
+        fetched_at=FIXED,
+    ).title
+    assert title == "n�me.txt"
+    if os.name == "nt":
+        pytest.skip("Windows file names are UTF-16, never undecodable bytes")
+    try:
+        # Inside the home folder, where MCP accepts file paths.
+        path = Path(os.fsdecode(bytes(profile) + b"/n\xffme.txt"))
+        path.write_text(TEXT, encoding="utf-8")
+    except OSError as exc:  # macOS APFS refuses names that are not UTF-8
+        pytest.skip(f"cannot create a non-UTF-8 file name here: {exc}")
+    captured = cli_json("capture", path, "--out", profile / "named")
+    evidence = json.loads((profile / "named" / "evidence.json").read_text("utf-8"))
+    assert evidence["sources"][0]["title"] == "n�me.txt", captured
+    mcp = _call(
+        _server(),
+        "eatlas_capture",
+        {"source_type": "file", "path": str(path), "out": "named-mcp"},
+    )
+    assert mcp["isError"] is False, mcp
+    mcp_evidence = runs_folder() / "named-mcp" / "evidence.json"
+    assert json.loads(mcp_evidence.read_text("utf-8"))["sources"][0]["title"] == (
+        "n\ufffdme.txt"
+    )
+
+
+def test_non_finite_numbers_are_invalid_arguments(profile):
+    # Review of C2: NaN passes min/max checks (every comparison is false).
+    server = _server()
+    _call(
+        server, "eatlas_capture", {"source_type": "text", "content": TEXT, "out": "n"}
+    )
+    report = '"rose 3 metres" [S1#B2]\n'
+    for bad in (float("nan"), float("inf"), float("-inf"), 10**400):
+        result = _call(
+            server,
+            "eatlas_check",
+            {"run": "n", "report_markdown": report, "fuzzy": bad},
+        )
+        assert result["isError"] is True, (bad, result)
+        envelope = result["structuredContent"]
+        assert envelope["code"] == "INVALID_ARGUMENTS", (bad, envelope)
+        assert envelope["details"]["param"] == "fuzzy"
+    fine = _call(
+        server, "eatlas_check", {"run": "n", "report_markdown": report, "fuzzy": 0.5}
+    )
+    assert fine["isError"] is False, fine
+
+
+def test_cli_fuzzy_nan_is_an_argument_error_like_mcp(profile, tmp_path):
+    # Review of C2: click.FloatRange lets NaN through, since every comparison is false.
+    report = tmp_path / "r.md"
+    report.write_text('"rose" [S1#B2]\n', encoding="utf-8")
+    run = cli_json("capture", "-", stdin=TEXT.encode())["run"]
+    for bad in ("nan", "inf"):
+        args = ["check", str(report), "--run", run, "--fuzzy", bad, "--json"]
+        result = CliRunner().invoke(main, args)
+        assert result.exit_code == 2, (result.stdout, result.stderr)
+        envelope = json.loads(result.stderr)
+        assert envelope["code"] == "INVALID_ARGUMENTS", envelope
+        assert envelope["details"]["param"] == "--fuzzy", envelope

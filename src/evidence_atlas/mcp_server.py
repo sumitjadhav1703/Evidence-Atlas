@@ -13,6 +13,7 @@ See docs/cli-and-mcp.md for the contract and ADR 0003 for the decision.
 """
 
 import json
+import math
 import os
 import re
 import select
@@ -82,6 +83,9 @@ def _is_type(value, kind) -> bool:
     if isinstance(kind, list):
         return any(_is_type(value, item) for item in kind)
     if kind == "integer":
+        # JSON Schema 2020-12 counts 2000.0 as an integer; nan and inf are not.
+        if isinstance(value, float):
+            return value.is_integer()
         return isinstance(value, int) and not isinstance(value, bool)
     if kind == "number":
         return isinstance(value, (int, float)) and not isinstance(value, bool)
@@ -95,7 +99,26 @@ def _is_type(value, kind) -> bool:
 
 
 def _same(left, right) -> bool:
+    if _is_type(left, "number") and _is_type(right, "number"):
+        return left == right
     return type(left) is type(right) and left == right
+
+
+def _whole(schema: dict, value):
+    """``value`` with whole-number floats converted to int where ``schema``
+    expects an integer, so tools get the same values the CLI passes."""
+    kinds = schema.get("type")
+    kinds = kinds if isinstance(kinds, list) else [kinds]
+    if isinstance(value, float) and "integer" in kinds and "number" not in kinds:
+        return int(value)
+    if isinstance(value, dict):
+        properties = schema.get("properties", {})
+        return {
+            key: _whole(properties.get(key, {}), item) for key, item in value.items()
+        }
+    if isinstance(value, list) and isinstance(schema.get("items"), dict):
+        return [_whole(schema["items"], item) for item in value]
+    return value
 
 
 def _type_of(value) -> str:
@@ -142,6 +165,8 @@ def validate(schema: dict, value, where: str = "") -> tuple[str, str] | None:
         if "pattern" in schema and not _pattern(schema["pattern"]).search(value):
             return where, f"{name} must match the pattern {schema['pattern']}"
     if _is_type(value, "number"):
+        if isinstance(value, float) and not math.isfinite(value):  # NaN passes bounds
+            return where, f"{name} must be a finite number (got {value})"
         if "minimum" in schema and value < schema["minimum"]:
             return where, f"{name} must be at least {schema['minimum']:,} (got {value})"
         if "maximum" in schema and value > schema["maximum"]:
@@ -1558,6 +1583,7 @@ def call_tool(name: str, arguments) -> dict:
         where, message = found
         param = re.split(r"[.\[]", where, maxsplit=1)[0] or "arguments"
         return _error_result(_invalid(param, message).envelope(), tool)
+    arguments = _whole(tool.input_schema, arguments)
     try:
         result = _HANDLERS[name](arguments)
     except (Problem, ValueError, OSError) as exc:
@@ -1919,7 +1945,8 @@ class Server:
         name = params.get("name")
         if not isinstance(name, str) or name not in PROMPTS:
             raise _RpcError(INVALID_PARAMS, f"Unknown prompt: {name}")
-        arguments = params.get("arguments") or {}
+        arguments = params.get("arguments")
+        arguments = {} if arguments is None else arguments
         declared = {item["name"] for item in PROMPTS[name]["arguments"]}
         if not isinstance(arguments, dict):
             raise _RpcError(INVALID_PARAMS, "params.arguments must be an object.")

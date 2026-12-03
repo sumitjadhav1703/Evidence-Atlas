@@ -40,7 +40,7 @@ def _as_json(machine: bool) -> bool:
 
 So results are JSON when `--json` is given **or** when stdout is not a terminal (piped, redirected, or run from a script or agent). A human sees text only when stdout is a terminal and `--json` is absent. `export` is the exception: its output depends only on `--json`, never on the terminal (audit H12; see [`export`](#export)).
 
-JSON is written by `cli._write_json` through `pack.json_bytes`: UTF-8, `ensure_ascii=False`, two-space indentation, keys in insertion order, one trailing newline. Results go to stdout. Error envelopes go to stderr.
+JSON is written by `cli._write_json` through `pack.json_bytes`: UTF-8, `ensure_ascii=False`, two-space indentation, keys in insertion order, one trailing newline. A value that cannot be UTF-8, such as a lone surrogate from command-line bytes that are not UTF-8, makes it fall back to ASCII escapes (`ensure_ascii=True`), as the MCP server does. Results go to stdout. Error envelopes go to stderr.
 
 Machine mode also changes what `read` and `show` return:
 
@@ -80,7 +80,7 @@ Option types use Click's names. "Flag" means a boolean switch that defaults to o
 
 Behavior:
 
-- **File or stdin** is captured in-process as source `S1`. The title is the file name or `Standard input`. If more than `--max-bytes` arrive, `caps_applied` gets `max_bytes` and the outcome is `size_capped`. A pack with no text blocks has outcome `empty`.
+- **File or stdin** is captured in-process as source `S1`. The title is the file name or `Standard input`; bytes of a file name that are not UTF-8 become U+FFFD. If more than `--max-bytes` arrive, `caps_applied` gets `max_bytes` and the outcome is `size_capped`. A pack with no text blocks has outcome `empty`.
 - **URL** runs the collection engine in `capture` mode: one seed, depth 0, `max_urls` 1, scope `seeds-only`. It stages and resumes like [`collect`](#collect) and writes `run.json` and `links.json` into the pack.
 
 Output:
@@ -241,7 +241,7 @@ Plain-text `show` prints escaped text inside the same fences as `read`. Other fi
 | --- | --- | --- | --- |
 | `REPORT` | existing file path, or `-` | required | A regular Markdown file, or `-` to read the report from standard input. Read as UTF-8 (a BOM is ignored); invalid UTF-8 is `INVALID_INPUT`. At most 5,242,880 bytes (`cli._MAX_REPORT_BYTES`, the same cap for a file and stdin); a larger report is `REPORT_TOO_LARGE`. A symbolic link, junction or other non-regular entry is refused with `UNSAFE_PATH` (`storage.file_exists`), and the file is opened with `O_NOFOLLOW` where the platform has it (audit L10). Hard links are accepted. |
 | `--run` | directory path | required | The pack the report cites. |
-| `--fuzzy` | float range (0, 1] | off | Minimum similarity for approximate suggestions. Suggestions search whole blocks around words shared with the quote, with windows one word shorter than, equal to and one word longer than the quote. Bounds: quotes up to 160 normalized characters and 64 blocks per quote, with a character-based work budget per quote and per report (see [data flow](data-flow.md)); once the report budget is spent, later quotes get no approximate suggestion. Suggestions never change a status. |
+| `--fuzzy` | float range (0, 1] | off | Minimum similarity for approximate suggestions. `nan` is an `INVALID_ARGUMENTS` usage error naming `--fuzzy`, as in MCP. Suggestions search whole blocks around words shared with the quote, with windows one word shorter than, equal to and one word longer than the quote. Bounds: quotes up to 160 normalized characters and 64 blocks per quote, with a character-based work budget per quote and per report (see [data flow](data-flow.md)); once the report budget is spent, later quotes get no approximate suggestion. Suggestions never change a status. |
 | `--json` | flag | off | Machine mode. |
 
 The checker finds anchors such as `[S3#B12]` and quotes in `"..."`, `“...”` or `„...“` style. A quote binds to the anchor that follows it, with only whitespace or `.,;:()`, en or em dashes, or hyphens between them. Code spans, code blocks and HTML comments are ignored. Quotes and block text are compared after Unicode NFKC normalization, removal of invisible format characters, folding of curly quotes and dashes, and whitespace collapsing (`anchors.normalize_text`).
@@ -394,7 +394,7 @@ JSON result:
 | `status` | `preview` or `uninstalled` | |
 | `purge` | boolean | |
 | `remove` | array | `{path, kind}`; `kind` is `skill`, `settings`, `manifest`, `lock`, `cache`, `run`, `quarantine`, `backup` or `folder`. |
-| `keep` | array | `{path, reason}`; `reason` is one of `modified since setup`, `existed before setup`, `not created by Evidence Atlas`, `saved evidence; use --purge`, `backup of your edited file; use --purge`, `quarantined data; use --purge`, `not a valid evidence pack`, `symbolic or hard link; not followed`, `folder still holds files`, `uninstall staging folder; delete it by hand`, or `left by an interrupted uninstall; index.json inside lists each file's original path`. |
+| `keep` | array | `{path, reason}`; `reason` is one of `modified since setup`, `existed before setup`, `not created by Evidence Atlas`, `saved evidence; use --purge`, `backup of your edited file; use --purge`, `quarantined data; use --purge`, `not a valid evidence pack`, `cannot be read; left in place` (a folder uninstall cannot list, such as `runs/` itself or one run, or a run with such a folder inside or with a `run.json` or `evidence.json` it cannot read; it is kept whole and never deleted), `symbolic or hard link; not followed`, `folder still holds files`, `uninstall staging folder; delete it by hand`, or `left by an interrupted uninstall; index.json inside lists each file's original path`. |
 | `next_steps` | array | `uv tool uninstall evidence-atlas` and the Claude Code plugin removal step. |
 
 `--purge` without `--yes` refuses and exits 2. In machine mode it writes this object to stderr:
@@ -520,7 +520,7 @@ Every code defined or used in `src/evidence_atlas/`. "Where" says whether the co
 | `DISK_FULL` | every command (exit 5); doctor check | yes | `ENOSPC`, or the profile volume has no free space. | Free disk space and retry. |
 | `PATH_TOO_LONG` | every command (exit 5) | no | `ENAMETOOLONG` (Windows error 206). | Use a shorter path in your profile. |
 | `READ_ONLY_FILESYSTEM` | every command (exit 5) | no | `EROFS`. | The folder is on a read-only volume. Choose a writable location and retry. |
-| `PATH_UNAVAILABLE` | every command (exit 5); doctor check | yes | Permission denied (`PermissionError`), or doctor cannot read and write a managed folder. | Check write permissions or close the program holding the file, then retry. |
+| `PATH_UNAVAILABLE` | every command (exit 5); doctor check | yes | Permission denied (`PermissionError`), or doctor cannot read and write a managed folder, list `runs/` or the cache, or read one entry in them. | Check write permissions or close the program holding the file, then retry. |
 | `FILESYSTEM_ERROR` | every command (exit 5) | no | Any other `OSError`. | Check the profile path and retry. |
 | `COMMAND_FAILED` | every command | no | A Click error that is not a usage error; no current command raises one. | Run eatlas --help and correct the command. |
 
@@ -533,7 +533,7 @@ The filesystem codes come from `errors.filesystem_problem` and now apply to ever
 | `MANAGED_DIRECTORY` | ok | A managed folder exists with mode 0700 (POSIX) or the profile ACL (Windows). | — |
 | `MANAGED_DIRECTORY_MISSING` | problem, fixed | A managed folder (`data`, `cache`, `config`, `runs`, `quarantine`) is missing. | Creates it with mode 0700. |
 | `MANAGED_PERMISSIONS` | problem, fixed | A managed folder's mode is not 0700. | Sets mode 0700. |
-| `PATH_UNAVAILABLE` | problem | The user cannot read and write a managed folder. | Nothing. Check permissions. |
+| `PATH_UNAVAILABLE` | problem | The user cannot read and write a managed folder, or cannot list `runs/` or the cache or read one entry in them (for example a folder left root-owned by `sudo`). Doctor reports that folder or entry and checks the rest. | Nothing. Check permissions. |
 | `CONFIG` | ok | `config.json` is exactly `{"schema_version": 1}`. | — |
 | `CONFIG_MISSING` | problem, fixed | No `config.json`. | Writes the default. |
 | `ENV_STATE_CORRUPT` | problem, fixed | Unreadable config, invalid install manifest, unknown manifest entries, corrupt run or cache entry. | Backs up and resets the config; rebuilds or prunes the manifest; moves a corrupt run or cache entry to quarantine. |
@@ -613,7 +613,7 @@ Schemas and descriptions:
 - Every `inputSchema` has `additionalProperties: false` on every object, including the `seeds` items, and gives each argument a `type` or `enum`, a description and, where they apply, `minimum`, `maximum`, `exclusiveMinimum`, `minLength`, `maxLength`, `pattern` and `default`. The schema's `examples` are valid calls. Cross-argument rules that a flat schema cannot express (one input per `source_type`, one report source, `resume` alone, `depth` agreeing with `preset`) are checked by the tool and fail with `INVALID_ARGUMENTS`. Input schemas use no `oneOf`, `allOf` or `if`, so clients with limited JSON Schema support can read them.
 - Every tool has an `outputSchema` of type object whose `anyOf` lists the success shape (two for `eatlas_collect`: the result and the dry-run plan) and the error envelope.
 - Every `description` has four lines: `PURPOSE`, `WHEN TO USE`, `REQUIRED FORMAT` and `RECOVERY RULE`.
-- The server validates the arguments against the input schema (`mcp_server.validate`) before doing any work, then the CLI code validates them again.
+- The server validates the arguments against the input schema (`mcp_server.validate`) before doing any work, then the CLI code validates them again. As in JSON Schema 2020-12, a whole-number float such as `2000.0` is an integer and reaches the tool as `2000`; `2.5`, `true`, NaN and infinity are not integers, and `enum` and `const` compare numbers by value but never match a boolean to a number. A number that is not finite (NaN or infinity, for example `1e400` in JSON) is `INVALID_ARGUMENTS` for every numeric argument.
 
 Results (`isError: false`):
 
@@ -666,7 +666,7 @@ For `INVALID_ARGUMENTS` (a schema violation, conflicting arguments, `arguments` 
 
 ### Prompts
 
-`prompts/list` returns one prompt per tool, named `prompt_<tool>` (`prompt_eatlas_capture` through `prompt_eatlas_get_tool_prompt`), each with one optional argument `goal`, and two workflow prompts: `prompt_research_workflow` (optional `topic`) and `prompt_verify_report` (optional `run`). Prompt arguments must be strings; an unknown name is `-32602`.
+`prompts/list` returns one prompt per tool, named `prompt_<tool>` (`prompt_eatlas_capture` through `prompt_eatlas_get_tool_prompt`), each with one optional argument `goal`, and two workflow prompts: `prompt_research_workflow` (optional `topic`) and `prompt_verify_report` (optional `run`). `arguments` must be an object or absent (`null` counts as absent); any other value, including `[]`, `false`, `0` and `""`, is `-32602`. Prompt arguments must be strings; an unknown name is `-32602`.
 
 `prompts/get` returns one `user` message. A tool prompt (`mcp_server.tool_prompt`) is generated from the tool's schema: purpose, when to use, every argument with its type, whether it is required, bounds, pattern and default, the tool's rules, an example call, the recovery rule and the untrusted-content rule. A `goal` is appended as `GOAL (from the user): ...`. `eatlas_get_tool_prompt` returns exactly the prompt text of `prompts/get` without arguments, for clients that show tools but not prompts. The research workflow covers seed approval, the `dry_run` preview, collection, reading, quoting, `eatlas_check` and repair with `eatlas_cite`; the verify prompt covers the check-and-fix loop.
 

@@ -14,7 +14,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from uuid import uuid4
 
 from .collection_state import locked
-from .errors import Problem
+from .errors import Problem, filesystem_problem
 from .models import Evidence
 from .pack import (
     EvidenceTooLarge,
@@ -384,13 +384,22 @@ def _unsafe(path: Path, message: str) -> dict:
     return _check("UNSAFE_PATH", "problem", message, path, next_action=_UNSAFE_NEXT)
 
 
+def _unavailable(path: Path, exc: OSError) -> dict:
+    """A problem check for one entry doctor cannot read, so the rest still runs."""
+    return {**filesystem_problem(exc).as_dict(), "status": "problem", "path": str(path)}
+
+
 def _state_entries(
     profile: Profile, directory: Path, *, fix: bool, kind: str
 ) -> list[dict]:
     checks = []
     if not directory.is_dir():
         return checks
-    for path in sorted(directory.iterdir()):
+    try:
+        entries = sorted(directory.iterdir())
+    except OSError as exc:
+        return [_unavailable(directory, exc)]
+    for path in entries:
         if is_link(path):
             checks.append(
                 _unsafe(
@@ -430,6 +439,9 @@ def _state_entries(
             checks.append(_too_large(path, exc))
         except Problem as exc:
             checks.append({**exc.as_dict(), "status": "problem", "path": str(path)})
+        except OSError as exc:
+            # One unreadable entry (say, left root-owned by sudo) must not hide the rest.
+            checks.append(_unavailable(path, exc))
         except (UnicodeError, ValueError) as exc:
             problem = _first_line(exc)
             if fix:
