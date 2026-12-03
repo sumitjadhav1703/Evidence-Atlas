@@ -104,7 +104,7 @@
     "uvx --from <wheel> eatlas setup",
     "pip install --user and pipx install",
     "offline installs (uv tool install --offline found no index metadata in a clean cache)",
-    "hash-verified dependency installation through uv tool install (the wheel pins direct dependencies exactly, but transitive versions and hashes are resolved at install time)",
+    "hash-verified dependency installation through uv tool install (the wheel declares direct dependencies as version ranges, and versions and hashes are resolved at install time; the locked, hash-pinned set is requirements-release.txt)",
     "Windows, Linux and Intel macOS timings",
     "the Skills CLI path (npx skills add)"
   ],

@@ -14,7 +14,9 @@ Record a fresh transcript first with `uv run --locked python bench/demo.py`.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
+import tempfile
 from pathlib import Path
 
 ASSETS = Path(__file__).resolve().parent.parent / "docs" / "assets"
@@ -62,14 +64,25 @@ def render_gif(transcript: str, target: Path) -> None:
     frames = [frame(count) for count in counts]
     durations = [1600] * (len(counts) - 1) + [4000]
     target.parent.mkdir(parents=True, exist_ok=True)
-    frames[0].save(
-        target,
-        save_all=True,
-        append_images=frames[1:],
-        duration=durations,
-        loop=0,
-        optimize=False,
-    )
+    # Save beside the target and replace it, so a failed save keeps the old GIF.
+    handle, temporary = tempfile.mkstemp(prefix=f".{target.name}.", dir=target.parent)
+    try:
+        with os.fdopen(handle, "wb") as stream:
+            frames[0].save(
+                stream,
+                format="GIF",
+                save_all=True,
+                append_images=frames[1:],
+                duration=durations,
+                loop=0,
+                optimize=False,
+            )
+        # mkstemp creates 0600; keep the readable mode of a normal file.
+        os.chmod(temporary, target.stat().st_mode & 0o777 if target.exists() else 0o644)
+        os.replace(temporary, target)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
 
 
 def main() -> int:

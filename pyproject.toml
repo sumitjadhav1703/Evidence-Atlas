@@ -77,6 +77,9 @@ release = ["twine==7.0.0"]
 
 [tool.uv]
 exclude-newer = "14 days"
+# Security fix inside the cooldown: lxml-html-clean 0.4.7 fixes CVE-2026-141555
+# (GHSA-vfhw-gfwp-vxfj). Remove this override once 0.4.7 is older than 14 days.
+exclude-newer-package = { lxml-html-clean = "2026-11-27T00:00:00Z" }
 # Hatchling requests editables when uv installs a checkout in editable mode.
 build-constraint-dependencies = ["editables==0.6"]
 

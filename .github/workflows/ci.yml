@@ -16,6 +16,12 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Bash on every OS, Windows included, runs each step with -e -o pipefail, so a
+# failing command fails the step even when it is not the last one.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   lint:
     # Ruff gives the same answer on every OS and Python, so it runs once.
@@ -224,7 +230,7 @@ jobs:
         run: |
           uv run --no-sync python -c "from pathlib import Path; from evidence_atlas import __file__; canonical = Path('plugins/evidence-atlas/skills'); bundled = Path(__file__).parent / '_bundled_skill'; contents = lambda root: {p.relative_to(root): p.read_bytes() for p in root.rglob('*') if p.is_file()}; expected = contents(canonical); assert expected and contents(bundled) == expected, 'Installed wheel skill assets differ from the plugin'"
           uv run --no-sync python -c "from pathlib import Path; import evidence_atlas; installed = Path(evidence_atlas.__file__).parent; source = Path('src/evidence_atlas'); differ = sorted(p.name for p in source.glob('*.py') if (installed / p.name).read_bytes() != p.read_bytes()); assert not differ, f'Installed package modules differ from src: {differ}'"
-          uv run --no-sync pytest -q
+          uv run --no-sync pytest -q -W error
       - name: Scan the skill bundle inside the installed wheel
         run: uv run --no-sync python tools/skill_scan.py --installed --format text
       - name: Hash fixed-clock evidence packs

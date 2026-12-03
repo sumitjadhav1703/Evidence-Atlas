@@ -121,7 +121,15 @@ def test_gif_renderer_is_a_standalone_script_with_one_pinned_dependency():
         if isinstance(node, (ast.Import, ast.ImportFrom))
         for alias in node.names
     }
-    assert imports <= {"__future__", "argparse", "pathlib", "sys", "PIL"}, imports
+    assert imports <= {
+        "__future__",
+        "argparse",
+        "os",
+        "pathlib",
+        "sys",
+        "tempfile",
+        "PIL",
+    }, imports
 
 
 def test_the_project_and_its_lock_no_longer_contain_pillow():
@@ -141,3 +149,35 @@ def test_renderer_writes_one_frame_per_step(tmp_path):
     width, height, frames = gif_frames(target.read_bytes())
     assert frames == transcript.count("\n\n") + 1
     assert width > 300 and height > 150
+
+
+def test_renderer_keeps_the_old_gif_when_the_save_fails(tmp_path, monkeypatch):
+    # Bug hunt C7: a save that failed partway (ENOSPC) truncated the committed GIF.
+    import errno
+    import types
+
+    class FailingImage:
+        def save(self, fp, **_):
+            if hasattr(fp, "write"):
+                fp.write(b"GIF89a-partial")
+            else:
+                with open(fp, "wb") as stream:
+                    stream.write(b"GIF89a-partial")
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+    pil = types.ModuleType("PIL")
+    pil.Image = types.SimpleNamespace(new=lambda *a, **k: FailingImage())
+    pil.ImageDraw = types.SimpleNamespace(
+        Draw=lambda image: types.SimpleNamespace(text=lambda *a, **k: None)
+    )
+    pil.ImageFont = types.SimpleNamespace(load_default=lambda size: None)
+    monkeypatch.setitem(sys.modules, "PIL", pil)
+    spec = importlib.util.spec_from_file_location("eatlas_render_gif_fail", RENDER)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    target = tmp_path / "demo.gif"
+    target.write_bytes(b"GIF89a" + b"\0" * 5000)
+    with pytest.raises(OSError, match="No space"):
+        module.render_gif("$ eatlas\nok\n[exit 0]\n", target)
+    assert target.read_bytes() == b"GIF89a" + b"\0" * 5000
+    assert [path.name for path in tmp_path.iterdir()] == ["demo.gif"]
