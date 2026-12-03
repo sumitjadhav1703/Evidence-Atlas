@@ -74,6 +74,17 @@ _GAP = frozenset(".,;:()\u2014\u2013-")  # _LINK_GAP without whitespace
 # Also skipped when looking back from an anchor for a closing mark: masked
 # literals (code, tags, comments, link destinations) and emphasis markers.
 _INVISIBLE_GAP = frozenset("\0*_~")
+# Scripts written without spaces between words, where letters on both sides
+# of a quote do not make it a partial word (audit B4 review): Thai, Lao,
+# Tibetan, Myanmar, Khmer, Han (with 々 〆 〇), Hiragana, Katakana (with
+# halfwidth forms) and the Myanmar and CJK extensions. Hangul is spaced.
+_UNSPACED = re.compile(
+    "[\u0e00-\u0eff\u0f00-\u0fff\u1000-\u109f\u1780-\u17ff\u19e0-\u19ff"
+    "\u2e80-\u2fdf\u3005-\u3007\u3021-\u3029\u3031-\u3035\u3038-\u303c"
+    "\u3040-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\ua9e0-\ua9ff"
+    "\uaa60-\uaa7f\uf900-\ufaff\uff66-\uff9f\U00016fe0-\U00016fff"
+    "\U0001b000-\U0001b16f\U00020000-\U0003134f]"
+)
 # Trivial punctuation that may sit between a closing quote and its anchor.
 _LINK_GAP = re.compile(r"[\s.,;:()\u2014\u2013-]*")
 # Approximate suggestions are advisory and bounded (audit M10). Each quote
@@ -567,18 +578,29 @@ def _word(char: str) -> bool:
     return char.isalnum() or char == "_" or unicodedata.category(char)[0] == "M"
 
 
+def _joined(edge: str, neighbor: str) -> bool:
+    """Whether a quote edge and its neighbor are letters of one spaced word."""
+    return (
+        _word(edge)
+        and _word(neighbor)
+        and not _UNSPACED.match(edge)
+        and not _UNSPACED.match(neighbor)
+    )
+
+
 def _find(text: str, phrase: str, start: int = 0) -> int:
     """Return the first match of ``phrase`` at word boundaries, or -1 (B4).
 
-    Where the phrase begins (ends) with a word character, the character
-    before (after) the match must be a non-word character or the text edge.
-    Every occurrence is tried, so a later bounded match still counts.
+    The character before (after) the match must not continue the word that
+    the phrase's first (last) character belongs to: both are word characters
+    and neither is in a script written without spaces between words. Every
+    occurrence is tried, so a later bounded match still counts.
     """
-    head, tail = _word(phrase[0]), _word(phrase[-1])
+    head, tail = phrase[0], phrase[-1]
     while (found := text.find(phrase, start)) >= 0:
         end = found + len(phrase)
-        if not (head and found and _word(text[found - 1])) and not (
-            tail and end < len(text) and _word(text[end])
+        if not (found and _joined(head, text[found - 1])) and not (
+            end < len(text) and _joined(tail, text[end])
         ):
             return found
         start = found + 1

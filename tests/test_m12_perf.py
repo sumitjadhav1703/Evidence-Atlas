@@ -382,22 +382,22 @@ def _reference_word(char: str) -> bool:
     return bool(re.match(r"\w", char)) or unicodedata.category(char)[0] == "M"
 
 
+def _reference_joined(edge: str, neighbor: str) -> bool:
+    # Scripts without spaces between words are exempt (audit B4 review).
+    return all(
+        _reference_word(char) and not check._UNSPACED.match(char)
+        for char in (edge, neighbor)
+    )
+
+
 def _reference_contains(text: str, phrase: str) -> bool:
     """Whether ``phrase`` occurs in ``text`` at word boundaries (audit B4)."""
     for start in range(len(text) - len(phrase) + 1):
         end = start + len(phrase)
         if phrase and text[start:end] == phrase:
-            if (
-                start
-                and _reference_word(phrase[0])
-                and _reference_word(text[start - 1])
-            ):
+            if start and _reference_joined(phrase[0], text[start - 1]):
                 continue
-            if (
-                end < len(text)
-                and _reference_word(phrase[-1])
-                and _reference_word(text[end])
-            ):
+            if end < len(text) and _reference_joined(phrase[-1], text[end]):
                 continue
             return True
     return False

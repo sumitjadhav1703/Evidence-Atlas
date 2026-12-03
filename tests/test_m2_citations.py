@@ -1199,3 +1199,42 @@ def test_b3_cjk_and_ornament_quote_pairs_verify(
     result = check_report(run, f"{opener}The drug is safe{closer} [S1#B1]\n")
 
     assert statuses(result) == [("S1#B1", "The drug is safe", "verified")]
+
+
+@pytest.mark.parametrize(
+    ("source", "quote"),
+    [
+        ("这种药对成年人是安全的。", "成年人是安全"),
+        ("この薬は大人にとって安全です。", "大人にとって安全"),
+        ("ยานี้ปลอดภัยสำหรับผู้ใหญ่ครับ", "ปลอดภัยสำหรับผู้ใหญ่"),
+        ("症状が12%低下しました。", "12%低下しました"),
+    ],
+    ids=["chinese", "japanese", "thai", "digits-next-to-kana"],
+)
+def test_b4_scripts_without_spaces_keep_partial_quotes(
+    tmp_path: Path, source: str, quote: str
+) -> None:
+    run = capture_text(tmp_path, source + "\n")
+
+    result = check_report(run, f'"{quote}" [S1#B1]\n')
+
+    assert [item["status"] for item in result["checks"]] == ["verified"]
+
+
+@pytest.mark.parametrize(
+    ("source", "quote"),
+    [
+        ("The drug is unsafe for adults.", "safe for adults."),
+        ("It costs 1102 dollars.", "102 dollars"),
+        ("이 약은 안전하지 않다.", "이 약은 안전"),
+    ],
+    ids=["latin", "digits", "hangul"],
+)
+def test_b4_spaced_scripts_still_need_word_boundaries(
+    tmp_path: Path, source: str, quote: str
+) -> None:
+    run = capture_text(tmp_path, source + "\n")
+
+    result = check_report(run, f'"{quote}" [S1#B1]\n', expected_exit=4)
+
+    assert [item["status"] for item in result["checks"]] == ["quote_mismatch"]
