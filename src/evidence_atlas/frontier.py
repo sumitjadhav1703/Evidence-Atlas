@@ -129,19 +129,20 @@ class SeedScope:
         self.mode = mode
         self.origins = {origin_key(url) for url in urls}
         self.domains = {_domain(url) for url in urls}
-        # An http seed may upgrade to https on the same host's default port.
+        # An http seed on port 80 may upgrade to https on port 443 of its host.
         self.upgrades = {
-            ("https", host, 443) for scheme, host, _ in self.origins if scheme == "http"
+            ("https", host, 443)
+            for scheme, host, port in self.origins
+            if scheme == "http" and port == 80
         }
 
     def admits(self, url: URL) -> bool:
         if self.mode == "same-domain":
             return _domain(url) in self.domains
+        # Seeds-only and same-origin never widen to other hosts, even through
+        # a redirect; both admit an http seed's own https upgrade.
         key = origin_key(url)
-        if self.mode == "seeds-only":
-            # Seeds-only never widens to other hosts, even through a redirect.
-            return key in self.origins or key in self.upgrades
-        return key in self.origins
+        return key in self.origins or key in self.upgrades
 
     def admits_followed(self, url: URL) -> bool:
         return self.admits(url) and not unsuitable_page(url)

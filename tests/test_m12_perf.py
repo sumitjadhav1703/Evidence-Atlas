@@ -654,15 +654,15 @@ def _reference_parse_robots(data: bytes) -> tuple:
             if value in rules:
                 group.add(value)
         elif directive in {"allow", "disallow"}:
+            saw_rule = True
             if value and (
                 not value.startswith(("/", "*"))
                 or any(
-                    ord(c) <= 32 or ord(c) == 127 or 0xDC80 <= ord(c) <= 0xDCFF
+                    ord(c) < 32 or ord(c) == 127 or 0xDC80 <= ord(c) <= 0xDCFF
                     for c in value
                 )
             ):
                 continue
-            saw_rule = True
             if value:
                 for agent in group:
                     rules[agent].add((value, directive == "allow"))
@@ -696,7 +696,7 @@ def _reference_allows(rules: tuple, url) -> bool:
 
 ROBOTS_PIECES = [
     "/", "a", "ab", "abcdefgh", "b", "*", "$", "%2F", "%2f", "%41", "%",
-    "\u00e9", "?", "=", ".", "%E2%82%AC", "\u20ac", "~", "docs/", "\x7f", "\t",
+    "\u00e9", "?", "=", ".", "%E2%82%AC", "\u20ac", "~", "docs/", " ", "\x7f", "\t",
 ]  # fmt: skip
 
 

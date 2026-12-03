@@ -1538,3 +1538,132 @@ def test_h21_fetch_reports_a_corrupt_body_as_a_failed_request(kind) -> None:
     assert result.outcome != "ok"
     assert result.reason == "HTTP request failed (error)"
     assert not result.data
+
+
+# =====================================================================
+# Bug hunt 2026-12 · Collection (A4, A7, A9).
+# =====================================================================
+
+
+@pytest.mark.parametrize("rejected", ["/my files/", "my-files/"])
+def test_a4_a_rejected_rule_still_ends_its_group(rejected) -> None:
+    from yarl import URL
+
+    from evidence_atlas.robots import parse_robots
+
+    rules = parse_robots(
+        f"User-agent: *\nDisallow: {rejected}\n\n"
+        "User-agent: GPTBot\nDisallow: /\n".encode()
+    )
+
+    assert rules.allows(URL(PAGE))
+
+
+@pytest.mark.parametrize("path", ["/my files/x", "/my%20files/x"])
+def test_a4_a_rule_with_a_space_matches_the_encoded_path(path) -> None:
+    from yarl import URL
+
+    from evidence_atlas.robots import parse_robots
+
+    rules = parse_robots(b"User-agent: *\nDisallow: /my files/\n")
+
+    assert not rules.allows(URL(f"{ORIGIN}{path}"))
+    assert rules.allows(URL(f"{ORIGIN}/my-files/x"))
+
+
+@pytest.mark.parametrize(
+    ("scope", "destination", "outcome"),
+    [
+        ("same-origin", "https://evidence.test/page", "ok"),
+        ("seeds-only", "https://evidence.test/page", "ok"),
+        ("same-origin", "https://other.test/page", "blocked_policy"),
+        ("same-origin", "https://evidence.test:8443/page", "blocked_policy"),
+    ],
+)
+def test_a7_same_origin_admits_the_https_upgrade_of_an_http_seed(
+    tmp_path, scope, destination, outcome
+) -> None:
+    from yarl import URL
+
+    from evidence_atlas.crawl import Seed, Settings, collect
+
+    seed = "http://evidence.test/page"
+    destination_robots = str(URL(destination).with_path("/robots.txt"))
+    request = ScriptedRequests(
+        {
+            "http://evidence.test/robots.txt": [Response(404)],
+            seed: [Response(301, headers={"Location": destination})],
+            destination_robots: [Response(404)],
+            destination: [Response()],
+        }
+    )
+    settings = Settings(
+        mode="collect",
+        seeds=[Seed(url=seed, why="Fixture seed")],
+        topic="wetlands",
+        scope=scope,
+        depth=0,
+        max_urls=2,
+        max_bytes=5_000_000,
+        allow_http=True,
+    )
+
+    _, evidence = asyncio.run(
+        collect(tmp_path / "run", settings, mode="collect", request=request)
+    )
+
+    assert [source.outcome for source in evidence.sources] == [outcome]
+    if outcome != "ok":
+        assert destination not in request.calls
+
+
+@pytest.mark.parametrize("encoding", ["gzip", "deflate", "identity"])
+def test_a9_an_empty_encoded_body_is_an_empty_payload(encoding) -> None:
+    assert _read_payload(b"", encoding) == (b"", False)
+
+
+@pytest.mark.parametrize("chunking", ["whole", "bytewise"])
+def test_a9_nul_padding_after_a_gzip_member_is_ignored(chunking) -> None:
+    payload = b"synthetic padded observations " * 20
+    body = gzip.compress(payload, mtime=0) + b"\0" * 512
+    reader = _read_payload if chunking == "whole" else _read_bytewise
+    assert reader(body, "gzip") == (payload, False)
+
+
+def test_a9_nul_padding_does_not_hide_a_corrupt_gzip_stream() -> None:
+    with pytest.raises(zlib.error):
+        _read_payload(b"\0" * 64, "gzip")
+    body = gzip.compress(b"synthetic observations", mtime=0) + b"\0\0garbage"
+    with pytest.raises(zlib.error):
+        _read_payload(body, "gzip")
+
+
+@pytest.mark.parametrize(
+    ("body", "outcome"),
+    [
+        (b"", "empty"),
+        (gzip.compress(b"<p>Fixture page.</p>", mtime=0) + b"\0" * 32, "ok"),
+    ],
+    ids=["empty", "nul-padded"],
+)
+def test_a9_gzip_page_outcomes(body, outcome) -> None:
+    request = ScriptedRequests(
+        {
+            ROBOTS: [Response(404)],
+            PAGE: [
+                Response(
+                    data=body,
+                    headers={"Content-Type": "text/html", "Content-Encoding": "gzip"},
+                )
+            ],
+        }
+    )
+    assert fetch_once(PAGE, request).outcome == outcome
+
+
+def test_a9_an_empty_gzip_robots_txt_has_no_rules() -> None:
+    gzip_headers = {"Content-Type": "text/plain", "Content-Encoding": "gzip"}
+    request = ScriptedRequests(
+        {ROBOTS: [Response(data=b"", headers=gzip_headers)], PAGE: [Response()]}
+    )
+    assert fetch_once(PAGE, request).outcome == "ok"

@@ -19,9 +19,10 @@ _UNRESERVED = frozenset(string.ascii_letters + string.digits + "-._~")
 _URI_DELIMITERS = ":/?[]@!&'()+,;=%"
 
 
-# Characters that make a rule value invalid: controls, space, DEL and the
-# surrogate escapes that stand for undecodable bytes.
-_INVALID_RULE = re.compile("[\x00-\x20\x7f\udc80-\udcff]")
+# Characters that make a rule value invalid: controls, DEL and the surrogate
+# escapes that stand for undecodable bytes. RFC 9309 allows a space, which
+# _normalize percent-encodes as "%20", the form a request path carries.
+_INVALID_RULE = re.compile("[\x00-\x1f\x7f\udc80-\udcff]")
 
 
 def _escaped(match: re.Match[str]) -> str:
@@ -148,11 +149,12 @@ def parse_robots(data: bytes) -> RobotsRules:
             if value in rules:
                 group.add(value)
         elif directive in {"allow", "disallow"}:
+            # Even a rejected rule ends the group's user-agent run.
+            saw_rule = True
             if value and (
                 not value.startswith(("/", "*")) or _INVALID_RULE.search(value)
             ):
                 continue
-            saw_rule = True
             if value:
                 for agent in group:
                     rules[agent].add((value, directive == "allow"))

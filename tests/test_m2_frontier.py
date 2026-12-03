@@ -48,3 +48,21 @@ def test_same_domain_scope_still_admits_sibling_subdomains() -> None:
     scope = SeedScope([URL("https://www.atlas-fixture.co.uk/research")], "same-domain")
 
     assert scope.admits(URL("https://cdn.atlas-fixture.co.uk/research"))
+
+
+def test_a7_same_origin_admits_the_https_upgrade_of_an_http_seed() -> None:
+    scope = SeedScope([URL("http://www.atlas-fixture.co.uk/research")], "same-origin")
+
+    assert scope.admits(URL("https://www.atlas-fixture.co.uk/research"))
+    assert not scope.admits(URL("https://www.atlas-fixture.co.uk:8443/research"))
+    assert not scope.admits(URL("https://cdn.atlas-fixture.co.uk/research"))
+
+
+@pytest.mark.parametrize("mode", ["same-origin", "seeds-only"])
+def test_review_only_a_port_80_http_seed_upgrades_to_https(mode) -> None:
+    custom = SeedScope([URL("http://h.test:8080/research")], mode)
+    default = SeedScope([URL("http://h.test/research")], mode)
+
+    assert not custom.admits(URL("https://h.test/research"))
+    assert custom.admits(URL("http://h.test:8080/other"))
+    assert default.admits(URL("https://h.test/research"))
