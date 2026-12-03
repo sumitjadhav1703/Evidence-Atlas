@@ -1430,7 +1430,8 @@ def test_capture_title_of_a_file_name_that_is_not_utf8(profile):
         b"text",
         "text",
         source_id="S1",
-        title=os.fsdecode(b"n\xffme.txt"),
+        # What os.fsdecode(b"n\xffme.txt") gives on POSIX; Windows decodes strictly.
+        title="n\udcffme.txt",
         fetched_at=FIXED,
     ).title
     assert title == "n�me.txt"
