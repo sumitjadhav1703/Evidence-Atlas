@@ -170,7 +170,7 @@ Top level, `models.Evidence`:
 | `http_status` | integer or null | no | null | 100–599 |
 | `content_type` | string or null | no | null | |
 | `charset` | string or null | no | null | |
-| `parser_version` | string | yes | | `"2"` today (`capture.PARSER_VERSION`) |
+| `parser_version` | string | yes | | `"3"` today (`capture.PARSER_VERSION`) |
 | `sha256_raw` | string or null | no | null | Digest of the kept input bytes |
 | `outcome` | string | yes | | `ok`, `blocked_robots`, `blocked_policy`, `teaser`, `unsupported_type`, `empty`, `render_required`, `deferred`, `size_capped`, `network_error` |
 | `bytes_kept` | integer | no | 0 | 0–5,242,880 |

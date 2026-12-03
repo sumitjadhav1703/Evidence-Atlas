@@ -94,6 +94,10 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 - The skill scanner reports `curl … |& bash`, a download piped into a `{ …; }` or `( … )` group that runs a shell or interpreter, and `ScriptBlock]::Create` or `$ExecutionContext.InvokeCommand.NewScriptBlock`/`InvokeScript` of a PowerShell download as download-and-execute (bug hunt A5).
 - The skill scanner's launcher check also reports `/dev/tcp/`, `/dev/udp/`, `nc`, `ncat`, `TcpClient` and `HttpClient` (bug hunt A6).
 - The skill scanner accepts PNG, JPEG and GIF files whose first bytes match the format signature, instead of failing them as `invalid_utf8`. Other content under those extensions fails as `binary_mismatch`, and image names under a skill's `scripts/` folder get no allowance (bug hunt A10).
+- **HTML capture, A1:** text inside `noframes`, `noembed`, `datalist` and `rp`, and the fallback content of `video` and `audio`, is hidden text. Browsers never render it, so it is excluded and reported (`hidden_text`, `injection_suspected`) instead of becoming citable blocks. A page with "Your browser does not support video" fallback text is now flagged.
+- **HTML capture, A2:** more CSS hiding forms exclude and flag their text like `display:none`. They are the `/` alpha syntax (`rgb(0 0 0 / 0)`), `hsl()`, `hsla()` and `hwb()` with zero alpha, `#0000` and `#rrggbb00`, a negative alpha or opacity, a zero-area `clip: rect()`, `clip-path: inset()` of 50% or more, the `scale` property, a zero x or y factor in `scale()` or `scale3d()`, and `translate*()` shifts of -1000 or more, including the `-webkit-` and `-ms-` aliases.
+- **HTML capture, A3:** link anchor text skips `script`, `style`, `template`, `svg` and other discarded elements. Their text no longer steers `collect` relevance or reaches `why`, `links.json` or `INDEX.md`. An injection phrase anywhere inside a kept link flags the page, even when element boundaries split it from the visible text.
+- **HTML capture, A8:** `font-size:0` and `visibility:hidden` are inherited. A descendant that resets them shows its text again, so the common `font-size:0` whitespace hack no longer drops visible text and flags the page. A relative size (`em`, `%`) of a zero size stays hidden, and the hidden parent's own text is still excluded and flagged. A negative `font-size` is now an invalid declaration that cannot replace an earlier one.
 
 ### Changed
 
@@ -106,6 +110,7 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 - Performance improvements with byte-identical output. A 500 KB HTML capture takes 0.095 s in process instead of 0.181 s, and 0.264 s through the CLI instead of 0.357 s. Verifying 50 quotes against 24,000 blocks takes 4 ms instead of 74 ms, and fuzzy suggestions are about 3× faster. A robots.txt check against 20,000 literal rules takes 1.2 µs per URL instead of 559 µs. DOCX export uses a single-pass ZIP writer. Private crawl observation files are written as compact JSON, and existing indented staging files still resume.
 - Runtime dependencies are declared as ranges from the locked version up to the next major version (next minor for 0.x). Exact versions and hashes stay in `uv.lock` and `requirements-release.txt`.
 - CI cancels superseded pull request runs, caches uv keyed on `uv.lock`, runs ruff once in a separate `lint` job, and retries the dependency audit only when it was unavailable. Dependabot groups minor and patch updates.
+- `parser_version` is now `"3"` (`capture.PARSER_VERSION`), because the HTML capture fixes A1, A2, A3 and A8 change which blocks and links some pages produce. Recapture a page to get the new blocks; existing packs keep their recorded version.
 
 ## [0.1.0] - 2026-11-29
 
