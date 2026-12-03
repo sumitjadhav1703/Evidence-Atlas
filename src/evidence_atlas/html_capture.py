@@ -83,8 +83,10 @@ _HIDDEN_LABEL = re.compile(
 # function arguments exclude "(" so a run of "scale(" cannot backtrack.
 _CSS_COMMENT = re.compile(r"/\*.*?(?:\*/|\Z)", re.DOTALL)
 _CSS_NUMBER = re.compile(r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)")
-_RGBA = re.compile(r"rgba?\(([^()]*)\)", re.IGNORECASE)
-_SCALE = re.compile(r"scale[xy]?\(([^()]*)\)", re.IGNORECASE)
+_RGBA = re.compile(r"(?:rgba?|hsla?|hwb)\(([^()]*)\)", re.IGNORECASE)
+# #rgba or #rrggbbaa with a zero alpha digit pair.
+_HEX_CLEAR = re.compile(r"#(?:[0-9a-f]{3}0|[0-9a-f]{6}00)", re.IGNORECASE)
+_SCALE = re.compile(r"scale(?:[xy]|3d)?\(([^()]*)\)", re.IGNORECASE)
 _TRANSLATE = re.compile(r"translate(?:[xy]|3d)?\(([^()]*)\)", re.IGNORECASE)
 _INSET = re.compile(r"inset\(([^()]*)\)", re.IGNORECASE)
 _BRACE = re.compile(r"[{}]")
@@ -130,7 +132,7 @@ def _at_most_zero(value: str | None) -> bool:
 def _is_transparent(value: str | None) -> bool:
     if not value:
         return False
-    if value.strip() == "transparent":
+    if value.strip() == "transparent" or _HEX_CLEAR.fullmatch(value.strip()):
         return True
     match = _RGBA.search(value)
     if not match:
@@ -149,7 +151,8 @@ def _is_zero_scale(value: str | None) -> bool:
     if not value:
         return False
     for call in _SCALE.finditer(value):
-        if any(float(item) == 0 for item in _CSS_NUMBER.findall(call[1])):
+        # Only the x and y factors can collapse text; scale3d's z cannot.
+        if any(float(item) == 0 for item in _CSS_NUMBER.findall(call[1])[:2]):
             return True
     return False
 
@@ -187,11 +190,16 @@ def _is_full_inset(value: str | None) -> bool:
     match = _INSET.search(value or "")
     if not match:
         return False
-    # Lengths cannot be compared without the box size, so only % counts.
-    sizes = [
-        float(item[:-1]) if item.endswith("%") else 0.0
-        for item in match[1].split(" round ")[0].split()
-    ]
+    # Lengths cannot be compared without the box size, so only % counts. Any
+    # other token makes the value invalid, so it hides nothing.
+    sizes = []
+    for item in match[1].split(" round ")[0].split():
+        if percent := _CSS_PERCENT.fullmatch(item):
+            sizes.append(float(percent[1]))
+        elif _CSS_LENGTH.fullmatch(item):
+            sizes.append(0.0)
+        else:
+            return False
     if not 1 <= len(sizes) <= 4:
         return False
     top, right = sizes[0], sizes[1 % len(sizes)]
@@ -257,6 +265,7 @@ _CSS_UNITS = (
 _CSS_NUMBER_ONLY = r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)"
 _CSS_LENGTH = re.compile(rf"{_CSS_NUMBER_ONLY}(?:{_CSS_UNITS}|%)?")
 _CSS_ALPHA = re.compile(rf"{_CSS_NUMBER_ONLY}%?")
+_CSS_PERCENT = re.compile(rf"({_CSS_NUMBER_ONLY})%")
 _OFFSET_PROPERTIES = frozenset(
     ["left", "right", "top", "bottom", "text-indent"]
     + [f"margin-{side}" for side in ("left", "right", "top", "bottom")]
@@ -381,6 +390,11 @@ def _merge_inherited(first: Inherited, second: Inherited) -> Inherited:
     return pick(first[0], second[0]), pick(first[1], second[1])
 
 
+# Vendor-prefixed aliases browsers still honour.
+_TRANSFORM_NAMES = ("transform", "-webkit-transform", "-ms-transform")
+_CLIP_PATH_NAMES = ("clip-path", "-webkit-clip-path")
+
+
 def _style_pruned(declarations: dict[str, str]) -> bool:
     """Whether these declarations hide the element and every descendant.
 
@@ -399,15 +413,18 @@ def _style_pruned(declarations: dict[str, str]) -> bool:
         declarations["text-indent"]
     ):
         return True
-    if _is_full_inset(declarations.get("clip-path")):
+    if any(_is_full_inset(declarations.get(name)) for name in _CLIP_PATH_NAMES):
         return True
     if _is_zero_clip(declarations.get("clip")):
         return True
-    if _is_zero_scale(declarations.get("transform")):
+    transforms = [
+        declarations[name] for name in _TRANSFORM_NAMES if name in declarations
+    ]
+    if any(
+        _is_zero_scale(value) or _is_offscreen_translate(value) for value in transforms
+    ):
         return True
     if "scale" in declarations and _is_zero_scale(f"scale({declarations['scale']})"):
-        return True
-    if _is_offscreen_translate(declarations.get("transform")):
         return True
     if "translate" in declarations and _is_offscreen_translate(
         f"translate({declarations['translate']})"
@@ -1462,7 +1479,13 @@ def extract_html(
             )
             # Text the reader never sees (script, hidden spans) is left out of the
             # anchor text, but an injection planted there still flags the page.
-            link_injection = link_injection or injection_text(_plain_text(link))
+            # Check the text both merged and split at element boundaries, so a
+            # phrase wrapped in "x<script>…</script>y" is not glued to x and y.
+            link_injection = (
+                link_injection
+                or injection_text(_plain_text(link))
+                or injection_text(" ".join(link.itertext()))
+            )
             links.append(
                 CapturedLink(
                     target=target,
