@@ -1156,3 +1156,46 @@ def test_b2_html_constructs_end_where_browsers_end_them(
     result = check_report(run, report + "\n", expected_exit=4)
 
     assert FABRICATED in statuses(result)
+
+
+@pytest.mark.parametrize(
+    "fabricated",
+    [
+        f"*«{CURES}»* [S1#B1]",
+        f"**«{CURES}»** [S1#B1]",
+        f"_«{CURES}»_ [S1#B1]",
+        f"[«{CURES}»](https://x.test/) [S1#B1]",
+        f"«{CURES}»<span></span> [S1#B1]",
+        f"«{CURES}»<!-- --> [S1#B1]",
+        f"«{CURES}»`code` [S1#B1]",
+        f"«{CURES}»<br> [S1#B1]",
+        f"«{CURES}»\u200b [S1#B1]",
+        f'«{CURES}" [S1#B1]',
+        f'”{CURES}" [S1#B1]',
+        f'*\\"{CURES}\\"* [S1#B1]',
+        f'\\"{CURES}\\"<br> [S1#B1]',
+        f"~~”{CURES}”~~ [S1#B1]",
+        f"「{CURES}」 [S1#B1]",
+        f"『{CURES}』 [S1#B1]",
+        f"❝{CURES}❞ [S1#B1]",
+    ],
+)
+def test_b3_marks_separated_from_the_anchor_by_markup_fail(
+    tmp_path: Path, fabricated: str
+) -> None:
+    run = capture_text(tmp_path, SAFE)
+
+    result = check_report(run, f"{REAL} {fabricated}\n", expected_exit=4)
+
+    assert result["status"] == "not_found"
+
+
+@pytest.mark.parametrize(("opener", "closer"), [("「", "」"), ("『", "』"), ("❝", "❞")])
+def test_b3_cjk_and_ornament_quote_pairs_verify(
+    tmp_path: Path, opener: str, closer: str
+) -> None:
+    run = capture_text(tmp_path, SAFE)
+
+    result = check_report(run, f"{opener}The drug is safe{closer} [S1#B1]\n")
+
+    assert statuses(result) == [("S1#B1", "The drug is safe", "verified")]

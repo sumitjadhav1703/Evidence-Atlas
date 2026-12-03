@@ -24,7 +24,22 @@ _STATUSES = ("verified", "not_found", "anchor_missing", "quote_mismatch")
 _ESCAPE = rf"\\([{re.escape(punctuation)}“”„])"
 _ESCAPED_PUNCTUATION = re.compile(_ESCAPE)
 _LINE_END = re.compile(r"\r\n?|\n")
-_QUOTE_OPENERS = '["“„]'
+_QUOTE_OPENERS = '["“„«»‹›「『❝]'
+# Where each opener other than “ closes: the next live mark of this set.
+_CLOSERS = {
+    '"': '"',
+    "„": "“”",
+    "«": "»",
+    "»": "«»",
+    "‹": "›",
+    "›": "‹›",
+    "「": "」",
+    "『": "』",
+    "❝": "❞",
+}
+# Openers that are read as text when unclosed: an inch or ditto mark, or a
+# reversed guillemet used as an arrow. Any other unclosed opener fails closed.
+_LONE = frozenset('"»›')
 _PROSE_BREAK = re.compile(r"(?m)^[^\S\n]*\n|\x01+")
 _ITEM = re.compile(
     rf"{_ESCAPE}|(?P<quote>{_QUOTE_OPENERS})|(?P<citation>{CITATION.pattern})"
@@ -45,13 +60,20 @@ _OPENERS = {
     "«": "«»",
     "›": "‹›",
     "‹": "‹›",
+    "」": "「",
+    "』": "『",
+    "❞": "❝",
 }
+_OTHER_MARKS = "“”„«»‹›「」『』❝❞"
 _MARK_CHARACTERS = frozenset(_OPENERS)
 _MARKS = re.compile(
     rf"{_ESCAPE}|(?P<wide>\uff02)"
     r"|(?P<entity>&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});)"
 )
 _GAP = frozenset(".,;:()\u2014\u2013-")  # _LINK_GAP without whitespace
+# Also skipped when looking back from an anchor for a closing mark: masked
+# literals (code, tags, comments, link destinations) and emphasis markers.
+_INVISIBLE_GAP = frozenset("\0*_~")
 # Trivial punctuation that may sit between a closing quote and its anchor.
 _LINK_GAP = re.compile(r"[\s.,;:()\u2014\u2013-]*")
 # Approximate suggestions are advisory and bounded (audit M10). Each quote
@@ -81,7 +103,10 @@ class _Quotes:
     * a straight quote closes at the next unescaped straight quote;
     * a curly quote “ closes at the matching ”, with inner “…” pairs nested
       and „ read as an ordinary character;
-    * a low quote „ closes at the next “ or ” (German and Polish styles).
+    * a low quote „ closes at the next “ or ” (German and Polish styles);
+    * guillemets « and ‹ close at the next » and ›, and reversed » and ›
+      at the next guillemet of their kind (Danish, German, Swedish styles);
+    * corner brackets 「 and 『 and ornaments ❝ close at 」, 』 and ❞.
 
     Spans are computed right to left in one pass per section, so adversarial
     runs of unclosed quotes stay linear and no quote crosses a section.
@@ -101,19 +126,15 @@ class _Quotes:
                 index += 2
             else:
                 index += 1
-        # next_straight[i] / next_high[i]: first live " / “” at or after i.
-        # curly[i]: the ” that closes a “ whose content starts at i.
-        self.next_straight = [-1] * (size + 1)
-        self.next_high = [-1] * (size + 1)
+        self.live = live
+        self.size = size
+        # _next(marks)[i]: first live mark of ``marks`` at or after i, built
+        # on first use. curly[i]: the ” that closes a “ whose content starts
+        # at i.
+        self.tables: dict[str, list[int]] = {}
         self.curly = [-1] * (size + 1)
         for index in range(size - 1, -1, -1):
             char = text[start + index] if live[index] else ""
-            self.next_straight[index] = (
-                index if char == '"' else self.next_straight[index + 1]
-            )
-            self.next_high[index] = (
-                index if char in ("“", "”") else self.next_high[index + 1]
-            )
             if char == "”":
                 self.curly[index] = index
             elif char == "“":
@@ -122,15 +143,20 @@ class _Quotes:
             else:
                 self.curly[index] = self.curly[index + 1]
 
+    def _next(self, marks: str) -> list[int]:
+        table = self.tables.get(marks)
+        if table is None:
+            table = self.tables[marks] = [-1] * (self.size + 1)
+            text, start, live = self.text, self.start, self.live
+            for index in range(self.size - 1, -1, -1):
+                found = live[index] and text[start + index] in marks
+                table[index] = index if found else table[index + 1]
+        return table
+
     def end(self, position: int) -> int | None:
         """Return the end of the quote opened at ``position``, or None."""
         opener = self.text[position]
-        if opener == '"':
-            table = self.next_straight
-        elif opener == "„":
-            table = self.next_high
-        else:
-            table = self.curly
+        table = self.curly if opener == "“" else self._next(_CLOSERS[opener])
         close = table[position - self.start + 1]
         return None if close < 0 else self.start + close + 1
 
@@ -440,7 +466,12 @@ def _excerpt(report: str, start: int, end: int, prefixes) -> str:
 def _closing_mark(prose: str, start: int, bound: int) -> int | None:
     """Return the quotation mark that ends just before an anchor, if any."""
     end = start
-    while end > bound and (prose[end - 1].isspace() or prose[end - 1] in _GAP):
+    while end > bound and (
+        prose[end - 1].isspace()
+        or prose[end - 1] in _GAP
+        or prose[end - 1] in _INVISIBLE_GAP
+        or unicodedata.category(prose[end - 1]) == "Cf"
+    ):
         end -= 1
     if end > bound and prose[end - 1] in _OPENERS:
         return end - 1
@@ -466,11 +497,11 @@ def _references(report: str):
             closed = True
             if kind == "quote":
                 close = quotes.end(start)
-                if close is None and prose[start] == '"':
+                if close is None and prose[start] in _LONE:
                     # A lone straight quote is usually an inch or ditto mark.
                     continue
                 if close is None:
-                    # An unclosed curly or low quote fails closed: its text
+                    # Any other unclosed opener fails closed: its text
                     # runs to the section end and is reported, so an inner
                     # quote cannot verify in its place.
                     close, closed = section_end, False
@@ -503,10 +534,12 @@ def _unparsed(prose, report, starts, prefixes, start, bound, item) -> "_Referenc
     """Check an anchor that no parsed quote reaches (audit B3).
 
     A quotation mark the scanner does not open with (an escaped mark, ”…”,
-    guillemets) may still end a phrase just before the anchor. The phrase
-    back to the nearest mark of the same family is checked as a quote. With
-    no such mark the anchor fails closed with an empty quote, except after a
-    straight mark, which is read as an inch or ditto mark as before.
+    a lone reversed guillemet) may still end a phrase just before the anchor,
+    across link-gap punctuation, emphasis markers, masked literals and
+    invisible format characters. The phrase back to the nearest mark of the
+    same family is checked as a quote. With no such mark the anchor fails
+    closed with an empty quote, except after a straight mark with no other
+    quotation mark before it, which is read as an inch or ditto mark.
     """
     anchor_id = item["citation"][1:-1]
     close = _closing_mark(prose, start, bound)
@@ -520,7 +553,9 @@ def _unparsed(prose, report, starts, prefixes, start, bound, item) -> "_Referenc
             backslashes -= 1
         end -= (close - backslashes) % 2
     if opener < 0:
-        if prose[close] == '"':
+        if prose[close] == '"' and not any(
+            prose.find(mark, bound, close) >= 0 for mark in _OTHER_MARKS
+        ):
             return _Reference(start, anchor_id)
         return _Reference(end, anchor_id, "")
     quote = _excerpt(report, opener + 1, end, prefixes)
