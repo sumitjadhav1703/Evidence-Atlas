@@ -19,7 +19,7 @@ Evidence Atlas handles untrusted web content and its rules forbid automatic down
 ### Enforcement
 
 - `tests/test_agent_plugins.py::test_every_manifest_agrees_and_adds_no_active_components` fails if any manifest in `MANIFESTS` has a key in `ACTIVE_KEYS` or if any name in `ACTIVE_FILES` exists in the plugin folder.
-- `tools/skill_scan.py` checks every file under a skill's `scripts/` folder with `LAUNCHER_NETWORK` (`_launcher_findings`), on physical lines and on lines joined across continuations. It reports `launcher_network` for an `http://` or `https://` URL, `curl`, `wget`, `Invoke-WebRequest`, `Invoke-RestMethod`, `iwr`, `irm`, or a network library name such as `urllib`, `requests`, `httpx`, `aiohttp` or `socket`.
+- `tools/skill_scan.py` checks every file under a skill's `scripts/` folder with `LAUNCHER_NETWORK` (`_launcher_findings`), on physical lines and on lines joined across continuations. It reports `launcher_network` for an `http://` or `https://` URL, `curl`, `wget`, `Invoke-WebRequest`, `Invoke-RestMethod`, `iwr`, `irm`, a network library name such as `urllib`, `requests`, `httpx`, `aiohttp` or `socket`, a raw socket (`/dev/tcp/`, `/dev/udp/`, `nc`, `ncat`, `netcat`) or a .NET client (`TcpClient`, `HttpClient`, `Net.WebClient`).
 - `tests/test_m5_launchers.py` checks the launcher search order and the `CLI_MISSING` error (`test_missing_cli_returns_a_typed_error`, `test_powershell_launcher_reports_a_missing_cli`).
 - `tests/test_agent_plugins.py::test_no_tracked_file_is_a_symbolic_link` and `::test_the_wheel_bundles_the_same_skill_folder` keep one copy of the skills, so the scanned files are the shipped files.
 

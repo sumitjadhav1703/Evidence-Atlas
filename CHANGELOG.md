@@ -84,6 +84,9 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 - `javascript:`, `data:` and `vbscript:` link targets are dropped, including obfuscated forms. Injection phrases split across two blocks are flagged. `utf-7`, `punycode`, `x-user-defined` and WHATWG replacement labels are refused as charsets.
 - Paged `show` and human-mode `read` escape each block once and never split an anchor look-alike across pages. URLs and emails are defanged before a page is cut, so the pages of a block join to exactly one escape of it. An escaped cursor inside an anchor look-alike is refused. An escaped page too small for a whole anchor fails with `Token budget is too small for one evidence entry` instead of showing half an anchor. `escape_markdown` escapes U+2028 and U+2029.
 - Injection detection ignores all format characters, including bidirectional controls. It also decodes text hidden in Unicode tag characters and flags chat-template role markers (`<|im_start|>` and similar), tool-call tags, and requests to reveal the system prompt. The flag is a warning (`injection_suspected`) and can fire on documentation that discusses these markers.
+- The skill scanner reports `curl … |& bash`, a download piped into a `{ …; }` or `( … )` group that runs a shell or interpreter, and `ScriptBlock]::Create` or `$ExecutionContext.InvokeCommand.NewScriptBlock`/`InvokeScript` of a PowerShell download as download-and-execute (bug hunt A5).
+- The skill scanner's launcher check also reports `/dev/tcp/`, `/dev/udp/`, `nc`, `ncat`, `TcpClient` and `HttpClient` (bug hunt A6).
+- The skill scanner accepts PNG, JPEG and GIF files whose first bytes match the format signature, instead of failing them as `invalid_utf8`. Other content under those extensions fails as `binary_mismatch`, and image names under a skill's `scripts/` folder get no allowance (bug hunt A10).
 
 ### Changed
 

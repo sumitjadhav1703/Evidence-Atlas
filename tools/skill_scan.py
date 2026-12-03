@@ -85,7 +85,8 @@ PIPE_WRAPPERS = frozenset(
 ASSIGNMENT_TOKEN = re.compile(r"[A-Za-z_]\w*=")
 # A shell word: quoted runs and bare characters, or one stray quote.
 TOKEN = re.compile(r"(?:\"[^\"]*\"|'[^']*'|[^\s\"'])+|\S")
-PIPE = re.compile(r"(?<!\|)\|(?!\|)")
+# `|&` pipes stderr too; the `&` is part of the pipe, not the end of the stage.
+PIPE = re.compile(r"(?<!\|)\|(?!\|)&?")
 STAGE_END = re.compile(r"[|;&]")
 
 
@@ -123,13 +124,14 @@ def _stage_program(tokens: Sequence[str], wanted) -> tuple[int, str] | None:
     """The (index, base name) of the program a pipeline stage runs.
 
     Skips environment assignments, wrappers such as sudo or env, their flags and
-    the values of those flags, and strips quotes and parentheses from each word.
+    the values of those flags, and strips quotes, parentheses, braces and
+    semicolons from each word, so `| { bash; }` names bash.
     A word for which `wanted(base)` is true is returned even where it could be
     a flag value, so `sudo -E bash` still names bash.
     """
     wrapped = after_flag = False
     for index, raw in enumerate(tokens):
-        token = raw.strip("\"'()")
+        token = raw.strip("\"'(){};")
         if not token:
             continue
         base = _program(token)
@@ -154,12 +156,21 @@ def _stage_runs_input(stage: str) -> bool:
     return found is not None and bool(PIPE_INTERPRETER.fullmatch(found[1]))
 
 
+GROUP_OPEN = re.compile(r"[ \t]*[{(]")
+
+
 def _download_pipe(line: str):
     """Find a pipe into an interpreter after a download. Linear in the line length."""
     download = re.search(DOWNLOAD, line, FLAGS)
     if download is None:
         return None
     for pipe in PIPE.finditer(line, download.end()):
+        if GROUP_OPEN.match(line, pipe.end()):
+            # A `{ …; }` or `( … )` group passes its input to every command in it.
+            # Each command up to the line end is checked: over-detecting is the safe side.
+            rest = line[pipe.end() :]
+            hit = any(_stage_runs_input(stage) for stage in STAGE_END.split(rest))
+            return _Hit(pipe.start()) if hit else None
         end = STAGE_END.search(line, pipe.end())
         stage = line[pipe.end() : end.start() if end else len(line)]
         if _stage_runs_input(stage):
@@ -222,11 +233,30 @@ INDENTED_CODE = re.compile(r"(?: {4}| {0,3}\t)")
 PRE_OPEN = re.compile(r"<pre\b[^>]*>", re.IGNORECASE)
 PRE_CLOSE = re.compile(r"</pre\s*>", re.IGNORECASE)
 MARKDOWN_SUFFIXES = frozenset({".md", ".markdown"})
+# Binary assets allowed without a text scan, by extension, when the file starts
+# with that format's signature. Anything else under these names fails.
+BINARY_MAGIC = {
+    ".png": (b"\x89PNG\r\n\x1a\n",),
+    ".jpg": (b"\xff\xd8\xff",),
+    ".jpeg": (b"\xff\xd8\xff",),
+    ".gif": (b"GIF87a", b"GIF89a"),
+}
 # Every unambiguous prefix of -EncodedCommand, plus the documented -ec alias.
 ENCODED_COMMAND = "|".join(
     ["ec", *("encodedcommand"[:size] for size in range(1, len("encodedcommand") + 1))]
 )
 
+PS_DOWNLOAD = re.compile(
+    r"\b(?:DownloadString|DownloadFile|WebClient|iwr|irm"
+    r"|Invoke-WebRequest|Invoke-RestMethod)\b",
+    FLAGS,
+)
+# Ways to turn text into a script block or run it as script, other than iex.
+SCRIPTBLOCK = re.compile(
+    r"\[(?:(?:System\.)?Management\.Automation\.)?ScriptBlock\]::Create\b"
+    r"|\$ExecutionContext\.InvokeCommand\.(?:NewScriptBlock|InvokeScript)\b",
+    FLAGS,
+)
 DOWNLOAD_EXECUTE = [
     ("pipes a download into a shell or interpreter", _download_pipe),
     (
@@ -235,14 +265,11 @@ DOWNLOAD_EXECUTE = [
     ),
     (
         "evaluates downloaded text",
-        _ordered(
-            re.compile(r"\b(?:iex|Invoke-Expression)\b", FLAGS),
-            re.compile(
-                r"\b(?:DownloadString|DownloadFile|WebClient|iwr|irm"
-                r"|Invoke-WebRequest|Invoke-RestMethod)\b",
-                FLAGS,
-            ),
-        ),
+        _ordered(re.compile(r"\b(?:iex|Invoke-Expression)\b", FLAGS), PS_DOWNLOAD),
+    ),
+    (
+        "evaluates downloaded text",
+        _ordered(SCRIPTBLOCK, PS_DOWNLOAD),
     ),
     ("runs a downloaded command substitution", _single(SUBSTITUTION)),
     (
@@ -345,7 +372,8 @@ ESCAPE = re.compile(r"\\u([0-9A-Fa-f]{4})|\\U([0-9A-Fa-f]{8})")
 LATEST = re.compile(r"@latest\b", FLAGS)
 LAUNCHER_NETWORK = re.compile(
     r"https?://|\b(?:curl|wget|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|urllib|urlretrieve"
-    r"|httpx|aiohttp|requests|socket|ftplib|netcat)\b|Net\.WebClient",
+    r"|httpx|aiohttp|requests|socket|ftplib|netcat|nc|ncat|TcpClient|HttpClient)\b"
+    r"|Net\.WebClient|/dev/(?:tcp|udp)/",
     FLAGS,
 )
 BASE64_CANDIDATE = re.compile(r"[A-Za-z0-9+/_-]{" + str(BASE64_RUN) + r",}={0,2}")
@@ -1024,6 +1052,13 @@ def _frontmatter_findings(
 
 def scan_file(path: Path, label: str, relative: Path) -> list[Finding]:
     data = path.read_bytes()
+    suffix = path.suffix.lower()
+    # A skill's scripts/ folder holds launchers, so an image name there gets no allowance.
+    if suffix in BINARY_MAGIC and not _in_scripts(path, relative):
+        if data.startswith(BINARY_MAGIC[suffix]):
+            return []
+        detail = f"content does not match the {suffix} file signature"
+        return [Finding(label, 1, 1, "binary_mismatch", detail)]
     findings: list[Finding] = []
     has_bom = data.startswith(b"\xef\xbb\xbf")
     if has_bom:
@@ -1039,7 +1074,7 @@ def scan_file(path: Path, label: str, relative: Path) -> list[Finding]:
         return findings
     lines = text.split("\n")
     findings += _character_findings(label, lines, skip_first=has_bom)
-    markdown = path.suffix.lower() in MARKDOWN_SUFFIXES
+    markdown = suffix in MARKDOWN_SUFFIXES
     findings += _pattern_findings(label, lines, markdown=markdown)
     if _in_scripts(path, relative):
         findings += _launcher_findings(label, lines)
