@@ -193,6 +193,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (CaptureError, OSError) as error:
         print(f"determinism manifest failed: {error}", file=sys.stderr)
         return 2
+    # A capture that exited unexpectedly hashed nothing, so the manifest proves nothing.
+    unexpected = sorted(
+        name
+        for name, (code, _) in cases.items()
+        if code != EXPECTED_EXIT.get(name.split("#", 1)[0], 0)
+    )
+    if unexpected:
+        print(
+            "determinism manifest failed: unexpected exit code for "
+            + ", ".join(unexpected),
+            file=sys.stderr,
+        )
+        return 1
     return 0
 
 

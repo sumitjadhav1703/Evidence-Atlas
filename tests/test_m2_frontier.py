@@ -66,3 +66,31 @@ def test_review_only_a_port_80_http_seed_upgrades_to_https(mode) -> None:
     assert not custom.admits(URL("https://h.test/research"))
     assert custom.admits(URL("http://h.test:8080/other"))
     assert default.admits(URL("https://h.test/research"))
+
+
+def test_loading_the_suffix_list_hides_the_codecs_open_deprecation(monkeypatch):
+    # tld 0.13.2 loads its bundled list with codecs.open, which Python 3.14 deprecates.
+    # Under -W error that warning made every registrable-domain lookup fail.
+    import warnings
+
+    import tld.utils
+
+    from evidence_atlas import frontier
+
+    real_open = tld.utils.codecs_open
+
+    def deprecated_open(*args, **kwargs):
+        warnings.warn(
+            "codecs.open() is deprecated. Use open() instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return real_open(*args, **kwargs)
+
+    monkeypatch.setattr(tld.utils, "codecs_open", deprecated_open)
+    monkeypatch.setattr(tld.utils, "tld_names", {})
+    frontier._registrable.cache_clear()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert frontier._registrable("www.example.co.uk") == "example.co.uk"
+    frontier._registrable.cache_clear()

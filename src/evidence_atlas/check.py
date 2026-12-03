@@ -78,12 +78,35 @@ _INVISIBLE_GAP = frozenset("\0*_~")
 # of a quote do not make it a partial word (audit B4 review): Thai, Lao,
 # Tibetan, Myanmar, Khmer, Han (with 々 〆 〇), Hiragana, Katakana (with
 # halfwidth forms) and the Myanmar and CJK extensions. Hangul is spaced.
+# Built from code points: CodeQL reads astral escapes such as \U00020000 in a
+# literal class as U+FFFD and reports the ranges as overlapping (alerts #1, #2).
+_UNSPACED_RANGES = (
+    (0x0E00, 0x0EFF),
+    (0x0F00, 0x0FFF),
+    (0x1000, 0x109F),
+    (0x1780, 0x17FF),
+    (0x19E0, 0x19FF),
+    (0x2E80, 0x2FDF),
+    (0x3005, 0x3007),
+    (0x3021, 0x3029),
+    (0x3031, 0x3035),
+    (0x3038, 0x303C),
+    (0x3040, 0x30FF),
+    (0x31F0, 0x31FF),
+    (0x3400, 0x4DBF),
+    (0x4E00, 0x9FFF),
+    (0xA9E0, 0xA9FF),
+    (0xAA60, 0xAA7F),
+    (0xF900, 0xFAFF),
+    (0xFF66, 0xFF9F),
+    (0x16FE0, 0x16FFF),
+    (0x1B000, 0x1B16F),
+    (0x20000, 0x3134F),
+)
 _UNSPACED = re.compile(
-    "[\u0e00-\u0eff\u0f00-\u0fff\u1000-\u109f\u1780-\u17ff\u19e0-\u19ff"
-    "\u2e80-\u2fdf\u3005-\u3007\u3021-\u3029\u3031-\u3035\u3038-\u303c"
-    "\u3040-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\ua9e0-\ua9ff"
-    "\uaa60-\uaa7f\uf900-\ufaff\uff66-\uff9f\U00016fe0-\U00016fff"
-    "\U0001b000-\U0001b16f\U00020000-\U0003134f]"
+    "["
+    + "".join(f"{re.escape(chr(a))}-{re.escape(chr(b))}" for a, b in _UNSPACED_RANGES)
+    + "]"
 )
 # Trivial punctuation that may sit between a closing quote and its anchor.
 _LINK_GAP = re.compile(r"[\s.,;:()\u2014\u2013-]*")

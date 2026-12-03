@@ -347,3 +347,17 @@ def test_an_exit_that_differs_from_the_expected_one_fails(comparer, tmp_path, ca
 def test_the_manifest_declares_the_empty_fixture_exit(manifest):
     assert manifest["cases"]["empty.txt"]["expected_exit"] == 3
     assert "expected_exit" not in manifest["cases"]["article.html"]
+
+
+def test_a_case_that_exits_unexpectedly_fails_the_gate(maker, tmp_path, monkeypatch):
+    # Audit A1-3: run with an interpreter that cannot import evidence_atlas, every
+    # capture exited 1 and the gate still wrote the manifest and exited 0.
+    def broken(workdir, fixtures, clock, extras):
+        run = workdir / "run-001"
+        run.mkdir(parents=True)
+        return {"article.html": (1, run), "empty.txt": (3, workdir / "run-002")}
+
+    monkeypatch.setattr(maker, "capture_cases", broken)
+    out = tmp_path / "determinism.json"
+    assert maker.main(["--out", str(out)]) == 1
+    assert out.exists()  # still written, so the failing lane can be diagnosed

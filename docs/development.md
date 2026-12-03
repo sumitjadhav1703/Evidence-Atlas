@@ -23,7 +23,7 @@ The commands themselves are defined in [AGENTS.md](../AGENTS.md#commands) and [d
 5. `uv run --locked pytest -q -W error tests/test_m2_collect.py`: end-to-end collection against the loopback HTTP fixture. Run it separately so its skips are counted separately ([docs/verification.md](verification.md)). Plain `uv run --locked pytest -q -W error`, as listed in AGENTS.md, runs gates 4 and 5 together.
 6. `python3 tools/check_release_lock.py`: `requirements-release.txt` equals the `uv.lock` export. When a runtime dependency changes, re-export it with the command in [AGENTS.md](../AGENTS.md#commands).
 7. `python3 tools/skill_scan.py --format text`: the static scan of skills, launchers and plugin manifests ([security model](security-model.md#malicious-skill-or-plugin-content)).
-8. `python3 tools/determinism_manifest.py --out determinism.json`: hashes of fixed-clock packs, used to compare bytes across OS lanes.
+8. `uv run --locked python tools/determinism_manifest.py --out determinism.json`: hashes of fixed-clock packs, used to compare bytes across OS lanes.
 9. `uv build --out-dir dist && python3 tools/check_artifacts.py dist`: the wheel and sdist contain exactly the expected files.
 10. `claude plugin validate .`: the Claude Code marketplace and plugin manifests are valid. Needs Claude Code installed; the known `ICON_MISSING` warning is tracked in [docs/dev/TODO.md](dev/TODO.md).
 11. The dependency audit: `pip-audit` over `requirements-release.txt` with a fresh cache, then `tools/audit_report.py` to interpret the JSON. The exact two commands are in [AGENTS.md](../AGENTS.md#commands).

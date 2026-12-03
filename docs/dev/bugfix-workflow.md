@@ -28,6 +28,19 @@ Each group owns its files, so groups don't conflict in code. Each group's PR upd
 
 The status values are `todo`, `coding`, `review`, `PR #N` and `merged`. Merge order is G0, then G1 to G6. G1 goes first among the fixes, because C3 and C4 make CI fail on errors and warnings it now ignores. G5 and G6 both need `PARSER_VERSION` "3": the first of them to merge bumps it, and the other keeps "3" when it rebases.
 
+### Release prep, December 2026
+
+A pre-publish audit of `93faf33` (three read-only agents: runnable and clear, security, correctness) and the root plugin layout run through the same loop. The plan and triage are in each PR's evidence note.
+
+| Group | Branch | Owns | Findings | Status |
+|---|---|---|---|---|
+| R1 | `fix/release-prep` | `pyproject.toml`, `uv.lock`, `requirements-release.txt`, CI, `CHANGELOG.md`, `tools/check_artifacts.py`, `tools/determinism_manifest.py`, `frontier.py` (tld warning), `check.py` (`_UNSPACED` only) | Python 3.14, 0.1.0 changelog, local-state guards, A1-3, CodeQL alerts #1 and #2 | review |
+| R2 | `feat/root-plugin-layout` | plugin manifests, `skills/`, marketplaces, README, `docs/agents.md`, contributor rules | roadmap 7.1 | review |
+| R3 | `fix/audit-capture` | `html_capture.py`, `decode.py` | A3-1, A3-2, A3-3, A2-2 | coding |
+| R4 | `fix/audit-cli-mcp` | `mcp_server.py`, `cli.py`, `setup.py`, `doctor.py`, `uninstall.py` | A2-1, A1-2, A3-4, A3-6, A2-3, A1-4 to A1-7 | coding |
+
+Merge order is R1, R2, R3, R4. A3-5 (select and ruby text joining) and A3-7 (INDEX.md reading order) are deferred to [docs/todo.md](../todo.md).
+
 ## The loop for each group
 
 1. **Worktree.** Create it from the latest `main`: `git worktree add -b <branch> ../wt-bughunt-<name> origin/main`. Skip this if the branch already exists; then use `git worktree add ../wt-bughunt-<name> <branch>`.
@@ -89,4 +102,4 @@ git diff origin/main --check
 3. A group with an open PR: check `gh pr checks <n>`. Fix any failure on the branch, or merge if every check passes.
 4. A group with a pushed branch but no PR: read the commits, finish the remaining findings using the coder rules, then run the review.
 5. A group with no branch: start at step 1 of the loop.
-6. When every group has merged, run the full gate list in [AGENTS.md](../../AGENTS.md) on `main`, along with `uv build --out-dir dist`, `python3 tools/check_artifacts.py dist` and `python3 tools/determinism_manifest.py --out determinism.json`. Tick the bug-hunt items in [docs/todo.md](../todo.md), then remove the worktrees.
+6. When every group has merged, run the full gate list in [AGENTS.md](../../AGENTS.md) on `main`, along with `uv build --out-dir dist`, `python3 tools/check_artifacts.py dist` and `uv run --locked python tools/determinism_manifest.py --out determinism.json`. Tick the bug-hunt items in [docs/todo.md](../todo.md), then remove the worktrees.

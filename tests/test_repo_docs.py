@@ -21,7 +21,7 @@ COMMANDS = (
     "python3 tools/check_release_lock.py",
     "tools/audit_report.py",
     "python3 tools/skill_scan.py --format text",
-    "python3 tools/determinism_manifest.py",
+    "uv run --locked python tools/determinism_manifest.py",
     "python3 tools/check_artifacts.py",
     "claude plugin validate .",
 )
