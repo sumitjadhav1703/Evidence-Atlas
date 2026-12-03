@@ -16,6 +16,12 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 
 ### Fixed
 
+- **`check`, audit B1:** a backtick inside an autolink, HTML tag, link destination or another table cell no longer hides a visible quote. Inline literals now come from markdown-it's own parse (CommonMark with GFM tables).
+- **`check`, audit B2:** a `<!--` that renders as text no longer masks the report up to a later `-->`. Only comments markdown-it parses as HTML are masked.
+- **`check`, audit B3:** quotation marks written as character references (`&quot;`, `&#34;`, `&ldquo;`), fullwidth `＂`, Swedish `”…”`, guillemets and backslash-escaped `\"…\"` directly before an anchor are checked as quotes. A closing mark before an anchor with no opening mark fails the check.
+- **`check` and `cite`, audit B4:** a quote must match at word boundaries, so `"safe for adults."` no longer verifies against "unsafe for adults.". Every occurrence in the block is tried.
+- **Normalization, audit B5:** superscripts and subscripts map to `^x` and `_x` before NFKC, so `10²` no longer equals `102`. Block hashes change for text that contains them.
+- **`check`, audit B6:** a verbatim quote wrapped across `> ` block-quote lines or list indentation verifies.
 - **`export`:** piped or redirected `export --to md|json` writes the content instead of JSON metadata. With `--json` it returns `{path, kind, bytes}`.
 - **`capture`:** file and stdin capture exit 3 on `empty` and `size_capped`, like URL capture. URL `capture --max-bytes` is limited to 5,000,000, the real fetch limit, and a larger value gives a clear usage error.
 - **Error messages:** validation errors list their fields. An empty exception message no longer crashes the CLI or `doctor`.
@@ -101,6 +107,7 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 
 ### Changed
 
+- `capture.PARSER_VERSION` is now `"3"`, because the superscript and subscript mapping (B5) changes block hashes.
 - `eatlas-research` gains the launcher fallback, a `collect --dry-run` preview step, `cite`, `--fuzzy`, `check -` and the full exit-code table 0–6.
 - All plugin manifests carry the same publisher metadata and version. The Antigravity manifest adds three suggested prompts. `skills/evidence-atlas/agents/openai.yaml` is new.
 - **Breaking for machine callers:**
