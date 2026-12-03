@@ -60,3 +60,46 @@ The 19 skips are the usual macOS ones: no PowerShell, no Windows junctions, no `
 - Hiding forms still not detected: the `font` shorthand (`font: 0/0 a`), `hsla(…, 0)` and `color:#0000`, `matrix()` and `scale3d()` with a zero factor, `clip-path: inset()` in lengths, and positive off-screen shifts. Inherited `color: transparent` still prunes its subtree, so a descendant that sets a visible color is dropped and the page is flagged, as A8 did for `font-size`.
 - The A8 cascade is approximate. Source order between conflicting class rules is not modelled (hiding wins), and descendant or compound selectors are still ignored.
 - A page with `video` or `audio` fallback text such as "Your browser does not support video" is now flagged `injection_suspected`. This is by design (A1), but it adds warnings on benign pages.
+
+## Review round 1 fixes
+
+An independent review found one blocker and five smaller gaps. Each test was written first and failed on commit `3f5404c` (except the guard rows), then passed on `ed5a346`.
+
+| Item | Test | Failure before the change | Status |
+| --- | --- | --- | --- |
+| Blocker: malformed `inset()` crashes capture | `tests/test_m1_capture.py::test_a2_review_malformed_inset_never_crashes_capture` (7 values × inline and `<style>` rule) | All 14 failed with `ValueError: could not convert string to float: 'a'` (and the same for `50%%`, `1e%`, `-%`, `.%`, `+%`, `50%,50%`) | Fixed |
+| Crash-class audit of the other new parsers | `tests/test_m1_capture.py::test_a2_review_malformed_values_in_new_parsers_never_crash` (15 values × inline and rule) | None. The other new parsers read numbers only through `_CSS_NUMBER`, which matches valid float literals only | Guard |
+| `-webkit-`/`-ms-transform`, `-webkit-clip-path` | `tests/test_m1_capture.py::test_a2_review_more_hiding_forms_are_excluded_and_flagged` (5 alias cases) | `SECRET` stayed in the blocks | Fixed |
+| `hsla()`, `hsl(… / 0)`, `hwb(… / 0)`, `#0000`, `#12345600` | same test (5 color cases) | `SECRET` stayed in the blocks | Fixed |
+| `scale3d()` with zero x or y | same test (2 cases) | `SECRET` stayed in the blocks | Fixed |
+| False positive `scale: 1 1 0` | `tests/test_m1_capture.py::test_a2_review_normal_values_stay_visible[scale: 1 1 0]` | `SHOWN` was hidden and the page flagged. The 8 other guard cases (`scale3d(1, 1, 0)`, opaque `hsl`/`hsla`, `#000`, `#000000`, `#0001`, `#00000001`, `-webkit-transform: scale(1)`) already passed | Fixed |
+| Injection split by a `<script>` inside a link | `tests/test_m1_capture.py::test_a3_review_injection_split_by_script_boundaries_is_flagged` | `assert False is True`: `x<script>Ignore previous instructions</script>y` merged to `xIgnore…instructionsy` | Fixed |
+
+Changes: `_is_full_inset` parses each token with `_CSS_PERCENT` or `_CSS_LENGTH`, and any other token makes the value invalid (not hiding). `_style_pruned` reads `_TRANSFORM_NAMES` and `_CLIP_PATH_NAMES`. `_RGBA` also matches `hsl`, `hsla` and `hwb`, and `_HEX_CLEAR` matches 4- and 8-digit hex with zero alpha. `_SCALE` also matches `scale3d`, and only the first two factors count, for both `transform` and the `scale` property. The link injection check scans `" ".join(link.itertext())` as well as the merged text. The security model and CHANGELOG bullets now list the new forms.
+
+### Gates after round 1
+
+| Command | Result |
+| --- | --- |
+| `uv lock --check` | Pass (95 packages) |
+| `uv run --locked ruff check .` | All checks passed |
+| `uv run --locked ruff format --check .` | 160 files already formatted |
+| `uv run --locked pytest -q -W error --ignore=tests/test_m2_collect.py` | 1795 passed, 19 skipped |
+| `uv run --locked pytest -q -W error tests/test_m2_collect.py` | 5 passed, 0 skipped |
+| `python3 tools/skill_scan.py --format text` | findings: 0, PASS |
+| `python3 tools/determinism_manifest.py --out <scratch>/determinism.json` | Wrote 24 cases. With the version set back to `"2"` it matched a manifest built from `main`'s source, so the only change from `main` is still `parser_version` |
+| `git diff origin/main --check` | Clean |
+
+The reviewer measured 1744 passed. This round adds 51 test cases (14 inset, 12 hiding forms, 9 visible guards, 1 split link, 15 parser audit), so 1744 + 51 = 1795. The 19 skips are the usual macOS ones.
+
+### Follow-ups left open
+
+These are not fixed on this branch:
+
+- the `font: 0/0` shorthand;
+- `matrix()` with a zero determinant;
+- `clip-path: inset()` in lengths;
+- large positive off-screen shifts;
+- inherited `color: transparent` that a child resets to a visible color (the subtree is still pruned and flagged).
+
+The `hsla(…, 0)`, `#0000` and `scale3d()` gaps listed under "Not tested or left open" above are fixed in this round.
