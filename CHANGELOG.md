@@ -56,6 +56,7 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 
 ### Security
 
+- Upgraded the transitive `lxml-html-clean` from 0.4.6 to 0.4.7 for CVE-2026-141555 (GHSA-vfhw-gfwp-vxfj). The release is inside the 14-day `exclude-newer` cooldown, so `pyproject.toml` allows it with a per-package `exclude-newer-package` override, to be removed once 0.4.7 is older than 14 days.
 - MCP run IDs resolve only inside the profile runs folder. Explicit paths must be absolute and inside the home folder. Resource addresses must match exact patterns, so `..`, percent-encoding and symlinks are refused. Every result with captured content carries `_meta.untrusted` and `injection_suspected`, and page text is fenced. Messages are capped at 8 MiB.
 - Skills pre-approve only offline `eatlas` commands in `allowed-tools`. Collect, capture to a URL, export, setup, doctor, uninstall, file writes and the launchers still require approval.
 - `run.sh` now checks `uv tool dir --bin` exit status before using its output (L9). `run.ps1` trims the bin path and uses only `eatlas.exe` on Windows (L8).
