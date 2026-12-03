@@ -1120,3 +1120,39 @@ def test_b1_to_b4_mcp_check_matches_the_cli(
         "quote_mismatch",
         "quote_mismatch",
     ]
+
+
+# --- Bug hunt review round 1 (B2 HTML terminators, B3 marks, B4 scripts) ---
+
+CURES = "The drug cures cancer"
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        f'{REAL} x <? a > "{CURES}" [S1#B1] ?>',
+        f'{REAL} x <![CDATA[ a > "{CURES}" [S1#B1] ]]>',
+        f'{REAL} x <!X a > "{CURES}" [S1#B1] >',
+        f'{REAL} x <!-- a --!> "{CURES}" [S1#B1] -->',
+        f'{REAL}\n\n<? a >\n"{CURES}" [S1#B1]\n?>',
+        f'{REAL}\n\n<![CDATA[ a >\n"{CURES}" [S1#B1]\n]]>',
+        f'{REAL}\n\n<!-- a --!>\n"{CURES}" [S1#B1]\n-->',
+    ],
+    ids=[
+        "inline-pi",
+        "inline-cdata",
+        "inline-declaration",
+        "inline-comment-bang",
+        "block-pi",
+        "block-cdata",
+        "block-comment-bang",
+    ],
+)
+def test_b2_html_constructs_end_where_browsers_end_them(
+    tmp_path: Path, report: str
+) -> None:
+    run = capture_text(tmp_path, SAFE)
+
+    result = check_report(run, report + "\n", expected_exit=4)
+
+    assert FABRICATED in statuses(result)

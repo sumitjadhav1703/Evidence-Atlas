@@ -142,6 +142,28 @@ class _Reference:
     quote: str | None = None
 
 
+def _html_end(text: str, start: int, end: int) -> int:
+    """Return where a browser ends the HTML construct CommonMark matched.
+
+    HTML parsers end a processing instruction, CDATA section or declaration
+    at its first ``>``, and a comment at its first ``-->`` or ``--!>``, so
+    text after that is visible even when CommonMark's terminator comes later.
+    """
+    if text.startswith("<!--", start):
+        if text.startswith(("<!-->", "<!--->"), start):
+            return text.index(">", start) + 1
+        stops = [
+            found + len(mark)
+            for mark in ("-->", "--!>")
+            if (found := text.find(mark, start + 4, end)) >= 0
+        ]
+        return min(stops, default=end)
+    if text.startswith(("<?", "<!"), start):
+        found = text.find(">", start, end)
+        return end if found < 0 else found + 1
+    return end
+
+
 def _record(name: str, rule):
     """Wrap an inline rule so it reports the literal span it consumed.
 
@@ -163,7 +185,7 @@ def _record(name: str, rule):
                 literals[1].append((start, state.pos))
         elif name == "html_inline":
             if not _FILTERED_TAG.match(state.src, start):
-                literals[1].append((start, state.pos))
+                literals[1].append((start, _html_end(state.src, start, state.pos)))
         elif name == "autolink":
             literals[1].append((start, state.pos))
         else:
@@ -288,8 +310,9 @@ def _html_tags(text: str, start: int, end: int):
         if match is None or _FILTERED_TAG.match(text, position):
             position += 1
             continue
-        yield position, match.end()
-        position = match.end()
+        # Text after a construct's browser end is visible and scanned again.
+        position = _html_end(text, position, match.end())
+        yield match.start(), position
 
 
 def _literal_ranges(report: str):
