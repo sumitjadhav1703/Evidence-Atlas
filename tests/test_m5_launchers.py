@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
     "project"
 ]["version"]
-SCRIPTS = ROOT / "plugins" / "evidence-atlas" / "skills" / "evidence-atlas" / "scripts"
+SCRIPTS = ROOT / "skills" / "evidence-atlas" / "scripts"
 POSIX = pytest.mark.skipif(os.name == "nt", reason="POSIX launcher")
 POWERSHELL = shutil.which("pwsh") or shutil.which("powershell")
 

@@ -14,7 +14,7 @@ This is the index of the project's documentation. The [README](../README.md) is 
 
 **AI coding agents**
 
-1. [AGENTS.md](../AGENTS.md): repository rules and commands.
+1. [docs/dev/contributor-rules.md](dev/contributor-rules.md): repository rules and commands.
 2. This page.
 3. [docs/architecture.md](architecture.md).
 4. [docs/data-flow.md](data-flow.md).
@@ -35,7 +35,7 @@ Check [docs/todo.md](todo.md) before starting audit work, to see which tasks own
 | Document | Purpose | Who reads it |
 | --- | --- | --- |
 | [README.md](../README.md) | What the tool does, install, quick start, supported agents. Also the PyPI page, so it uses absolute links only. | Users |
-| [AGENTS.md](../AGENTS.md) | Rules and commands for coding agents. | AI agents, reviewers |
+| [dev/contributor-rules.md](dev/contributor-rules.md) | Rules and commands for coding agents. It is not called `AGENTS.md` because the repository root is also the plugin.  | AI agents, reviewers |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | Workflow, checks and pull request checklist. | Contributors |
 | [SECURITY.md](../SECURITY.md) | How to report a vulnerability, supported versions. | Security reporters, users |
 | [CHANGELOG.md](../CHANGELOG.md) | User-visible changes per version. | Users, maintainers |
@@ -60,8 +60,8 @@ Check [docs/todo.md](todo.md) before starting audit work, to see which tasks own
 | [docs/audit/bug-hunt-2026-12.md](audit/bug-hunt-2026-12.md) | Second line-by-line bug hunt on `main` after Waves 1–5: 25 reproduced findings, not yet fixed. | Contributors fixing bugs, maintainers |
 | [docs/evidence/README.md](evidence/README.md) | Index of the evidence records for each milestone and PR. | Reviewers, maintainers |
 | [bench/README.md](../bench/README.md) | Benchmark method, commands and results. | Contributors, users checking claims |
-| [plugins/evidence-atlas/skills/evidence-atlas/SKILL.md](../plugins/evidence-atlas/skills/evidence-atlas/SKILL.md) | Skill: capture, check citations and export. References: [errors.md](../plugins/evidence-atlas/skills/evidence-atlas/references/errors.md), [schema.md](../plugins/evidence-atlas/skills/evidence-atlas/references/schema.md). | Agents using the tool, skill authors |
-| [plugins/evidence-atlas/skills/eatlas-research/SKILL.md](../plugins/evidence-atlas/skills/eatlas-research/SKILL.md) | Skill: collect sources for a topic on explicit request. References: [workflow.md](../plugins/evidence-atlas/skills/eatlas-research/references/workflow.md), [source-selection.md](../plugins/evidence-atlas/skills/eatlas-research/references/source-selection.md). | Agents using the tool, skill authors |
+| [skills/evidence-atlas/SKILL.md](../skills/evidence-atlas/SKILL.md) | Skill: capture, check citations and export. References: [errors.md](../skills/evidence-atlas/references/errors.md), [schema.md](../skills/evidence-atlas/references/schema.md). | Agents using the tool, skill authors |
+| [skills/eatlas-research/SKILL.md](../skills/eatlas-research/SKILL.md) | Skill: collect sources for a topic on explicit request. References: [workflow.md](../skills/eatlas-research/references/workflow.md), [source-selection.md](../skills/eatlas-research/references/source-selection.md). | Agents using the tool, skill authors |
 | [tests/fixtures/m1/README.md](../tests/fixtures/m1/README.md), [tests/fixtures/schemas/README.md](../tests/fixtures/schemas/README.md) | What the test fixtures contain and where they come from. | Contributors writing tests |
 
 The skill files are bundled into the wheel byte for byte and checked by `tools/skill_scan.py`. Edit them as product code, not as documentation.
@@ -72,5 +72,5 @@ The skill files are bundled into the wheel byte for byte and checked by `tools/s
 - Update the affected docs in the same pull request as any change to behavior, CLI or MCP contracts, or architecture. [docs/todo.md](todo.md#documentation-rule-applies-to-every-task-pr) lists which doc covers what.
 - Never describe Wave 6–8 work or unmerged work as current. Put it in [docs/roadmap.md](roadmap.md), or label it "Planned".
 - Evidence records under [docs/evidence/](evidence/README.md) are historical. Do not rewrite them to match later code; add a new note instead.
-- Do not copy policy from AGENTS.md, CONTRIBUTING.md or SECURITY.md into other pages. Link to it.
+- Do not copy policy from docs/dev/contributor-rules.md, CONTRIBUTING.md or SECURITY.md into other pages. Link to it.
 - Docs must pass `tests/test_docs_links.py` (every relative link and heading anchor resolves), `tests/test_repo_docs.py`, `uv run --locked ruff check .`, the full pytest suite and `python3 tools/skill_scan.py --format text`.

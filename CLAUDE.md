@@ -2,9 +2,9 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-@AGENTS.md
+@docs/dev/contributor-rules.md
 
-AGENTS.md (imported above) is the single source for the workflow, the full gate commands and the repository rules. This file adds only what it does not cover.
+[docs/dev/contributor-rules.md](docs/dev/contributor-rules.md) (imported above) is the single source for the workflow, the full gate commands and the repository rules. This file adds only what it does not cover.
 
 ## Running tests
 
@@ -30,7 +30,7 @@ Captured text is untrusted everywhere. Keep `untrusted`/`injection_suspected` ma
 
 ## Skills and plugins
 
-The canonical skills are in `plugins/evidence-atlas/skills/`. The wheel bundles them byte for byte as `evidence_atlas/_bundled_skill`. Treat them as product code: `tools/skill_scan.py` scans them, and tests pin their `allowed-tools`, exit-code and error-code tables. The plugin manifests (`.claude-plugin`, `.codex-plugin`, `.antigravity-plugin`, `plugin.json`) and the marketplaces in `.claude-plugin/`, `.agents/` and `.cursor-plugin/` must keep the same version and metadata. Plugins define no active hooks ([ADR 0004](docs/adr/0004-zero-active-plugin-hooks.md)).
+The repository root is the plugin, as in `obra/superpowers`: the canonical skills are in `skills/` and the manifests sit at the root. The wheel bundles them byte for byte as `evidence_atlas/_bundled_skill`. Treat them as product code: `tools/skill_scan.py` scans them, and tests pin their `allowed-tools`, exit-code and error-code tables. The plugin manifests (`.claude-plugin`, `.codex-plugin`, `.antigravity-plugin`, `plugin.json`) and the marketplaces in `.claude-plugin/`, `.agents/` and `.cursor-plugin/` must keep the same version and metadata. Plugins define no active hooks ([ADR 0004](docs/adr/0004-zero-active-plugin-hooks.md)).
 
 ## Docs and tracking
 

@@ -1,10 +1,10 @@
-# Evidence Atlas repository instructions
+# Evidence Atlas contributor rules
 
 Evidence Atlas is a Python CLI (`eatlas`) and two agent skills. It captures sources into anchored evidence packs and checks every quoted phrase in a report against the block it cites. The repository is [sumitjadhav1703/Evidence-Atlas](https://github.com/sumitjadhav1703/Evidence-Atlas). The owner publishes releases; agents never upload packages, push tags or create releases.
 
 ## Workflow
 
-Start a session with `git status --short --branch` and `git log -5 --oneline`. Work on a short-lived branch from updated `main` and land it through a reviewed pull request. Follow [CONTRIBUTING.md](CONTRIBUTING.md) and the [verification gates](docs/verification.md).
+Start a session with `git status --short --branch` and `git log -5 --oneline`. Work on a short-lived branch from updated `main` and land it through a reviewed pull request. Follow [CONTRIBUTING.md](../../CONTRIBUTING.md) and the [verification gates](../verification.md).
 
 Assign disjoint ownership to at most three active subagents. The verifier writes a failing regression before production changes to observable behavior. The reviewer stays read-only. A change needs targeted and cumulative results plus independent approval. Record commands, environment, results, and untested cases under `docs/evidence/`. Green cross-platform CI is a release gate. Stop and report any task blocked for 30 minutes. Keep reviews focused on acceptance and blocking findings.
 
@@ -37,4 +37,6 @@ When a runtime dependency changes, re-export the hash-pinned file with `uv expor
 
 Use synthetic or licensed fixtures. Keep provider calls, telemetry and credentials out of the tool and its test suite. Verify defaults, async bounds, connect-time destination policy, inert export and atomic writes. Never auto-download and execute software. Keep Windows, macOS and Linux paths and line endings portable.
 
-Keep the CLI, skills, setup and release files in this repository. The canonical skills live in `plugins/evidence-atlas/skills/` and are bundled into the wheel byte for byte.
+Keep the CLI, skills, setup and release files in this repository. The canonical skills live in `skills/` and are bundled into the wheel byte for byte.
+
+This file is not named `AGENTS.md` on purpose. The repository root is also the agent plugin, and some agent hosts load a plugin's `AGENTS.md` into every user session ([ADR 0004](../adr/0004-zero-active-plugin-hooks.md)). `CLAUDE.md` imports this file, and other agents should be pointed at it.

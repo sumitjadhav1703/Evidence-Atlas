@@ -13,7 +13,14 @@ from click.testing import CliRunner
 from evidence_atlas.cli import main
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN = ROOT / "plugins" / "evidence-atlas"
+PLUGIN = ROOT
+# What a plugin install exposes; scanning PLUGIN itself would walk the whole repository.
+PLUGIN_FILES = (
+    ROOT / "skills",
+    ROOT / ".claude-plugin",
+    ROOT / ".codex-plugin",
+    ROOT / ".antigravity-plugin",
+)
 PROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
 VERSION = PROJECT["project"]["version"]
 # A version is digits, letters, dots, plus and hyphen, ending in a letter or digit.
@@ -23,7 +30,7 @@ TEXT_SUFFIXES = {".md", ".json", ".yaml", ".yml", ".sh", ".ps1", ".toml", ".txt"
 
 def text_files(*roots: Path):
     for root in roots:
-        for path in sorted(root.rglob("*")):
+        for path in [root] if root.is_file() else sorted(root.rglob("*")):
             if path.is_file() and path.suffix in TEXT_SUFFIXES:
                 yield path
 
@@ -67,7 +74,7 @@ def changelog_current_sections(text: str) -> str:
 
 def test_every_package_pin_in_skills_launchers_and_docs_matches():
     pins = {}
-    for path in text_files(PLUGIN, ROOT / "docs"):
+    for path in text_files(*PLUGIN_FILES, ROOT / "plugin.json", ROOT / "docs"):
         for found in PIN.findall(path.read_text(encoding="utf-8")):
             pins.setdefault(found, []).append(path.relative_to(ROOT).as_posix())
     for name in ("README.md", "CHANGELOG.md", "docs/dev/RELEASE.md"):
@@ -88,7 +95,7 @@ def test_every_package_pin_in_skills_launchers_and_docs_matches():
 
 def test_nothing_is_pinned_to_latest():
     for path in text_files(
-        PLUGIN, ROOT / ".claude-plugin", ROOT / ".agents", ROOT / ".github"
+        *PLUGIN_FILES, ROOT / "plugin.json", ROOT / ".agents", ROOT / ".github"
     ):
         assert "@latest" not in path.read_text(encoding="utf-8"), path
     for name in ("README.md", "pyproject.toml"):

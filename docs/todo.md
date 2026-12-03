@@ -98,7 +98,7 @@ These predate the audit. The full notes, with the exact commands and file paths,
 
 - [ ] **Demo GIF**: record a 20-second GIF of the caught-quote demo (`quote_mismatch` with exit code 4, then `verified` with exit code 0) with `bench/demo.py` and `bench/render_gif.py`, keep it under 300 KB, embed it in `README.md` and update `tests/test_distribution_readme.py`, which currently rejects a GIF in the README.
 - [ ] **Dependabot re-export**: Dependabot uv PRs update `uv.lock` but not `requirements-release.txt`, so each fails `tools/check_release_lock.py` until someone re-exports the file on the PR branch. A workflow could automate this.
-- [ ] **Plugin icon**: `claude plugin validate ./plugins/evidence-atlas` warns `ICON_MISSING`. Add a square PNG (512 to 2048 px, under 2 MB) at `plugins/evidence-atlas/.claude-plugin/icon.png` before submitting to a plugin directory.
+- [ ] **Plugin icon**: `claude plugin validate .` warns `ICON_MISSING`. Add a square PNG (512 to 2048 px, under 2 MB) at `.claude-plugin/icon.png` before submitting to a plugin directory.
 
 ## Code and doc mismatches found while writing the handbook
 

@@ -1,6 +1,6 @@
 # Evidence records
 
-[AGENTS.md](../../AGENTS.md) requires every change to record its commands, environment, results and untested cases in this folder. Each note describes the branch it was written on, at the time it was written. Historical notes are never rewritten to match later code; read the code on `main`, or the handbook in [docs/README.md](../README.md), for current behavior.
+[the contributor rules](../dev/contributor-rules.md) requires every change to record its commands, environment, results and untested cases in this folder. Each note describes the branch it was written on, at the time it was written. Historical notes are never rewritten to match later code; read the code on `main`, or the handbook in [docs/README.md](../README.md), for current behavior.
 
 "Historical" means the note is a closed record of one milestone or pull request. "Living" means the file is updated as work continues.
 
@@ -40,6 +40,7 @@
 | [bughunt-check.md](bughunt-check.md) | Bug hunt B1–B6: citation checks mask only parsed literals, read every visible quotation mark, match at word boundaries, keep superscripts distinct (parser version 3) and strip container prefixes. | Branched from `e02b733` | Historical |
 | [bughunt-check.md](bughunt-check.md) | Bug hunt B1–B6 and review round 1: citation checks mask only parsed literals and end HTML constructs where browsers do, read entity, fullwidth, guillemet, corner-bracket and escaped quotation marks, match at word boundaries in spaced scripts, keep superscripts distinct (parser version 3) and strip container prefixes. | Branched from `e02b733` | Historical |
 | [release-prep.md](release-prep.md) | Release prep before 0.1.0: Python 3.14 support, 0.1.0 changelog, local-state guards, the determinism gate (audit A1-3) and CodeQL alerts #1 and #2. | Branched from `93faf33` | Historical |
+| [root-plugin-layout.md](root-plugin-layout.md) | Roadmap 7.1: the repository root is the plugin (superpowers layout), contributor rules moved out of `AGENTS.md`, shorter README; host checks for Claude Code, Codex and Antigravity. | Stacked on `fix/release-prep` | Historical |
 
 PR numbers for the wave notes come from the merge commits on `main` (`git log --oneline`). Progress across the audit is summarized in [docs/todo.md](../todo.md).
 

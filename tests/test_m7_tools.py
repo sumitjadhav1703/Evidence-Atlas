@@ -56,11 +56,7 @@ def test_install_smoke_real_wheel_metadata_matches_pyproject(smoke, tmp_path):
     version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
         "project"
     ]["version"]
-    skills = [
-        p
-        for p in (ROOT / "plugins" / "evidence-atlas" / "skills").rglob("*")
-        if p.is_file()
-    ]
+    skills = [p for p in (ROOT / "skills").rglob("*") if p.is_file()]
     wheel = synthetic_wheel(tmp_path / "w.whl", version, len(skills))
     assert smoke.wheel_version(wheel) == version
     assert smoke.bundled_skill_count(wheel) == len(skills)

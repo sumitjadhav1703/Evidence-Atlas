@@ -9,7 +9,7 @@
   "plugins": [
     {
       "name": "evidence-atlas",
-      "source": "plugins/evidence-atlas",
+      "source": "./",
       "description": "Capture evidence packs and check report citations against source text.",
       "version": "0.1.0",
       "author": {

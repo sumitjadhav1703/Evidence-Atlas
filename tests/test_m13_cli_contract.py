@@ -843,15 +843,9 @@ def test_manifest_warnings_list_style_scan_capped(tmp_path):
 
 
 def test_skill_schema_reference_does_not_bind_the_cursor_to_the_budget():
-    text = (
-        ROOT
-        / "plugins"
-        / "evidence-atlas"
-        / "skills"
-        / "evidence-atlas"
-        / "references"
-        / "schema.md"
-    ).read_text(encoding="utf-8")
+    text = (ROOT / "skills" / "evidence-atlas" / "references" / "schema.md").read_text(
+        encoding="utf-8"
+    )
     assert "token budget when continuing" not in text
     assert "--max-tokens" in text
 

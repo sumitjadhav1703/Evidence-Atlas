@@ -73,6 +73,7 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 
 ### Changed
 
+- The repository root is now the agent plugin, as in `obra/superpowers`: `skills/` and the plugin manifests moved out of `plugins/evidence-atlas/`, and every marketplace points at `./`. Antigravity, Kiro and Devin install from the bare repository. The wheel's bundled skills are byte-identical. The contributor rules moved from `AGENTS.md` to `docs/dev/contributor-rules.md`, because some hosts load a plugin's `AGENTS.md` into user sessions. The README is shorter, the per-agent table moved to `docs/agents.md` and the local-wheel steps to `docs/development.md`.
 - The repository is now `sumitjadhav1703/Evidence-Atlas`. Package metadata, plugin manifests and documentation use the new name.
 - `eatlas-research` gains the launcher fallback, a `collect --dry-run` preview step, `cite`, `--fuzzy`, `check -` and the full exit-code table 0–6.
 - All plugin manifests carry the same publisher metadata and version. The Antigravity manifest adds three suggested prompts. `skills/evidence-atlas/agents/openai.yaml` is new.

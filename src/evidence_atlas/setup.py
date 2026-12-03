@@ -211,7 +211,7 @@ def bundle_files() -> dict[Path, bytes]:
     # Installers may hardlink wheel assets to their cache. Only this read-only
     # bundle can share an inode. Profile destinations still use strict checks.
     from_wheel = packaged.exists() or packaged.is_symlink()
-    tree = packaged if from_wheel else (module.parents[1] / "plugins" / _APP / "skills")
+    tree = packaged if from_wheel else (module.parents[1] / "skills")
     tree = directory_path(tree)
     assets = {}
     for skill in _SKILLS:

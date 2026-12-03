@@ -43,7 +43,8 @@ SDIST_REQUIRED = (
     "src/evidence_atlas/__init__.py",
     "src/evidence_atlas/cli.py",
     "schemas/manifest.schema.json",
-    "plugins/evidence-atlas/plugin.json",
+    "plugin.json",
+    "skills/evidence-atlas/SKILL.md",
     "tests/test_m5_release.py",
 )
 # Local state that must never ship. Matched against each path component or the whole path.
@@ -84,7 +85,7 @@ def expected_wheel_files(root: Path) -> dict[str, Path]:
     for source, target in (
         (root / "schemas", "evidence_atlas/schemas"),
         (
-            root / "plugins" / "evidence-atlas" / "skills",
+            root / "skills",
             "evidence_atlas/_bundled_skill",
         ),
     ):

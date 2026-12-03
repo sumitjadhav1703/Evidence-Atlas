@@ -7,7 +7,7 @@
   "plugins": [
     {
       "name": "evidence-atlas",
-      "source": "./plugins/evidence-atlas"
+      "source": "./"
     }
   ]
 }

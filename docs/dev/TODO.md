@@ -14,4 +14,4 @@ Dependabot updates `uv.lock` but not the hash-pinned `requirements-release.txt`,
 
 ## Add a plugin listing icon
 
-`claude plugin validate ./plugins/evidence-atlas` warns `ICON_MISSING`. Add a square PNG (512 to 2048 px, under 2 MB) at `plugins/evidence-atlas/.claude-plugin/icon.png` before submitting to a plugin directory. The first icon saved there becomes the listing icon permanently.
+`claude plugin validate .` warns `ICON_MISSING`. Add a square PNG (512 to 2048 px, under 2 MB) at `.claude-plugin/icon.png` before submitting to a plugin directory. The first icon saved there becomes the listing icon permanently.

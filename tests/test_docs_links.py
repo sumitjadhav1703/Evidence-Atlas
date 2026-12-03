@@ -81,7 +81,7 @@ FILES = markdown_files()
 
 def test_there_are_documents_to_check():
     names = {path.relative_to(ROOT).as_posix() for path in FILES}
-    assert {"README.md", "AGENTS.md", "CONTRIBUTING.md"} <= names
+    assert {"README.md", "docs/dev/contributor-rules.md", "CONTRIBUTING.md"} <= names
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda p: p.relative_to(ROOT).as_posix())
