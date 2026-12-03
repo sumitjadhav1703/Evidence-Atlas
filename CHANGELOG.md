@@ -107,7 +107,6 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 
 ### Changed
 
-- `capture.PARSER_VERSION` is now `"3"`, because the superscript and subscript mapping (B5) changes block hashes.
 - `eatlas-research` gains the launcher fallback, a `collect --dry-run` preview step, `cite`, `--fuzzy`, `check -` and the full exit-code table 0–6.
 - All plugin manifests carry the same publisher metadata and version. The Antigravity manifest adds three suggested prompts. `skills/evidence-atlas/agents/openai.yaml` is new.
 - **Breaking for machine callers:**
@@ -117,7 +116,7 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 - Performance improvements with byte-identical output. A 500 KB HTML capture takes 0.095 s in process instead of 0.181 s, and 0.264 s through the CLI instead of 0.357 s. Verifying 50 quotes against 24,000 blocks takes 4 ms instead of 74 ms, and fuzzy suggestions are about 3× faster. A robots.txt check against 20,000 literal rules takes 1.2 µs per URL instead of 559 µs. DOCX export uses a single-pass ZIP writer. Private crawl observation files are written as compact JSON, and existing indented staging files still resume.
 - Runtime dependencies are declared as ranges from the locked version up to the next major version (next minor for 0.x). Exact versions and hashes stay in `uv.lock` and `requirements-release.txt`.
 - CI cancels superseded pull request runs, caches uv keyed on `uv.lock`, runs ruff once in a separate `lint` job, and retries the dependency audit only when it was unavailable. Dependabot groups minor and patch updates.
-- `parser_version` is now `"3"` (`capture.PARSER_VERSION`), because the HTML capture fixes A1, A2, A3 and A8 change which blocks and links some pages produce. Recapture a page to get the new blocks; existing packs keep their recorded version.
+- `parser_version` is now `"3"` (`capture.PARSER_VERSION`), because the HTML capture fixes A1, A2, A3 and A8 change which blocks and links some pages produce. Recapture a page to get the new blocks; existing packs keep their recorded version. The B5 superscript and subscript mapping in `normalize_text` also changes block hashes for blocks that contain those characters.
 
 ## [0.1.0] - 2026-11-29
 
