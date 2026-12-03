@@ -17,9 +17,9 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 ### Fixed
 
 - **`check`, audit B1:** a backtick inside an autolink, HTML tag, link destination or another table cell no longer hides a visible quote. Inline literals now come from markdown-it's own parse (CommonMark with GFM tables).
-- **`check`, audit B2:** a `<!--` that renders as text no longer masks the report up to a later `-->`. Only comments markdown-it parses as HTML are masked.
-- **`check`, audit B3:** quotation marks written as character references (`&quot;`, `&#34;`, `&ldquo;`), fullwidth `＂`, Swedish `”…”`, guillemets and backslash-escaped `\"…\"` directly before an anchor are checked as quotes. A closing mark before an anchor with no opening mark fails the check.
-- **`check` and `cite`, audit B4:** a quote must match at word boundaries, so `"safe for adults."` no longer verifies against "unsafe for adults.". Every occurrence in the block is tried.
+- **`check`, audit B2:** a `<!--` that renders as text no longer masks the report up to a later `-->`. Only comments markdown-it parses as HTML are masked, and comments, processing instructions, CDATA sections and declarations end where browsers end them (`-->` or `--!>`, or the first `>`).
+- **`check`, audit B3:** quotation marks written as character references (`&quot;`, `&#34;`, `&ldquo;`), fullwidth `＂`, guillemets `«…»` and `‹…›` in either direction, corner brackets `「…」` and `『…』`, `❝…❞`, Swedish `”…”` and backslash-escaped `\"…\"` before an anchor are checked as quotes. A closing mark before an anchor with no opening mark fails the check.
+- **`check` and `cite`, audit B4:** a quote must match at word boundaries, so `"safe for adults."` no longer verifies against "unsafe for adults.". Every occurrence in the block is tried. Scripts written without spaces between words (Chinese, Japanese, Thai and others) are exempt.
 - **Normalization, audit B5:** superscripts and subscripts map to `^x` and `_x` before NFKC, so `10²` no longer equals `102`. Block hashes change for text that contains them.
 - **`check`, audit B6:** a verbatim quote wrapped across `> ` block-quote lines or list indentation verifies.
 - **`export`:** piped or redirected `export --to md|json` writes the content instead of JSON metadata. With `--json` it returns `{path, kind, bytes}`.
