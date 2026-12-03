@@ -24,8 +24,8 @@ Branch `fix/release-prep`, from `main` at `93faf33`, 2026-12-03. macOS arm64, uv
 | Same, with the fix | passed |
 | `UV_PROJECT_ENVIRONMENT=<scratch> uv run --locked --python 3.14 pytest -q -W error` | 1940 passed, 20 skipped, 1 failed (the new test's cache name, fixed after this run) |
 | `python3 tools/check_release_lock.py` | OK, 36 pins |
-
-The full 3.13 gate results are in the pull request.
+| `uv run --locked pytest -q -W error` (3.13.14) | 1942 passed, 20 skipped |
+| `python3 tools/skill_scan.py --format text` | PASS |
 
 ## Not tested here
 
