@@ -1055,3 +1055,68 @@ def test_b5_superscript_number_does_not_verify_a_different_number(
 
     assert [item["status"] for item in bad["checks"]] == ["quote_mismatch"]
     assert [item["status"] for item in good["checks"]] == ["verified"]
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        '> "The drug is safe for\n> adults and children." [S1#B1]',
+        '> > "The drug is safe for\n> > adults and children." [S1#B1]',
+        '> - "The drug is safe for\n>   adults and children." [S1#B1]',
+        '1. "The drug is safe for\n   adults and children." [S1#B1]',
+        '> "The drug is safe for\nadults and children." [S1#B1]',
+        '> "The drug is safe for adults and children."\n> [S1#B1]',
+    ],
+    ids=["blockquote", "nested", "list-in-quote", "list", "lazy", "anchor-next"],
+)
+def test_b6_quote_wrapped_across_container_lines_verifies(
+    tmp_path: Path, report: str
+) -> None:
+    run = capture_text(tmp_path, "The drug is safe for adults and children.\n")
+
+    result = check_report(run, report + "\n")
+
+    assert [item["status"] for item in result["checks"]] == ["verified"]
+    assert ">" not in result["checks"][0]["quote"]
+
+
+def test_b6_container_marker_inside_the_quote_text_still_counts(
+    tmp_path: Path,
+) -> None:
+    run = capture_text(tmp_path, "The drug is safe for adults and children.\n")
+
+    result = check_report(
+        run,
+        '> "The drug is safe > for adults and children." [S1#B1]\n',
+        expected_exit=4,
+    )
+
+    assert [item["status"] for item in result["checks"]] == ["quote_mismatch"]
+
+
+def test_b1_to_b4_mcp_check_matches_the_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from evidence_atlas import mcp_server
+
+    # The MCP server accepts a run path only inside the home folder.
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(tmp_path))
+    run = capture_text(tmp_path, "The drug is unsafe for adults.\n")
+    report = (
+        '"unsafe for adults." [S1#B1] "safe for adults." [S1#B1] '
+        "<https://x.test/`> &quot;The drug cures cancer&quot; [S1#B1] `\n"
+    )
+
+    cli = check_report(run, report, expected_exit=4)
+    mcp = mcp_server.call_tool(
+        "eatlas_check", {"run": str(run), "report_markdown": report}
+    )
+
+    assert mcp["isError"] is False, mcp
+    assert mcp["structuredContent"]["checks"] == cli["checks"]
+    assert [item["status"] for item in cli["checks"]] == [
+        "verified",
+        "quote_mismatch",
+        "quote_mismatch",
+    ]

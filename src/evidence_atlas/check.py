@@ -209,7 +209,9 @@ def _content_map(text: str, offsets: list[int], token, cell_from: int | None):
     """Map an inline token's content offsets to report offsets.
 
     Returns sorted (content offset, report offset) breakpoints, between which
-    both advance together, or None when the content cannot be placed.
+    both advance together, and the container prefixes (block quote markers,
+    list indentation) of continuation lines, or None when the content cannot
+    be placed.
     """
     content = token.content
     first = token.map[0]
@@ -225,23 +227,33 @@ def _content_map(text: str, offsets: list[int], token, cell_from: int | None):
             if char == "|":
                 found += 1
                 points.append((index, found + index))
-        return points
+        return points, []
     points = []
+    prefixes = []
     index = 0
+    row = first - 1
     for number, line in enumerate(content.split("\n")):
-        row = first + number
-        if row + 1 >= len(offsets):
-            return None
-        start = offsets[row]
-        located = _locate(text[start : offsets[row + 1]].rstrip("\n"), line)
+        row += 1
+        located = None
+        while row + 1 < len(offsets):
+            start = offsets[row]
+            raw = text[start : offsets[row + 1]].rstrip("\n")
+            located = _locate(raw, line)
+            # Trimming drops leading lines of Unicode whitespace, such as a
+            # no-break space, that CommonMark does not count as blank.
+            if located or number or raw.replace(">", "").strip():
+                break
+            row += 1
         if located is None:
             return None
         at, pad = located
+        if number and at:
+            prefixes.append((start, start + at))
         if pad:
             points.append((index, start + at))
         points.append((index + pad, start + at))
         index += len(line) + 1
-    return points
+    return points, prefixes
 
 
 def _place(points: list[tuple[int, int]], keys: list[int], offset: int) -> int:
@@ -289,7 +301,8 @@ def _literal_ranges(report: str):
     markdown-it parses it with GFM tables, so a backtick or ``<!--`` that a
     reader sees as text masks nothing. Raw HTML blocks keep their text
     visible; only their tags and comments are masked. Tags that GitHub's tag
-    filter shows as text are never masked.
+    filter shows as text are never masked. Container prefixes of a
+    paragraph's continuation lines get spaces (audit B6).
     """
     # markdown-it replaces NUL with U+FFFD; doing it first keeps offsets.
     text = report.replace("\0", "�")
@@ -313,10 +326,13 @@ def _literal_ranges(report: str):
             for start, end in _html_tags(text, offsets[first], offsets[last]):
                 yield start, end, "\0"
         elif token.type == "inline" and token.content:
-            points = _content_map(text, offsets, token, cell_from)
-            if points is None:
+            placed = _content_map(text, offsets, token, cell_from)
+            if placed is None:
                 # Unplaceable content is checked unmasked, which fails closed.
                 continue
+            points, prefixes = placed
+            for start, end in prefixes:
+                yield start, end, " "
             if in_cell:
                 row = points[-1][1] + len(token.content) - points[-1][0]
             spans: list[tuple[int, int]] = []
@@ -354,8 +370,9 @@ def _quote_marks(report: str):
                 yield match.start(), match.end(), mark
 
 
-def _prose(report: str) -> tuple[str, dict[int, int]]:
-    """Return the report as the quote scanner reads it, and where marks start.
+def _prose(report: str) -> tuple[str, dict[int, int], list[tuple[int, int]]]:
+    """Return the report as the quote scanner reads it, where marks start,
+    and the container prefixes that quote text leaves out.
 
     Literals become slot-for-slot placeholders, which keep columns intact and
     prevent artificial adjacency; block literals also end the prose section.
@@ -366,6 +383,7 @@ def _prose(report: str) -> tuple[str, dict[int, int]]:
         (start, end, marker * (end - start))
         for start, end, marker in _literal_ranges(report)
     ]
+    prefixes = sorted((start, end) for start, end, marker in edits if marker[0] == " ")
     edits.extend(
         (start, end, "\0" * (end - start - 1) + mark)
         for start, end, mark in _quote_marks(report)
@@ -381,7 +399,19 @@ def _prose(report: str) -> tuple[str, dict[int, int]]:
             starts[end - 1] = start
         offset = end
     parts.append(report[offset:])
-    return "".join(parts), starts
+    return "".join(parts), starts, prefixes
+
+
+def _excerpt(report: str, start: int, end: int, prefixes) -> str:
+    """Return quoted text without container prefixes or Markdown escapes."""
+    parts = []
+    index = bisect_right(prefixes, (start, start))
+    while index < len(prefixes) and prefixes[index][0] < end:
+        parts.append(report[start : prefixes[index][0]])
+        start = max(start, prefixes[index][1])
+        index += 1
+    parts.append(report[start:end])
+    return _ESCAPED_PUNCTUATION.sub(r"\1", "".join(parts))
 
 
 def _closing_mark(prose: str, start: int, bound: int) -> int | None:
@@ -395,7 +425,7 @@ def _closing_mark(prose: str, start: int, bound: int) -> int | None:
 
 
 def _references(report: str):
-    prose, starts = _prose(report)
+    prose, starts, prefixes = _prose(report)
     breaks = ((match.start(), match.end()) for match in _PROSE_BREAK.finditer(prose))
     section_start = 0
     for section_end, next_section in chain(breaks, ((len(report), len(report)),)):
@@ -430,21 +460,23 @@ def _references(report: str):
                 pending = None
             if kind == "quote":
                 end = starts.get(position - 1, position - 1) if closed else position
-                quote = _ESCAPED_PUNCTUATION.sub(r"\1", report[start + 1 : end])
+                quote = _excerpt(report, start + 1, end, prefixes)
                 pending = _Reference(starts.get(start, start), quote=quote)
                 linked = False
             elif pending:
                 yield _Reference(pending.offset, item["citation"][1:-1], pending.quote)
                 linked = True
             else:
-                yield _unparsed(prose, report, starts, start, previous_end, item)
+                yield _unparsed(
+                    prose, report, starts, prefixes, start, previous_end, item
+                )
             previous_end = position
         if pending and not linked:
             yield pending
         section_start = next_section
 
 
-def _unparsed(prose, report, starts, start, bound, item) -> "_Reference":
+def _unparsed(prose, report, starts, prefixes, start, bound, item) -> "_Reference":
     """Check an anchor that no parsed quote reaches (audit B3).
 
     A quotation mark the scanner does not open with (an escaped mark, ”…”,
@@ -468,7 +500,7 @@ def _unparsed(prose, report, starts, start, bound, item) -> "_Reference":
         if prose[close] == '"':
             return _Reference(start, anchor_id)
         return _Reference(end, anchor_id, "")
-    quote = _ESCAPED_PUNCTUATION.sub(r"\1", report[opener + 1 : end])
+    quote = _excerpt(report, opener + 1, end, prefixes)
     return _Reference(starts.get(opener, opener), anchor_id, quote)
 
 
