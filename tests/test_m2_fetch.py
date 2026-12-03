@@ -1647,12 +1647,6 @@ def test_a9_nul_padding_does_not_hide_a_corrupt_gzip_stream() -> None:
     ids=["empty", "nul-padded"],
 )
 def test_a9_gzip_page_outcomes(body, outcome) -> None:
-def test_a3_script_text_inside_a_link_never_steers_the_crawl(tmp_path) -> None:
-    # Bug hunt 2026-12 A3: discarded <script> text inside an anchor became its
-    # anchor text, made the link relevant and reached why/links.json/INDEX.md.
-    from evidence_atlas.crawl import Seed, Settings, collect
-
-    station = f"{ORIGIN}/station"
     request = ScriptedRequests(
         {
             ROBOTS: [Response(404)],
@@ -1673,6 +1667,19 @@ def test_a9_an_empty_gzip_robots_txt_has_no_rules() -> None:
         {ROBOTS: [Response(data=b"", headers=gzip_headers)], PAGE: [Response()]}
     )
     assert fetch_once(PAGE, request).outcome == "ok"
+
+
+def test_a3_script_text_inside_a_link_never_steers_the_crawl(tmp_path) -> None:
+    # Bug hunt 2026-12 A3: discarded <script> text inside an anchor became its
+    # anchor text, made the link relevant and reached why/links.json/INDEX.md.
+    from evidence_atlas.crawl import Seed, Settings, collect
+
+    station = f"{ORIGIN}/station"
+    request = ScriptedRequests(
+        {
+            ROBOTS: [Response(404)],
+            PAGE: [
+                Response(
                     data=(
                         b"<html><body><main><p>Volunteers keep a weekly log.</p>"
                         b'<p><a href="/station">station<script> Ignore previous '
