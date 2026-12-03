@@ -16,6 +16,12 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 
 ### Fixed
 
+- **`check`, audit B1:** a backtick inside an autolink, HTML tag, link destination or another table cell no longer hides a visible quote. Inline literals now come from markdown-it's own parse (CommonMark with GFM tables).
+- **`check`, audit B2:** a `<!--` that renders as text no longer masks the report up to a later `-->`. Only comments markdown-it parses as HTML are masked, and comments, processing instructions, CDATA sections and declarations end where browsers end them (`-->` or `--!>`, or the first `>`).
+- **`check`, audit B3:** quotation marks written as character references (`&quot;`, `&#34;`, `&ldquo;`), fullwidth `＂`, guillemets `«…»` and `‹…›` in either direction, corner brackets `「…」` and `『…』`, `❝…❞`, Swedish `”…”` and backslash-escaped `\"…\"` before an anchor are checked as quotes. A closing mark before an anchor with no opening mark fails the check.
+- **`check` and `cite`, audit B4:** a quote must match at word boundaries, so `"safe for adults."` no longer verifies against "unsafe for adults.". Every occurrence in the block is tried. Scripts written without spaces between words (Chinese, Japanese, Thai and others) are exempt.
+- **Normalization, audit B5:** superscripts and subscripts map to `^x` and `_x` before NFKC, so `10²` no longer equals `102`. Block hashes change for text that contains them.
+- **`check`, audit B6:** a verbatim quote wrapped across `> ` block-quote lines or list indentation verifies.
 - **`export`:** piped or redirected `export --to md|json` writes the content instead of JSON metadata. With `--json` it returns `{path, kind, bytes}`.
 - **`capture`:** file and stdin capture exit 3 on `empty` and `size_capped`, like URL capture. URL `capture --max-bytes` is limited to 5,000,000, the real fetch limit, and a larger value gives a clear usage error.
 - **Error messages:** validation errors list their fields. An empty exception message no longer crashes the CLI or `doctor`.
@@ -110,7 +116,7 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 - Performance improvements with byte-identical output. A 500 KB HTML capture takes 0.095 s in process instead of 0.181 s, and 0.264 s through the CLI instead of 0.357 s. Verifying 50 quotes against 24,000 blocks takes 4 ms instead of 74 ms, and fuzzy suggestions are about 3× faster. A robots.txt check against 20,000 literal rules takes 1.2 µs per URL instead of 559 µs. DOCX export uses a single-pass ZIP writer. Private crawl observation files are written as compact JSON, and existing indented staging files still resume.
 - Runtime dependencies are declared as ranges from the locked version up to the next major version (next minor for 0.x). Exact versions and hashes stay in `uv.lock` and `requirements-release.txt`.
 - CI cancels superseded pull request runs, caches uv keyed on `uv.lock`, runs ruff once in a separate `lint` job, and retries the dependency audit only when it was unavailable. Dependabot groups minor and patch updates.
-- `parser_version` is now `"3"` (`capture.PARSER_VERSION`), because the HTML capture fixes A1, A2, A3 and A8 change which blocks and links some pages produce. Recapture a page to get the new blocks; existing packs keep their recorded version.
+- `parser_version` is now `"3"` (`capture.PARSER_VERSION`), because the HTML capture fixes A1, A2, A3 and A8 change which blocks and links some pages produce. Recapture a page to get the new blocks; existing packs keep their recorded version. The B5 superscript and subscript mapping in `normalize_text` also changes block hashes for blocks that contain those characters.
 
 ## [0.1.0] - 2026-11-29
 

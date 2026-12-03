@@ -137,12 +137,22 @@ Raised by the independent reviews of tasks 4.2a and 4.2b (see [wave-4-task-2a.md
 
 ## Bug hunt, December 2026
 
-A second line-by-line review of `main` at `9b6c38c` found 25 reproduced defects: 6 high, 7 medium and 12 low. None is fixed yet. Each one has a trigger, the observed and expected results, and a suggested fix in [docs/audit/bug-hunt-2026-12.md](audit/bug-hunt-2026-12.md).
+A second line-by-line review of `main` at `9b6c38c` found 25 reproduced defects: 6 high, 7 medium and 12 low. Each one has a trigger, the observed and expected results, and a suggested fix in [docs/audit/bug-hunt-2026-12.md](audit/bug-hunt-2026-12.md). All 25 are fixed, test first, with an independent review, in PRs #33 to #38. [docs/dev/bugfix-workflow.md](dev/bugfix-workflow.md) has the tracker and the workflow used.
 
-The fixes are grouped by file, done in parallel and merged one at a time. [docs/dev/bugfix-workflow.md](dev/bugfix-workflow.md) has the tracker and explains how to resume after an interruption.
+- [x] **High, citation checks:** B1, B2, B3 and B4 (PR #38).
+- [x] **High, capture:** A1 and A3 (PR #37).
+- [x] **Medium:** A2 and A8 (#37), A4 and A7 (#35), A5 (#34), B5 and B6 (#38).
+- [x] **Low:** A6 and A10 (#34), A9 (#35), B7, C2, C5 and C6 (#36), C3, C4, C7 and C8 (#33).
+- [x] **Owner decisions:** B4 uses word boundaries, except in scripts written without spaces. B5 maps superscripts and subscripts inside `normalize_text`, and `PARSER_VERSION` is now "3". Both are recorded in [ADR 0002](adr/0002-deterministic-anchors-and-verification.md).
 
-- [ ] **High, citation checks:** B1 (hidden code spans), B2 (visible comment openers), B3 (unrecognized quotation marks) and B4 (quotes that start or end inside a word) each let a fabricated quote pass `eatlas check`.
-- [ ] **High, capture:** A1 (text in `noframes`, `noembed`, `datalist`, `video` and `audio`) and A3 (script text inside links steers the crawl).
-- [ ] **Medium:** A2, A4, A5, A7, A8, B5 and B6.
-- [ ] **Low:** A6, A9, A10, B7, C2, C3, C4, C5, C6, C7 and C8.
-- [ ] **Owner decisions:** B4 and B5 change the matching rules in [ADR 0002](adr/0002-deterministic-anchors-and-verification.md), and B5 changes anchor hashes.
+## Follow-ups from the bug-hunt fixes
+
+Found by the coders and reviewers while fixing the bug hunt. None blocks use. Each group's evidence note under [docs/evidence/](evidence/README.md) has the detail.
+
+- [ ] **Dependency cooldown override:** remove the `exclude-newer-package` entry for `lxml-html-clean` from `pyproject.toml` once 0.4.7 is older than 14 days (after 2026-12-10), then re-lock.
+- [ ] **CI load:** `ci.yml` runs the full matrix on every push to every branch as well as on pull requests, so a branch with an open PR queues each macOS job twice. Consider limiting `push` to `main`.
+- [ ] **Skill scanner:** `$s = irm …; iex $s` and the same split across statements are not caught. Launchers using `socat`, `telnet` or `openssl s_client` pass the network rule. An image whose first bytes match its extension is not checked past the signature.
+- [ ] **Capture CSS:** the `font: 0/0` shorthand, `matrix()` with a zero determinant, `inset()` given in lengths, large positive off-screen shifts, an unterminated `clip-path:inset(50%` and an inherited `color: transparent` that a child resets are not handled. `color-mix()` with a transparent operand hides as a false positive.
+- [ ] **Citation checks:** `<q>…</q>`, `‘…’`, `‚…‘` and `″…″` before an anchor are not checked as quotes. Nor are `*"quote"*` and link-definition titles. In scripts written without spaces, a quote can still cut a word (安全 inside 不安全), because telling those apart needs word segmentation. A Korean quote that drops a particle fails. `A » B » C [S1#B1]` breadcrumbs fail closed.
+- [ ] **Check speed:** `eatlas check` parses the report with markdown-it, which costs about 10 µs a byte on hostile input: 52.6 s for a 5 MiB crafted report, against 1.3 s before. Ordinary prose costs about 1.7 times as much as before.
+- [ ] **Uninstall:** `--purge` still removes an unreadable file inside an otherwise valid run, as before the fixes.

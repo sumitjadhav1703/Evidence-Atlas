@@ -27,6 +27,20 @@ _INVISIBLE = str.maketrans(
         + list(_TAGS)
     )
 )
+# NFKC folds superscripts and subscripts into plain characters, so 10² would
+# equal 102 (audit B5). Map them first to a caret or underscore form that
+# stays distinct: 10² is 10^2, H₂O is H_2O and m⁻¹ is m^-^1. Circled and
+# parenthesized digits keep folding: ③ labels an item and means 3.
+_SCRIPTS = str.maketrans(
+    {
+        code: ("^" if form.startswith("<super>") else "_")
+        + unicodedata.normalize("NFKC", chr(code))
+        for code in (0x00B2, 0x00B3, 0x00B9, *range(0x2070, 0x20A0))
+        if (form := unicodedata.decomposition(chr(code))).startswith(
+            ("<super>", "<sub>")
+        )
+    }
+)
 # Tag characters U+E0020 to U+E007E mirror printable ASCII and can smuggle
 # hidden text. Decode them for injection scanning only.
 _REVEAL_TAGS = str.maketrans(
@@ -71,7 +85,7 @@ def normalize_text(text: str) -> str:
         return " ".join(text.split())
     # Drop invisible characters before NFKC so a removed joiner cannot block
     # composition, and again after in case compatibility mapping yields one.
-    folded = _visible(unicodedata.normalize("NFKC", _visible(text)))
+    folded = _visible(unicodedata.normalize("NFKC", _visible(text).translate(_SCRIPTS)))
     return " ".join(folded.translate(_PUNCTUATION).split())
 
 

@@ -37,6 +37,8 @@
 | [bughunt-collection.md](bughunt-collection.md) | Bug hunt 2026-12, collection: robots.txt group bleed and spaces (A4), `same-origin` HTTPS upgrade (A7), empty and NUL-padded gzip bodies (A9). | Branched from `e02b733` | Historical |
 | [bughunt-mcp-cli-profile.md](bughunt-mcp-cli-profile.md) | Bug hunt 2026-12 group G4: MCP whole-number integers (C2), `prompts/get` arguments (C5), CLI JSON with lone surrogates (C6), unreadable run folders in `doctor` and `uninstall` (B7). | Branched from `e02b733` | Historical |
 | [bughunt-capture.md](bughunt-capture.md) | Bug hunt 2026-12 group G5, HTML capture fixes A1, A2, A3 and A8. | Branched from `e02b733` | Historical |
+| [bughunt-check.md](bughunt-check.md) | Bug hunt B1–B6: citation checks mask only parsed literals, read every visible quotation mark, match at word boundaries, keep superscripts distinct (parser version 3) and strip container prefixes. | Branched from `e02b733` | Historical |
+| [bughunt-check.md](bughunt-check.md) | Bug hunt B1–B6 and review round 1: citation checks mask only parsed literals and end HTML constructs where browsers do, read entity, fullwidth, guillemet, corner-bracket and escaped quotation marks, match at word boundaries in spaced scripts, keep superscripts distinct (parser version 3) and strip container prefixes. | Branched from `e02b733` | Historical |
 
 PR numbers for the wave notes come from the merge commits on `main` (`git log --oneline`). Progress across the audit is summarized in [docs/todo.md](../todo.md).
 

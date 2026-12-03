@@ -244,7 +244,7 @@ Plain-text `show` prints escaped text inside the same fences as `read`. Other fi
 | `--fuzzy` | float range (0, 1] | off | Minimum similarity for approximate suggestions. `nan` is an `INVALID_ARGUMENTS` usage error naming `--fuzzy`, as in MCP. Suggestions search whole blocks around words shared with the quote, with windows one word shorter than, equal to and one word longer than the quote. Bounds: quotes up to 160 normalized characters and 64 blocks per quote, with a character-based work budget per quote and per report (see [data flow](data-flow.md)); once the report budget is spent, later quotes get no approximate suggestion. Suggestions never change a status. |
 | `--json` | flag | off | Machine mode. |
 
-The checker finds anchors such as `[S3#B12]` and quotes in `"..."`, `“...”` or `„...“` style. A quote binds to the anchor that follows it, with only whitespace or `.,;:()`, en or em dashes, or hyphens between them. Code spans, code blocks and HTML comments are ignored. Quotes and block text are compared after Unicode NFKC normalization, removal of invisible format characters, folding of curly quotes and dashes, and whitespace collapsing (`anchors.normalize_text`).
+The checker finds anchors such as `[S3#B12]` and quotes in `"..."`, `“...”`, `„...“`, `«...»`, `»...«`, `‹...›`, `「...」`, `『...』` or `❝...❞` style, including quotation marks written as character references (`&quot;`, `&ldquo;`) or fullwidth `＂`. A quote binds to the anchor that follows it, with only whitespace or `.,;:()`, en or em dashes, or hyphens between them. A phrase closed by another mark just before an anchor (`\"…\"`, `”…”`) is checked as that anchor's quote; such a closing mark with no opening mark fails with an empty quote. Code spans, code blocks, raw HTML tags and comments, autolinks and link destinations are ignored as markdown-it (CommonMark with GFM tables) parses them; a backtick or `<!--` that renders as text hides nothing. Block-quote markers and list indentation on wrapped lines are left out of a quote. Quotes and block text are compared after superscripts and subscripts are mapped to `^x` and `_x`, Unicode NFKC normalization, removal of invisible format characters, folding of curly quotes and dashes, and whitespace collapsing (`anchors.normalize_text`). A quote must match at word boundaries: `"safe"` does not match inside "unsafe". Scripts written without spaces between words (Chinese, Japanese, Thai and others) are exempt.
 
 JSON result:
 
@@ -256,7 +256,7 @@ JSON result:
 | `checks[].line`, `checks[].column` | integer | 1-based position of the quote or anchor. |
 | `checks[].anchor` | string or null | The cited anchor without brackets. |
 | `checks[].quote` | string or null | The quoted text, with Markdown backslash escapes removed. |
-| `checks[].suggested_anchor` | string or null | The first block that contains the quote exactly, for a failed check. |
+| `checks[].suggested_anchor` | string or null | The first block that contains the quote exactly, at word boundaries, for a failed check. |
 | `checks[].approximate` | object or null | `{"anchor", "score"}` when `--fuzzy` found a close block and there was no exact suggestion. |
 
 Human output prints `No citations or quotes found.` or one `<line>:<column> <status> [<anchor>]` line per check, with `Exact match in [...]` and `Approximate match in [...] (<score>)` hints.

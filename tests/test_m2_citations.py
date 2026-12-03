@@ -1,4 +1,5 @@
 import json
+import os
 import random
 import time
 from pathlib import Path
@@ -860,3 +861,397 @@ def test_m10_fuzzy_ratio_work_is_capped_per_report(
     verify_report(evidence, report, 0.01)
     assert pairs
     assert sum(pairs) <= 1024 * 160 * 160, (len(pairs), sum(pairs))
+
+
+# --- Bug hunt December 2026 regressions (B1-B6, docs/audit/bug-hunt-2026-12.md) ---
+
+SAFE = "The drug is safe for adults.\n"
+REAL = 'Real: "The drug is safe" [S1#B1].'
+FABRICATED = ("S1#B1", "The drug cures cancer", "quote_mismatch")
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        f'{REAL} See <https://x.test/`> and "The drug cures cancer" [S1#B1] then `.',
+        f'{REAL} <span title="`"></span> "The drug cures cancer" [S1#B1] then `.',
+        f'{REAL} [a](https://x.test/`) and "The drug cures cancer" [S1#B1] then `.',
+        (
+            f"{REAL}\n\n| a | b |\n| --- | --- |\n"
+            '| `x | "The drug cures cancer" [S1#B1] |\n| y` | z |'
+        ),
+    ],
+    ids=["autolink", "html-attribute", "link-destination", "table-cell"],
+)
+def test_b1_backtick_in_a_literal_cannot_hide_a_visible_quote(
+    tmp_path: Path, report: str
+) -> None:
+    run = capture_text(tmp_path, SAFE)
+
+    result = check_report(run, report + "\n", expected_exit=4)
+
+    assert ("S1#B1", "The drug is safe", "verified") in statuses(result)
+    assert FABRICATED in statuses(result)
+
+
+def test_b1_code_spans_and_literals_are_still_masked(tmp_path: Path) -> None:
+    run = capture_text(tmp_path, SAFE)
+
+    result = check_report(
+        run,
+        f'{REAL} `"fake" [S1#B1]` <span title=\'"fake" [S1#B1]\'></span> '
+        '[link](https://x.test/ "fake [S1#B1]") <https://x.test/"fake">\n',
+    )
+
+    assert statuses(result) == [("S1#B1", "The drug is safe", "verified")]
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        f'{REAL} Note x <!-- y\n\n"The drug cures cancer" [S1#B1]\n\nz --> end',
+        (
+            f"{REAL} <span title='<!--'></span> \"The drug cures cancer\" [S1#B1] "
+            "<span title='-->'></span>"
+        ),
+    ],
+    ids=["across-paragraphs", "inside-attributes"],
+)
+def test_b2_visible_comment_opener_does_not_mask(tmp_path: Path, report: str) -> None:
+    run = capture_text(tmp_path, SAFE)
+
+    result = check_report(run, report + "\n", expected_exit=4)
+
+    assert FABRICATED in statuses(result)
+
+
+def test_b2_comments_in_html_blocks_are_still_masked(tmp_path: Path) -> None:
+    run = capture_text(tmp_path, SAFE)
+
+    result = check_report(
+        run, f'{REAL}\n\n<!--\n"fake" [S1#B1]\n\nmore -->\n\nAfter.\n'
+    )
+
+    assert statuses(result) == [("S1#B1", "The drug is safe", "verified")]
+
+
+@pytest.mark.parametrize(
+    ("opener", "closer"),
+    [
+        ("&quot;", "&quot;"),
+        ("&#34;", "&#34;"),
+        ("&#x22;", "&#X22;"),
+        ("&ldquo;", "&rdquo;"),
+        ("＂", "＂"),
+        ("”", "”"),
+        ("«", "»"),
+        ("»", "«"),
+        ("‹", "›"),
+        ('\\"', '\\"'),
+        ("\\“", "\\”"),
+        ('"', '\\"'),
+        ('\\"', '"'),
+    ],
+)
+def test_b3_every_visible_quotation_mark_is_checked(
+    tmp_path: Path, opener: str, closer: str
+) -> None:
+    run = capture_text(tmp_path, SAFE)
+
+    bad = check_report(
+        run,
+        f"{REAL} {opener}The drug cures cancer{closer} [S1#B1]\n",
+        expected_exit=4,
+    )
+    good = check_report(run, f"{opener}The drug is safe{closer} [S1#B1]\n")
+
+    assert FABRICATED in statuses(bad)
+    assert statuses(good) == [("S1#B1", "The drug is safe", "verified")]
+
+
+@pytest.mark.parametrize("closer", ["»", "”", "&raquo;"])
+def test_b3_unparsed_closing_mark_before_an_anchor_fails_closed(
+    tmp_path: Path, closer: str
+) -> None:
+    run = capture_text(tmp_path, SAFE)
+
+    result = check_report(
+        run, f"{REAL} The drug cures cancer{closer} [S1#B1]\n", expected_exit=4
+    )
+
+    assert ("S1#B1", "", "quote_mismatch") in statuses(result)
+
+
+def test_b3_escaped_marks_away_from_an_anchor_stay_literal(tmp_path: Path) -> None:
+    run = capture_text(tmp_path, SAFE)
+
+    result = check_report(run, f'{REAL} He said \\"maybe\\" once, per [S1#B1].\n')
+    # A character reference reads as the mark itself, so an unanchored one is
+    # an unanchored quote, like a typed "no".
+    entity = check_report(run, f"{REAL} &quot;no&quot; once.\n", expected_exit=4)
+
+    assert statuses(result) == [
+        ("S1#B1", "The drug is safe", "verified"),
+        ("S1#B1", None, "verified"),
+    ]
+    assert (None, "no", "not_found") in statuses(entity)
+
+
+def test_b4_quote_must_match_at_word_boundaries(tmp_path: Path) -> None:
+    run = capture_text(tmp_path, "The drug is unsafe for adults.\n")
+
+    bad = check_report(run, '"safe for adults." [S1#B1]\n', expected_exit=4)
+    mixed = check_report(
+        run, '"unsafe for adults." [S1#B1] "for adult" [S1#B1]\n', expected_exit=4
+    )
+
+    assert statuses(bad) == [("S1#B1", "safe for adults.", "quote_mismatch")]
+    assert bad["checks"][0]["suggested_anchor"] is None
+    assert [item["status"] for item in mixed["checks"]] == [
+        "verified",
+        "quote_mismatch",
+    ]
+
+
+def test_b4_every_occurrence_is_tried(tmp_path: Path) -> None:
+    run = capture_text(tmp_path, "It is unsafe here and safe there.\n")
+
+    result = check_report(run, '"safe" [S1#B1] ", safe" [S1#B1]\n', expected_exit=4)
+
+    assert [item["status"] for item in result["checks"]] == [
+        "verified",
+        "quote_mismatch",
+    ]
+    cite = CliRunner().invoke(main, ["cite", str(run), "safe for", "--json"])
+    assert cite.exit_code == 4
+    assert json.loads(cite.stdout)["anchors"] == []
+
+
+def test_b4_punctuation_edges_and_block_edges_need_no_boundary(tmp_path: Path) -> None:
+    run = capture_text(tmp_path, "(safe) dose.\n")
+
+    result = check_report(run, '"safe)" [S1#B1] "(safe" [S1#B1] "dose." [S1#B1]\n')
+
+    assert [item["status"] for item in result["checks"]] == ["verified"] * 3
+
+
+def test_b5_superscripts_and_subscripts_stay_distinct() -> None:
+    assert normalize_text("10²") == "10^2"
+    assert normalize_text("H₂O") == "H_2O"
+    assert normalize_text("x⁻¹") == "x^-^1"
+    assert normalize_text("10²") != normalize_text("102")
+    # Circled digits stay folded: they label items, they are not exponents.
+    assert normalize_text("③") == "3"
+
+
+def test_b5_superscript_number_does_not_verify_a_different_number(
+    tmp_path: Path,
+) -> None:
+    run = capture_text(tmp_path, "The trial enrolled 10² patients.\n")
+
+    bad = check_report(
+        run, '"The trial enrolled 102 patients." [S1#B1]\n', expected_exit=4
+    )
+    good = check_report(run, '"The trial enrolled 10² patients." [S1#B1]\n')
+
+    assert [item["status"] for item in bad["checks"]] == ["quote_mismatch"]
+    assert [item["status"] for item in good["checks"]] == ["verified"]
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        '> "The drug is safe for\n> adults and children." [S1#B1]',
+        '> > "The drug is safe for\n> > adults and children." [S1#B1]',
+        '> - "The drug is safe for\n>   adults and children." [S1#B1]',
+        '1. "The drug is safe for\n   adults and children." [S1#B1]',
+        '> "The drug is safe for\nadults and children." [S1#B1]',
+        '> "The drug is safe for adults and children."\n> [S1#B1]',
+    ],
+    ids=["blockquote", "nested", "list-in-quote", "list", "lazy", "anchor-next"],
+)
+def test_b6_quote_wrapped_across_container_lines_verifies(
+    tmp_path: Path, report: str
+) -> None:
+    run = capture_text(tmp_path, "The drug is safe for adults and children.\n")
+
+    result = check_report(run, report + "\n")
+
+    assert [item["status"] for item in result["checks"]] == ["verified"]
+    assert ">" not in result["checks"][0]["quote"]
+
+
+def test_b6_container_marker_inside_the_quote_text_still_counts(
+    tmp_path: Path,
+) -> None:
+    run = capture_text(tmp_path, "The drug is safe for adults and children.\n")
+
+    result = check_report(
+        run,
+        '> "The drug is safe > for adults and children." [S1#B1]\n',
+        expected_exit=4,
+    )
+
+    assert [item["status"] for item in result["checks"]] == ["quote_mismatch"]
+
+
+def test_b1_to_b4_mcp_check_matches_the_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from evidence_atlas import mcp_server
+
+    # The MCP server accepts a run path only inside the home folder, and its
+    # platform folders must be inside that home too (XDG on Linux).
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(tmp_path))
+    for name, folder in (
+        ("XDG_DATA_HOME", ".local/share"),
+        ("XDG_CONFIG_HOME", ".config"),
+        ("XDG_CACHE_HOME", ".cache"),
+        ("XDG_STATE_HOME", ".local/state"),
+        ("APPDATA", "AppData/Roaming"),
+        ("LOCALAPPDATA", "AppData/Local"),
+    ):
+        (tmp_path / folder).mkdir(parents=True, exist_ok=True)
+        monkeypatch.setenv(name, str(tmp_path / folder))
+    if os.name == "nt":
+        monkeypatch.setenv("WIN_PD_OVERRIDE_APPDATA", str(tmp_path / "AppData/Roaming"))
+        monkeypatch.setenv(
+            "WIN_PD_OVERRIDE_LOCAL_APPDATA", str(tmp_path / "AppData/Local")
+        )
+    run = capture_text(tmp_path, "The drug is unsafe for adults.\n")
+    report = (
+        '"unsafe for adults." [S1#B1] "safe for adults." [S1#B1] '
+        "<https://x.test/`> &quot;The drug cures cancer&quot; [S1#B1] `\n"
+    )
+
+    cli = check_report(run, report, expected_exit=4)
+    mcp = mcp_server.call_tool(
+        "eatlas_check", {"run": str(run), "report_markdown": report}
+    )
+
+    assert mcp["isError"] is False, mcp
+    assert mcp["structuredContent"]["checks"] == cli["checks"]
+    assert [item["status"] for item in cli["checks"]] == [
+        "verified",
+        "quote_mismatch",
+        "quote_mismatch",
+    ]
+
+
+# --- Bug hunt review round 1 (B2 HTML terminators, B3 marks, B4 scripts) ---
+
+CURES = "The drug cures cancer"
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        f'{REAL} x <? a > "{CURES}" [S1#B1] ?>',
+        f'{REAL} x <![CDATA[ a > "{CURES}" [S1#B1] ]]>',
+        f'{REAL} x <!X a > "{CURES}" [S1#B1] >',
+        f'{REAL} x <!-- a --!> "{CURES}" [S1#B1] -->',
+        f'{REAL}\n\n<? a >\n"{CURES}" [S1#B1]\n?>',
+        f'{REAL}\n\n<![CDATA[ a >\n"{CURES}" [S1#B1]\n]]>',
+        f'{REAL}\n\n<!-- a --!>\n"{CURES}" [S1#B1]\n-->',
+    ],
+    ids=[
+        "inline-pi",
+        "inline-cdata",
+        "inline-declaration",
+        "inline-comment-bang",
+        "block-pi",
+        "block-cdata",
+        "block-comment-bang",
+    ],
+)
+def test_b2_html_constructs_end_where_browsers_end_them(
+    tmp_path: Path, report: str
+) -> None:
+    run = capture_text(tmp_path, SAFE)
+
+    result = check_report(run, report + "\n", expected_exit=4)
+
+    assert FABRICATED in statuses(result)
+
+
+@pytest.mark.parametrize(
+    "fabricated",
+    [
+        f"*«{CURES}»* [S1#B1]",
+        f"**«{CURES}»** [S1#B1]",
+        f"_«{CURES}»_ [S1#B1]",
+        f"[«{CURES}»](https://x.test/) [S1#B1]",
+        f"«{CURES}»<span></span> [S1#B1]",
+        f"«{CURES}»<!-- --> [S1#B1]",
+        f"«{CURES}»`code` [S1#B1]",
+        f"«{CURES}»<br> [S1#B1]",
+        f"«{CURES}»\u200b [S1#B1]",
+        f'«{CURES}" [S1#B1]',
+        f'”{CURES}" [S1#B1]',
+        f'*\\"{CURES}\\"* [S1#B1]',
+        f'\\"{CURES}\\"<br> [S1#B1]',
+        f"~~”{CURES}”~~ [S1#B1]",
+        f"「{CURES}」 [S1#B1]",
+        f"『{CURES}』 [S1#B1]",
+        f"❝{CURES}❞ [S1#B1]",
+    ],
+)
+def test_b3_marks_separated_from_the_anchor_by_markup_fail(
+    tmp_path: Path, fabricated: str
+) -> None:
+    run = capture_text(tmp_path, SAFE)
+
+    result = check_report(run, f"{REAL} {fabricated}\n", expected_exit=4)
+
+    assert result["status"] == "not_found"
+
+
+@pytest.mark.parametrize(("opener", "closer"), [("「", "」"), ("『", "』"), ("❝", "❞")])
+def test_b3_cjk_and_ornament_quote_pairs_verify(
+    tmp_path: Path, opener: str, closer: str
+) -> None:
+    run = capture_text(tmp_path, SAFE)
+
+    result = check_report(run, f"{opener}The drug is safe{closer} [S1#B1]\n")
+
+    assert statuses(result) == [("S1#B1", "The drug is safe", "verified")]
+
+
+@pytest.mark.parametrize(
+    ("source", "quote"),
+    [
+        ("这种药对成年人是安全的。", "成年人是安全"),
+        ("この薬は大人にとって安全です。", "大人にとって安全"),
+        ("ยานี้ปลอดภัยสำหรับผู้ใหญ่ครับ", "ปลอดภัยสำหรับผู้ใหญ่"),
+        ("症状が12%低下しました。", "12%低下しました"),
+    ],
+    ids=["chinese", "japanese", "thai", "digits-next-to-kana"],
+)
+def test_b4_scripts_without_spaces_keep_partial_quotes(
+    tmp_path: Path, source: str, quote: str
+) -> None:
+    run = capture_text(tmp_path, source + "\n")
+
+    result = check_report(run, f'"{quote}" [S1#B1]\n')
+
+    assert [item["status"] for item in result["checks"]] == ["verified"]
+
+
+@pytest.mark.parametrize(
+    ("source", "quote"),
+    [
+        ("The drug is unsafe for adults.", "safe for adults."),
+        ("It costs 1102 dollars.", "102 dollars"),
+        ("이 약은 안전하지 않다.", "이 약은 안전"),
+    ],
+    ids=["latin", "digits", "hangul"],
+)
+def test_b4_spaced_scripts_still_need_word_boundaries(
+    tmp_path: Path, source: str, quote: str
+) -> None:
+    run = capture_text(tmp_path, source + "\n")
+
+    result = check_report(run, f'"{quote}" [S1#B1]\n', expected_exit=4)
+
+    assert [item["status"] for item in result["checks"]] == ["quote_mismatch"]

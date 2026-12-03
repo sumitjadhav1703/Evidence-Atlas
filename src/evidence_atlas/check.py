@@ -1,16 +1,21 @@
 """Verify plain report citations against canonical evidence blocks."""
 
+import html
 import re
+import unicodedata
 from bisect import bisect_right
 from collections import Counter, defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
-from heapq import merge, nsmallest
+from heapq import nsmallest
 from itertools import accumulate, chain, product
 from string import punctuation
 
-from markdown_it import MarkdownIt
+from markdown_it import MarkdownIt, rules_inline
+from markdown_it.common.html_re import HTML_TAG_RE
+from markdown_it.helpers import parseLinkLabel
+from markdown_it.rules_inline import StateInline
 
 from .anchors import CITATION, anchor, normalize_text
 from .models import Evidence
@@ -18,15 +23,67 @@ from .models import Evidence
 _STATUSES = ("verified", "not_found", "anchor_missing", "quote_mismatch")
 _ESCAPE = rf"\\([{re.escape(punctuation)}“”„])"
 _ESCAPED_PUNCTUATION = re.compile(_ESCAPE)
-_MARKDOWN = MarkdownIt("commonmark").disable("inline")
 _LINE_END = re.compile(r"\r\n?|\n")
-_QUOTE_OPENERS = '["“„]'
-_BLANK_LINE = re.compile(r"(?m)^[ \t]*\r?\n")
-_TICKS = re.compile(r"`+")
-_INLINE = re.compile(rf"{_ESCAPE}|(?P<code>`+)|(?P<comment><!--)")
+_QUOTE_OPENERS = '["“„«»‹›「『❝]'
+# Where each opener other than “ closes: the next live mark of this set.
+_CLOSERS = {
+    '"': '"',
+    "„": "“”",
+    "«": "»",
+    "»": "«»",
+    "‹": "›",
+    "›": "‹›",
+    "「": "」",
+    "『": "』",
+    "❝": "❞",
+}
+# Openers that are read as text when unclosed: an inch or ditto mark, or a
+# reversed guillemet used as an arrow. Any other unclosed opener fails closed.
+_LONE = frozenset('"»›')
 _PROSE_BREAK = re.compile(r"(?m)^[^\S\n]*\n|\x01+")
 _ITEM = re.compile(
     rf"{_ESCAPE}|(?P<quote>{_QUOTE_OPENERS})|(?P<citation>{CITATION.pattern})"
+)
+# GitHub's tag filter renders these tags as text, so they are not masked.
+_FILTERED_TAG = re.compile(
+    r"</?(?:title|textarea|style|xmp|iframe|noembed|noframes|script|plaintext)"
+    r"(?=[\s/>])",
+    re.IGNORECASE,
+)
+_LITERALS = "evidence_atlas.check.literals"
+# Quotation marks that close a phrase, each with the marks that may open it.
+_OPENERS = {
+    '"': '"',
+    "”": "“”„",
+    "“": "“”„",
+    "»": "«»",
+    "«": "«»",
+    "›": "‹›",
+    "‹": "‹›",
+    "」": "「",
+    "』": "『",
+    "❞": "❝",
+}
+_OTHER_MARKS = "“”„«»‹›「」『』❝❞"
+_MARK_CHARACTERS = frozenset(_OPENERS)
+_MARKS = re.compile(
+    rf"{_ESCAPE}|(?P<wide>\uff02)"
+    r"|(?P<entity>&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});)"
+)
+_GAP = frozenset(".,;:()\u2014\u2013-")  # _LINK_GAP without whitespace
+# Also skipped when looking back from an anchor for a closing mark: masked
+# literals (code, tags, comments, link destinations) and emphasis markers.
+_INVISIBLE_GAP = frozenset("\0*_~")
+# Scripts written without spaces between words, where letters on both sides
+# of a quote do not make it a partial word (audit B4 review): Thai, Lao,
+# Tibetan, Myanmar, Khmer, Han (with 々 〆 〇), Hiragana, Katakana (with
+# halfwidth forms) and the Myanmar and CJK extensions. Hangul is spaced.
+_UNSPACED = re.compile(
+    "[\u0e00-\u0eff\u0f00-\u0fff\u1000-\u109f\u1780-\u17ff\u19e0-\u19ff"
+    "\u2e80-\u2fdf\u3005-\u3007\u3021-\u3029\u3031-\u3035\u3038-\u303c"
+    "\u3040-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\ua9e0-\ua9ff"
+    "\uaa60-\uaa7f\uf900-\ufaff\uff66-\uff9f\U00016fe0-\U00016fff"
+    "\U0001b000-\U0001b16f\U00020000-\U0003134f]"
 )
 # Trivial punctuation that may sit between a closing quote and its anchor.
 _LINK_GAP = re.compile(r"[\s.,;:()\u2014\u2013-]*")
@@ -57,7 +114,10 @@ class _Quotes:
     * a straight quote closes at the next unescaped straight quote;
     * a curly quote “ closes at the matching ”, with inner “…” pairs nested
       and „ read as an ordinary character;
-    * a low quote „ closes at the next “ or ” (German and Polish styles).
+    * a low quote „ closes at the next “ or ” (German and Polish styles);
+    * guillemets « and ‹ close at the next » and ›, and reversed » and ›
+      at the next guillemet of their kind (Danish, German, Swedish styles);
+    * corner brackets 「 and 『 and ornaments ❝ close at 」, 』 and ❞.
 
     Spans are computed right to left in one pass per section, so adversarial
     runs of unclosed quotes stay linear and no quote crosses a section.
@@ -77,19 +137,15 @@ class _Quotes:
                 index += 2
             else:
                 index += 1
-        # next_straight[i] / next_high[i]: first live " / “” at or after i.
-        # curly[i]: the ” that closes a “ whose content starts at i.
-        self.next_straight = [-1] * (size + 1)
-        self.next_high = [-1] * (size + 1)
+        self.live = live
+        self.size = size
+        # _next(marks)[i]: first live mark of ``marks`` at or after i, built
+        # on first use. curly[i]: the ” that closes a “ whose content starts
+        # at i.
+        self.tables: dict[str, list[int]] = {}
         self.curly = [-1] * (size + 1)
         for index in range(size - 1, -1, -1):
             char = text[start + index] if live[index] else ""
-            self.next_straight[index] = (
-                index if char == '"' else self.next_straight[index + 1]
-            )
-            self.next_high[index] = (
-                index if char in ("“", "”") else self.next_high[index + 1]
-            )
             if char == "”":
                 self.curly[index] = index
             elif char == "“":
@@ -98,15 +154,20 @@ class _Quotes:
             else:
                 self.curly[index] = self.curly[index + 1]
 
+    def _next(self, marks: str) -> list[int]:
+        table = self.tables.get(marks)
+        if table is None:
+            table = self.tables[marks] = [-1] * (self.size + 1)
+            text, start, live = self.text, self.start, self.live
+            for index in range(self.size - 1, -1, -1):
+                found = live[index] and text[start + index] in marks
+                table[index] = index if found else table[index + 1]
+        return table
+
     def end(self, position: int) -> int | None:
         """Return the end of the quote opened at ``position``, or None."""
         opener = self.text[position]
-        if opener == '"':
-            table = self.next_straight
-        elif opener == "„":
-            table = self.next_high
-        else:
-            table = self.curly
+        table = self.curly if opener == "“" else self._next(_CLOSERS[opener])
         close = table[position - self.start + 1]
         return None if close < 0 else self.start + close + 1
 
@@ -118,89 +179,324 @@ class _Reference:
     quote: str | None = None
 
 
-def _markdown_spans(report: str):
-    """Map CommonMark code blocks and inline containers to report offsets."""
-    offsets = [0, *(match.end() for match in _LINE_END.finditer(report)), len(report)]
-    for token in _MARKDOWN.parse(report):
-        if token.type in {"inline", "fence", "code_block"} and token.map is not None:
-            start, end = token.map
-            yield offsets[start], offsets[end], token.type
+def _html_end(text: str, start: int, end: int) -> int:
+    """Return where a browser ends the HTML construct CommonMark matched.
+
+    HTML parsers end a processing instruction, CDATA section or declaration
+    at its first ``>``, and a comment at its first ``-->`` or ``--!>``, so
+    text after that is visible even when CommonMark's terminator comes later.
+    """
+    if text.startswith("<!--", start):
+        if text.startswith(("<!-->", "<!--->"), start):
+            return text.index(">", start) + 1
+        stops = [
+            found + len(mark)
+            for mark in ("-->", "--!>")
+            if (found := text.find(mark, start + 4, end)) >= 0
+        ]
+        return min(stops, default=end)
+    if text.startswith(("<?", "<!"), start):
+        found = text.find(">", start, end)
+        return end if found < 0 else found + 1
+    return end
+
+
+def _record(name: str, rule):
+    """Wrap an inline rule so it reports the literal span it consumed.
+
+    Positions are offsets into the inline source of the block being parsed.
+    Image alt text is parsed in a nested state with its own source and is
+    ignored, so only spans in the block's own source are recorded.
+    """
+
+    def recorded(state: StateInline, silent: bool) -> bool:
+        start, count = state.pos, len(state.tokens)
+        if not rule(state, silent):
+            return False
+        literals = state.env.get(_LITERALS)
+        if silent or literals is None or state.src is not literals[0]:
+            return True
+        if name == "backticks":
+            # An unmatched backtick run is plain text, not a code span.
+            if len(state.tokens) > count and state.tokens[-1].type == "code_inline":
+                literals[1].append((start, state.pos))
+        elif name == "html_inline":
+            if not _FILTERED_TAG.match(state.src, start):
+                literals[1].append((start, _html_end(state.src, start, state.pos)))
+        elif name == "autolink":
+            literals[1].append((start, state.pos))
+        else:
+            # Link text stays visible; the destination, title or reference
+            # label after it does not.
+            label = parseLinkLabel(state, start + (name == "image"), name == "link")
+            if label >= 0:
+                literals[1].append((label, state.pos))
+        return True
+
+    return recorded
+
+
+_MARKDOWN = MarkdownIt("commonmark").enable("table").disable("inline")
+for _name, _rule in (
+    ("backticks", rules_inline.backtick),
+    ("link", rules_inline.link),
+    ("image", rules_inline.image),
+    ("autolink", rules_inline.autolink),
+    ("html_inline", rules_inline.html_inline),
+):
+    _MARKDOWN.inline.ruler.at(_name, _record(_name, _rule))
+
+
+def _locate(raw: str, line: str) -> tuple[int, int] | None:
+    """Return where a content line starts in its report line, and its padding.
+
+    Block parsing removes container markers and indentation, trims the
+    paragraph and may pad a line whose tab it split with spaces.
+    """
+    for text in (raw, raw.rstrip()):
+        if text.endswith(line):
+            return len(text) - len(line), 0
+    tail = line.lstrip(" ")
+    for text in (raw, raw.rstrip()):
+        if tail and text.endswith(tail):
+            return len(text) - len(tail), len(line) - len(tail)
+    found = raw.find(line)  # an ATX heading without its closing sequence
+    return None if found < 0 else (found, 0)
+
+
+def _content_map(text: str, offsets: list[int], token, cell_from: int | None):
+    """Map an inline token's content offsets to report offsets.
+
+    Returns sorted (content offset, report offset) breakpoints, between which
+    both advance together, and the container prefixes (block quote markers,
+    list indentation) of continuation lines, or None when the content cannot
+    be placed.
+    """
+    content = token.content
+    first = token.map[0]
+    if first + 1 >= len(offsets):
+        return None
+    if cell_from is not None:
+        # A GFM table cell; markdown-it removed the backslash of each \\|.
+        found = text.find(content.replace("|", "\\|"), cell_from, offsets[first + 1])
+        if found < 0:
+            return None
+        points = [(0, found)]
+        for index, char in enumerate(content):
+            if char == "|":
+                found += 1
+                points.append((index, found + index))
+        return points, []
+    points = []
+    prefixes = []
+    index = 0
+    row = first - 1
+    for number, line in enumerate(content.split("\n")):
+        row += 1
+        located = None
+        while row + 1 < len(offsets):
+            start = offsets[row]
+            raw = text[start : offsets[row + 1]].rstrip("\n")
+            located = _locate(raw, line)
+            # Trimming drops leading lines of Unicode whitespace, such as a
+            # no-break space, that CommonMark does not count as blank.
+            if located or number or raw.replace(">", "").strip():
+                break
+            row += 1
+        if located is None:
+            return None
+        at, pad = located
+        if number and at:
+            prefixes.append((start, start + at))
+        if pad:
+            points.append((index, start + at))
+        points.append((index + pad, start + at))
+        index += len(line) + 1
+    return points, prefixes
+
+
+def _place(points: list[tuple[int, int]], keys: list[int], offset: int) -> int:
+    index = bisect_right(keys, offset) - 1
+    return points[index][1] + offset - points[index][0]
+
+
+def _html_tags(text: str, start: int, end: int):
+    """Yield the tags and comments in raw HTML, as CommonMark recognizes them.
+
+    A construct is tried only when its terminator occurs later in the block,
+    as markdown-it's html_inline does, so runs of unclosed openers stay linear.
+    """
+    last: dict[str, int] = {}
+    position = start
+    while (position := text.find("<", position, end)) >= 0:
+        if text.startswith("<!--", position):
+            terminator = "-->"
+        elif text.startswith("<![CDATA[", position):
+            terminator = "]]>"
+        elif text.startswith("<?", position):
+            terminator = "?>"
+        else:
+            terminator = ">"
+        if terminator not in last:
+            last[terminator] = text.rfind(terminator, start, end)
+        match = (
+            HTML_TAG_RE.match(text, position, end)
+            if last[terminator] > position
+            else None
+        )
+        if match is None or _FILTERED_TAG.match(text, position):
+            position += 1
+            continue
+        # Text after a construct's browser end is visible and scanned again.
+        position = _html_end(text, position, match.end())
+        yield match.start(), position
 
 
 def _literal_ranges(report: str):
-    """Yield literal spans in order, giving precedence to their opening marker.
+    """Yield (start, end, marker) for literal Markdown, from a CommonMark parse.
 
-    Code spans pair backticks exactly as CommonMark does, regardless of
-    quotes, so the checker masks what a reader sees as code and nothing else.
-    A quote whose backtick pairs outside it therefore fails closed; authors
-    escape such backticks (\\`) to quote them.
+    Block literals (fenced and indented code) get ``\\x01``, which also ends a
+    prose section. Inline literals get ``\\0``: code spans, raw HTML (tags and
+    comments), autolinks and link destinations and titles, each exactly as
+    markdown-it parses it with GFM tables, so a backtick or ``<!--`` that a
+    reader sees as text masks nothing. Raw HTML blocks keep their text
+    visible; only their tags and comments are masked. Tags that GitHub's tag
+    filter shows as text are never masked. Container prefixes of a
+    paragraph's continuation lines get spaces (audit B6).
     """
-    blocks = []
-    boundaries = {match.start() for match in _BLANK_LINE.finditer(report)}
-    for start, end, kind in _markdown_spans(report):
-        boundaries.update((start, end))
-        if kind != "inline":
-            blocks.append((start, end, "block", None))
-    boundaries = sorted(boundaries)
-    positions = defaultdict(list)
-    for run in _TICKS.finditer(report):
-        positions[len(run[0])].append(run.start())
-    inline = (
-        (token.start(), token.end(), token.lastgroup, token[0])
-        for token in _INLINE.finditer(report)
-        if token.lastgroup is not None
-    )
-    covered_until = 0
-    comment_closers = True
-    for start, end, kind, value in merge(blocks, inline, key=lambda event: event[0]):
-        if start < covered_until:
+    # markdown-it replaces NUL with U+FFFD; doing it first keeps offsets.
+    text = report.replace("\0", "�")
+    offsets = [0, *(match.end() for match in _LINE_END.finditer(text)), len(text)]
+    env: dict = {}
+    row = 0  # where the next table cell of the current row may start
+    in_cell = False
+    for token in _MARKDOWN.parse(text, env):
+        if token.type == "tr_open" and token.map:
+            row = offsets[token.map[0]]
+        in_cell = token.type in {"th_open", "td_open"} or (
+            in_cell and token.type not in {"th_close", "td_close"}
+        )
+        if token.map is None:
             continue
-        if kind == "comment":
-            # An unclosed opener is literal text, never a mask for the rest
-            # of the report. Once no closer remains, later openers skip the
-            # search so many unclosed openers stay linear.
-            close = report.find("-->", end) if comment_closers else -1
-            if close >= 0:
-                covered_until = close + 3
-                yield start, covered_until, "\0"
-            else:
-                comment_closers = False
-        elif kind == "block":
-            covered_until = end
-            yield start, end, "\x01"
-        elif kind == "code":
-            width = len(value)
-            same_width = positions[width]
-            next_tick = bisect_right(same_width, start)
-            next_block = bisect_right(boundaries, start)
-            boundary = (
-                boundaries[next_block] if next_block < len(boundaries) else len(report)
-            )
-            if next_tick < len(same_width) and same_width[next_tick] < boundary:
-                covered_until = same_width[next_tick] + width
-                yield start, covered_until, "\0"
+        cell_from = row if in_cell else None
+        first, last = token.map
+        if token.type in {"fence", "code_block"}:
+            yield offsets[first], offsets[last], "\x01"
+        elif token.type == "html_block":
+            for start, end in _html_tags(text, offsets[first], offsets[last]):
+                yield start, end, "\0"
+        elif token.type == "inline" and token.content:
+            placed = _content_map(text, offsets, token, cell_from)
+            if placed is None:
+                # Unplaceable content is checked unmasked, which fails closed.
+                continue
+            points, prefixes = placed
+            for start, end in prefixes:
+                yield start, end, " "
+            if in_cell:
+                row = points[-1][1] + len(token.content) - points[-1][0]
+            spans: list[tuple[int, int]] = []
+            state = StateInline(token.content, _MARKDOWN, env, [])
+            env[_LITERALS] = (state.src, spans)
+            try:
+                _MARKDOWN.inline.tokenize(state)
+            finally:
+                del env[_LITERALS]
+            keys = [point[0] for point in points]
+            for start, end in spans:
+                if end > start:
+                    yield (
+                        _place(points, keys, start),
+                        _place(points, keys, end - 1) + 1,
+                        "\0",
+                    )
 
 
-def _mask_literals(report: str) -> str:
-    # Slot-for-slot placeholders keep columns intact and prevent artificial
-    # adjacency. Block literals also terminate any open prose section.
+def _quote_marks(report: str):
+    """Yield (start, end, mark) for quotation marks a reader sees as such.
+
+    Character references such as ``&quot;`` and ``&ldquo;`` render as
+    quotation marks, and a fullwidth ＂ reads as a straight one. Backslash
+    escapes are consumed first, so ``\\&quot;`` stays literal text.
+    """
+    if "&" not in report and "\uff02" not in report:
+        return
+    for match in _MARKS.finditer(report):
+        if match.lastgroup == "wide":
+            yield match.start(), match.end(), '"'
+        elif match.lastgroup == "entity":
+            mark = html.unescape(match[0]).replace("\uff02", '"')
+            if mark in _MARK_CHARACTERS:
+                yield match.start(), match.end(), mark
+
+
+def _prose(report: str) -> tuple[str, dict[int, int], list[tuple[int, int]]]:
+    """Return the report as the quote scanner reads it, where marks start,
+    and the container prefixes that quote text leaves out.
+
+    Literals become slot-for-slot placeholders, which keep columns intact and
+    prevent artificial adjacency; block literals also end the prose section.
+    A character reference becomes its quotation mark in its last slot, after
+    ``\\0`` placeholders, and the returned map gives that slot's raw start.
+    """
+    edits = [
+        (start, end, marker * (end - start))
+        for start, end, marker in _literal_ranges(report)
+    ]
+    prefixes = sorted((start, end) for start, end, marker in edits if marker[0] == " ")
+    edits.extend(
+        (start, end, "\0" * (end - start - 1) + mark)
+        for start, end, mark in _quote_marks(report)
+    )
     parts = []
+    starts = {}
     offset = 0
-    for start, end, marker in _literal_ranges(report):
-        parts.extend((report[offset:start], marker * (end - start)))
+    for start, end, replacement in sorted(edits):
+        if start < offset:
+            continue
+        parts.extend((report[offset:start], replacement))
+        if replacement[-1] in _MARK_CHARACTERS:
+            starts[end - 1] = start
         offset = end
     parts.append(report[offset:])
-    return "".join(parts)
+    return "".join(parts), starts, prefixes
+
+
+def _excerpt(report: str, start: int, end: int, prefixes) -> str:
+    """Return quoted text without container prefixes or Markdown escapes."""
+    parts = []
+    index = bisect_right(prefixes, (start, start))
+    while index < len(prefixes) and prefixes[index][0] < end:
+        parts.append(report[start : prefixes[index][0]])
+        start = max(start, prefixes[index][1])
+        index += 1
+    parts.append(report[start:end])
+    return _ESCAPED_PUNCTUATION.sub(r"\1", "".join(parts))
+
+
+def _closing_mark(prose: str, start: int, bound: int) -> int | None:
+    """Return the quotation mark that ends just before an anchor, if any."""
+    end = start
+    while end > bound and (
+        prose[end - 1].isspace()
+        or prose[end - 1] in _GAP
+        or prose[end - 1] in _INVISIBLE_GAP
+        or unicodedata.category(prose[end - 1]) == "Cf"
+    ):
+        end -= 1
+    if end > bound and prose[end - 1] in _OPENERS:
+        return end - 1
+    return None
 
 
 def _references(report: str):
-    prose = _mask_literals(report)
+    prose, starts, prefixes = _prose(report)
     breaks = ((match.start(), match.end()) for match in _PROSE_BREAK.finditer(prose))
     section_start = 0
     for section_end, next_section in chain(breaks, ((len(report), len(report)),)):
         pending = None
         linked = False
-        previous_end = 0
+        previous_end = section_start
         position = section_start
         quotes = _Quotes(prose, section_start, section_end)
         while item := _ITEM.search(prose, position, section_end):
@@ -212,11 +508,11 @@ def _references(report: str):
             closed = True
             if kind == "quote":
                 close = quotes.end(start)
-                if close is None and prose[start] == '"':
+                if close is None and prose[start] in _LONE:
                     # A lone straight quote is usually an inch or ditto mark.
                     continue
                 if close is None:
-                    # An unclosed curly or low quote fails closed: its text
+                    # Any other unclosed opener fails closed: its text
                     # runs to the section end and is reported, so an inner
                     # quote cannot verify in its place.
                     close, closed = section_end, False
@@ -228,20 +524,87 @@ def _references(report: str):
                     yield pending
                 pending = None
             if kind == "quote":
-                quote = _ESCAPED_PUNCTUATION.sub(
-                    r"\1", report[start + 1 : position - 1 if closed else position]
-                )
-                pending = _Reference(start, quote=quote)
+                end = starts.get(position - 1, position - 1) if closed else position
+                quote = _excerpt(report, start + 1, end, prefixes)
+                pending = _Reference(starts.get(start, start), quote=quote)
                 linked = False
             elif pending:
                 yield _Reference(pending.offset, item["citation"][1:-1], pending.quote)
                 linked = True
             else:
-                yield _Reference(start, item["citation"][1:-1])
+                yield _unparsed(
+                    prose, report, starts, prefixes, start, previous_end, item
+                )
             previous_end = position
         if pending and not linked:
             yield pending
         section_start = next_section
+
+
+def _unparsed(prose, report, starts, prefixes, start, bound, item) -> "_Reference":
+    """Check an anchor that no parsed quote reaches (audit B3).
+
+    A quotation mark the scanner does not open with (an escaped mark, ”…”,
+    a lone reversed guillemet) may still end a phrase just before the anchor,
+    across link-gap punctuation, emphasis markers, masked literals and
+    invisible format characters. The phrase back to the nearest mark of the
+    same family is checked as a quote. With no such mark the anchor fails
+    closed with an empty quote, except after a straight mark with no other
+    quotation mark before it, which is read as an inch or ditto mark.
+    """
+    anchor_id = item["citation"][1:-1]
+    close = _closing_mark(prose, start, bound)
+    if close is None:
+        return _Reference(start, anchor_id)
+    opener = max(prose.rfind(mark, bound, close) for mark in _OPENERS[prose[close]])
+    end = starts.get(close, close)
+    if end == close:
+        backslashes = close
+        while backslashes > bound and prose[backslashes - 1] == "\\":
+            backslashes -= 1
+        end -= (close - backslashes) % 2
+    if opener < 0:
+        if prose[close] == '"' and not any(
+            prose.find(mark, bound, close) >= 0 for mark in _OTHER_MARKS
+        ):
+            return _Reference(start, anchor_id)
+        return _Reference(end, anchor_id, "")
+    quote = _excerpt(report, opener + 1, end, prefixes)
+    return _Reference(starts.get(opener, opener), anchor_id, quote)
+
+
+def _word(char: str) -> bool:
+    # A combining mark continues the word of the letter it follows.
+    return char.isalnum() or char == "_" or unicodedata.category(char)[0] == "M"
+
+
+def _joined(edge: str, neighbor: str) -> bool:
+    """Whether a quote edge and its neighbor are letters of one spaced word."""
+    return (
+        _word(edge)
+        and _word(neighbor)
+        and not _UNSPACED.match(edge)
+        and not _UNSPACED.match(neighbor)
+    )
+
+
+def _find(text: str, phrase: str, start: int = 0) -> int:
+    """Return the first match of ``phrase`` at word boundaries, or -1 (B4).
+
+    The character before (after) the match must not continue the word that
+    the phrase's first (last) character belongs to: both are word characters
+    and neither is in a script written without spaces between words. Every
+    occurrence is tried, so a later bounded match still counts.
+    """
+    head, tail = phrase[0], phrase[-1]
+    while (found := text.find(phrase, start)) >= 0:
+        end = found + len(phrase)
+        if not (found and _joined(head, text[found - 1])) and not (
+            end < len(text) and _joined(tail, text[end])
+        ):
+            return found
+        start = found + 1
+    return -1
 
 
 class _Blocks(Mapping[str, str]):
@@ -321,12 +684,12 @@ class _Blocks(Mapping[str, str]):
                 text = normalized.get(key)
                 if text is None:
                     text = normalized[key] = normalize_text(raw)
-                if phrase in text:
+                if _find(text, phrase) >= 0:
                     yield key
             return
         joined = self._join()
         position = 0
-        while (found := joined.find(phrase, position)) >= 0:
+        while (found := _find(joined, phrase, position)) >= 0:
             index = bisect_right(self._starts, found) - 1
             yield self._keys[index]
             if index + 1 == len(self._starts):
@@ -478,7 +841,7 @@ def verify_report(evidence: Evidence, report: str, fuzzy: float | None = None) -
         elif reference.anchor not in blocks:
             status = "anchor_missing"
         elif reference.quote is not None and (
-            not phrase or phrase not in blocks[reference.anchor]
+            not phrase or _find(blocks[reference.anchor], phrase) < 0
         ):
             status = "quote_mismatch"
         else:
