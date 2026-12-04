@@ -69,7 +69,7 @@ $ eatlas check report.md --run demo-run
 1:10 quote_mismatch [S1#B1]
 ```
 
-It exits with code 4. Change 15 to 12 and run it again. It prints `1:10 verified [S1#B1]` and exits 0. Add `--json` for the machine-readable result an agent reads. To find the anchor for a phrase, run `eatlas cite demo-run "counted 12 herons"`. To share the pack, run `eatlas export demo-run --to docx` or `--to md`.
+It exits with code 4. Change 15 to 12 and run it again. It prints `1:10 verified [S1#B1]` and exits 0. Add `--json`, or pipe the output, for the machine-readable result an agent reads. To find the anchor for a phrase, run `eatlas cite demo-run "counted 12 herons"`. To share the pack, run `eatlas export demo-run --to docx` or `--to md`.
 
 ## Works with
 
@@ -119,7 +119,7 @@ agy plugin install ./Evidence-Atlas
 
 ## What's inside
 
-- **`eatlas` CLI:** `capture`, `collect` (with `--resume`), `read`, `show`, `cite`, `check`, `export`, `setup`, `doctor` and `uninstall`. The [CLI reference](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/cli-and-mcp.md) lists every option, exit code and error code.
+- **`eatlas` CLI:** `capture`, `collect` (with `--resume`), `pack`, `read`, `show`, `cite`, `check`, `export`, `setup`, `doctor`, `uninstall`, `schema` and `version`. The [CLI reference](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/cli-and-mcp.md) lists every option, exit code and error code.
 - **`evidence-atlas` skill:** capture, cite, check and export. It pre-approves only offline commands.
 - **`eatlas-research` skill:** collect sources for a topic, on explicit request only.
 - **`eatlas mcp`:** an MCP server over standard input and output for agents that connect to tools through MCP. Nothing registers it automatically; the [MCP section](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/cli-and-mcp.md#mcp-server-eatlas-mcp) shows the one-line registration.
@@ -149,7 +149,7 @@ Report vulnerabilities privately as described in [SECURITY.md](https://github.co
 
 **Does it catch paraphrased claims without quotes?** No. Only double-quoted phrases are compared with the source. See [Limitations](#limitations).
 
-**What do the exit codes mean?** For `eatlas check`, `0` means every anchor and quote was found and `4` means at least one was not. The [CLI reference](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/cli-and-mcp.md) lists every exit code.
+**What do the exit codes mean?** For `eatlas check`, `0` means every anchor and quote was found and `4` means at least one was not. `2` means bad arguments or input, and `5` an environment problem such as an unreadable file. The [CLI reference](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/cli-and-mcp.md) lists every exit code.
 
 **How do I remove it?** See [Uninstall](#uninstall).
 
@@ -195,7 +195,3 @@ Read [CONTRIBUTING.md](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/ma
 ## License
 
 MIT. See [LICENSE](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/LICENSE).
-
----
-
-<p align="center"><sub>No quotes were invented in the making of this README.</sub></p>

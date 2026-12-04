@@ -81,13 +81,14 @@ Start the rehearsal from `main`, then check that the run built the recorded comm
 
 ```sh
 test "$(git rev-parse HEAD)" = "$RELEASE_SHA" && echo "rehearsing $RELEASE_SHA"
+STARTED="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 gh workflow run testpypi.yml --ref main
-TESTPYPI_RUN="$(gh run list --workflow testpypi.yml --branch main --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId')"
+TESTPYPI_RUN="$(gh run list --workflow testpypi.yml --branch main --event workflow_dispatch --limit 5 --json databaseId,createdAt --jq "[.[] | select(.createdAt >= \"$STARTED\")][0].databaseId")"
 test "$(gh run view "$TESTPYPI_RUN" --json headSha --jq .headSha)" = "$RELEASE_SHA"
 gh run watch "$TESTPYPI_RUN" --exit-status
 ```
 
-The workflow runs the same gates, build, `twine check --strict` and install smoke test as `release.yml`, then publishes to TestPyPI. If `gh run list` prints nothing, the run has not been created yet; wait a few seconds and run that line again. If the `headSha` test fails, something else was merged into `main` after step 1: stop and restart from step 1.
+The workflow runs the same gates, build, `twine check --strict` and install smoke test as `release.yml`, then publishes to TestPyPI. `STARTED` keeps an older rehearsal from being picked up. If `TESTPYPI_RUN` is empty or `null`, the run has not been created yet; wait a few seconds and run that line again. If the `headSha` test fails, something else was merged into `main` after step 1: stop and restart from step 1.
 
 Check the TestPyPI package in a fresh environment. The dependencies come from PyPI with hashes checked. Only `evidence-atlas` comes from TestPyPI: `--no-deps` stops dependencies and `--no-build` stops build tools from being pulled from it.
 

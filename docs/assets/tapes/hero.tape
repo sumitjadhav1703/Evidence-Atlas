@@ -2,7 +2,8 @@
 # Every line of output is the real eatlas CLI, recorded by VHS. Regenerate with
 #   uv run --locked python tools/record_demos.py
 # which builds the wheel, puts that eatlas on PATH and runs this tape in an
-# empty /tmp/eatlas-demo folder. The text matches docs/assets/demo-transcript.txt.
+# empty /tmp/eatlas-demo folder. It runs the same eatlas commands as
+# docs/assets/demo-transcript.txt, and their output lines match it.
 
 Output hero.gif
 Require eatlas

@@ -19,7 +19,7 @@ Before the 0.1.0 README rewrite we read six well-regarded READMEs to see what a 
 - **Say who should not use it.** ripgrep has a "why shouldn't I use this" section. Honest limits make the claims that remain more credible.
 - **Standard config first, per-client details folded.** playwright-mcp gives the common setup once and puts each client's variant in a `<details>` block, which keeps the page short without hiding anything.
 - **A numbered workflow.** superpowers explains the loop as a few numbered steps, which suits a capture, draft, verify tool.
-- **Disclose what leaves the machine.** superpowers and playwright-mcp both say plainly what data is collected or sent. We say "nothing" and point at the code paths that make network calls.
+- **Disclose what leaves the machine.** superpowers and playwright-mcp both say plainly what data is collected or sent. We say "nothing" and name the only two commands that use the network.
 - **Reproducible numbers.** ripgrep and uv link the benchmark method and data next to the numbers.
 - **Recurring elements (awesome-readme):** a logo or banner, a one or two line description, a small set of badges, a demo near the top, installation and usage with copy-paste commands, links to deeper docs, an FAQ, contributing and license sections, and diagrams for anything with moving parts. VHS is the tool the list names for terminal GIFs.
 

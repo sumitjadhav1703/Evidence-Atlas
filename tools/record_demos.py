@@ -58,7 +58,7 @@ def run(*args: str) -> None:
 def install_wheel(scratch: Path) -> Path:
     dist, venv = scratch / "dist", scratch / "venv"
     run("uv", "build", "--wheel", "--out-dir", str(dist))
-    run("uv", "venv", "--python", "3.13", str(venv))
+    run("uv", "venv", "--no-python-downloads", "--python", "3.13", str(venv))
     python = str(venv / "bin" / "python")
     run("uv", "pip", "install", "--python", python, "--only-binary", ":all:",
         "--require-hashes", "-r", "requirements-release.txt")  # fmt: skip
