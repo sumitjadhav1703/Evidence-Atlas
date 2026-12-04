@@ -1,4 +1,9 @@
-"""Every relative link in the project's Markdown points at a file (and heading) that exists."""
+"""Every link in the project's Markdown to a repository file points at a file (and heading) that exists.
+
+Relative links resolve against the file. Absolute github.com blob/tree and
+raw.githubusercontent.com links to `main` resolve against this checkout, because
+the README is also the PyPI page and must use them.
+"""
 
 from __future__ import annotations
 
@@ -17,6 +22,15 @@ LINK = re.compile(
 )
 FENCE = re.compile(r"^(```|~~~)")
 HEADING = re.compile(r"^#{1,6}\s+(.*?)\s*#*\s*$")
+HTML_URL = re.compile(r'\b(?:src|srcset|href)="([^"\s]+)"')
+ABSOLUTE = re.compile(
+    r"https://(?:github\.com/sumitjadhav1703/Evidence-Atlas/(?:blob|tree)"
+    r"|raw\.githubusercontent\.com/sumitjadhav1703/Evidence-Atlas)/main/([^#?]+)"
+    r"(?:#(.*))?"
+)
+# Evidence notes and audit reports are historical records and are never
+# rewritten, so they may link to files that later moved.
+HISTORICAL = ("docs/evidence/", "docs/audit/")
 
 
 def markdown_files() -> list[Path]:
@@ -74,6 +88,8 @@ def links(path: Path):
         stripped = re.sub(r"`[^`]*`", "", line)
         for match in LINK.finditer(stripped):
             yield number, match.group(1) or match.group(2)
+        for match in HTML_URL.finditer(stripped):
+            yield number, match.group(1)
 
 
 FILES = markdown_files()
@@ -104,3 +120,36 @@ def test_relative_links_resolve(path):
         ):
             broken.append(f"{number}: {target} (missing heading)")
     assert not broken, broken
+
+
+CURRENT = [
+    path
+    for path in FILES
+    if not path.relative_to(ROOT).as_posix().startswith(HISTORICAL)
+]
+
+
+@pytest.mark.parametrize("path", CURRENT, ids=lambda p: p.relative_to(ROOT).as_posix())
+def test_absolute_repository_links_resolve(path):
+    broken = []
+    for number, target in links(path):
+        match = ABSOLUTE.fullmatch(target)
+        if not match:
+            continue
+        destination = ROOT / unquote(match.group(1))
+        if not destination.exists():
+            broken.append(f"{number}: {target} (missing file)")
+        elif (
+            match.group(2)
+            and destination.suffix == ".md"
+            and match.group(2) not in anchors(destination)
+        ):
+            broken.append(f"{number}: {target} (missing heading)")
+    assert not broken, broken
+
+
+def test_the_readme_has_absolute_links_to_check():
+    readme = ROOT / "README.md"
+    hits = [t for _, t in links(readme) if ABSOLUTE.fullmatch(t)]
+    assert len(hits) > 20
+    assert any("raw.githubusercontent.com" in t for t in hits)
