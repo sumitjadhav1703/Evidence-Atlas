@@ -113,7 +113,10 @@ def injection_text(text: str) -> bool:
     hidden = "".join(
         char.translate(_REVEAL_TAGS) if ord(char) in _TAGS else " " for char in text
     )
+    # Scan script characters both ways: as plain letters ("prevⁱous" reads
+    # "previous") and as marked ("instructions¹" keeps its word boundary).
     return any(
-        _INJECTION.search(normalize_text(part.translate(_PLAIN_SCRIPTS)))
+        _INJECTION.search(normalize_text(form))
         for part in (shown, hidden)
+        for form in (part, part.translate(_PLAIN_SCRIPTS))
     )

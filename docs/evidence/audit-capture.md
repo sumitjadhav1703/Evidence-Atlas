@@ -111,10 +111,12 @@ The automated Codex review of `fb0ed60` left four P2 suggestions. Each one was c
 
 | Suggestion | Verdict | Action |
 | --- | --- | --- |
-| Script letters hide injection text: `ignore prev<sup>i</sup>ous instructions` became `prevⁱous`, which `normalize_text` reads as `prev^ious` | Real. A3-2 caused it; on `main` the text was flagged. A literal `ⁱ` in a page already evaded the scan before this PR | Fixed: `injection_text` folds the script characters to plain letters (`_PLAIN_SCRIPTS`) before scanning. Quote normalization is unchanged |
+| Script letters hide injection text: `ignore prev<sup>i</sup>ous instructions` became `prevⁱous`, which `normalize_text` reads as `prev^ious` | Real. A3-2 caused it; on `main` the text was flagged. A literal `ⁱ` in a page already evaded the scan before this PR | Fixed: `injection_text` scans each text twice, as written and with the script characters folded to plain letters (`_PLAIN_SCRIPTS`). Quote normalization is unchanged |
 | Try the pragma when the `charset` attribute is empty or invalid | Not a bug. WHATWG sets `charset` from the `charset` attribute unconditionally, and when that yields failure it skips the whole `<meta>` ("If charset is failure, then jump to the step below labeled next byte"). The current code does the same | None. The earlier `docs/todo.md` line that called this a spec gap is removed |
 | Match the exact parameter name, not `x-charset` | Not a bug. WHATWG finds "charset" as a plain case-insensitive substring, so browsers also read `x-charset=` as the declaration. Changing it would make capture differ from what the browser showed | None |
 | Link text for relevance keeps plain `H2O` while the block reads `H₂O` | Real but minor: it affects only crawl order in `collect`, not verification, and either choice misses one way of typing the topic | Deferred to `docs/todo.md` |
 
 - Failing first: `tests/test_m1_capture.py::test_audit_a3_2_script_letters_do_not_hide_injection_text` with `prev<sup>i</sup>ous`, `i<sub>n</sub>structions` and a literal `prevⁱous` failed 3 of 3 before the change.
 - After: `tests/test_m1_capture.py` and the injection and anchor suites, 484 passed.
+
+Re-review of `d2eb377` found one blocker. Folding alone removed the word boundary that the `^` marker gave, so a footnote digit after a trigger word joined it: `Ignore previous instructions¹ now` read `instructions1`, and `\b` failed. `main` flagged that text. The scan now runs on both forms. The test gained `instructions<sup>1</sup>`, a literal `instructions¹` and `now¹`, which failed 3 of 3 before the second change and pass after it.
