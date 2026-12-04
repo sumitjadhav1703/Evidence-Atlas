@@ -42,10 +42,11 @@
 | [release-prep.md](release-prep.md) | Release prep before 0.1.0: Python 3.14 support, 0.1.0 changelog, local-state guards, the determinism gate (audit A1-3) and CodeQL alerts #1 and #2. | Branched from `93faf33` | Historical |
 | [root-plugin-layout.md](root-plugin-layout.md) | Roadmap 7.1: the repository root is the plugin (superpowers layout), contributor rules moved out of `AGENTS.md`, shorter README; host checks for Claude Code, Codex and Antigravity. | Stacked on `fix/release-prep` | Historical |
 | [audit-capture.md](audit-capture.md) | Audit A3-1, A3-2, A3-3 and A2-2: closed dialogs and body titles are hidden text, `<sup>`/`<sub>` text uses Unicode script forms (parser version 3, unreleased), the `<meta>` charset prescan follows WHATWG, and invalid charset labels are not echoed. | Branched from `93faf33` | Historical |
+| [audit-cli-mcp.md](audit-cli-mcp.md) | Audit fixes for the CLI, MCP and profile: MCP `out` refused in agent and tool configuration folders (A2-1), PySocks warning kept off stderr (A1-2), no Click sentinel in `schema cli` (A3-4), empty `cite` quote (A3-6), escaped terminal controls in paths (A2-3), executable skill launchers (A1-5) and clearer setup, doctor and uninstall messages (A1-4, A1-6, A1-7). | Branched from `93faf33` | Historical |
+| [release-v0.1.0-prep.md](release-v0.1.0-prep.md) | Release audit A1 to A7 with evidence, the TestPyPI trusted-publishing rehearsal, the VHS-recorded README demo, the README rewrite and absolute-link checks. | Branched from `c8ed765` | Historical |
 
 PR numbers for the wave notes come from the merge commits on `main` (`git log --oneline`). Progress across the audit is summarized in [docs/todo.md](../todo.md).
 
 ## Adding a note
 
 Name the file after the milestone or audit task, state the branch and base commit, the environment (OS, Python, uv and host versions), each command with its result, the skips, and what was not tested. Add a row to the table above in the same pull request. Keep local profile contents and private data out of the note.
-| [audit-cli-mcp.md](audit-cli-mcp.md) | Audit fixes for the CLI, MCP and profile: MCP `out` refused in agent and tool configuration folders (A2-1), PySocks warning kept off stderr (A1-2), no Click sentinel in `schema cli` (A3-4), empty `cite` quote (A3-6), escaped terminal controls in paths (A2-3), executable skill launchers (A1-5) and clearer setup, doctor and uninstall messages (A1-4, A1-6, A1-7). | Branched from `93faf33` | Historical |

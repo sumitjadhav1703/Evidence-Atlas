@@ -75,6 +75,8 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 
 ### Changed
 
+- The README was rewritten for the first release: a logo, the problem and the fix in one sentence, CI, license and Python badges, a demo GIF recorded by VHS from real `eatlas` output (`docs/assets/tapes/hero.tape`, re-recorded with `tools/record_demos.py`), a two-line install, a light and dark How it works diagram, a Works with table copied from the tested status in `docs/agents.md`, and new Limitations and FAQ sections. All images use absolute URLs so they also render on PyPI.
+- `.github/workflows/testpypi.yml` rehearses the release on TestPyPI through trusted publishing, started by hand from `main`. It runs the same gates and build as `release.yml`, which a test enforces. `docs/dev/RELEASE.md` step 3 uses it, so no step needs an API token.
 - The repository root is now the agent plugin, as in `obra/superpowers`: `skills/` and the plugin manifests moved out of `plugins/evidence-atlas/`, and every marketplace points at `./`. Antigravity, Kiro and Devin install from the bare repository. The wheel's bundled skills are byte-identical. The contributor rules moved from `AGENTS.md` to `docs/dev/contributor-rules.md`, because some hosts load a plugin's `AGENTS.md` into user sessions. The README is shorter, the per-agent table moved to `docs/agents.md` and the local-wheel steps to `docs/development.md`.
 - The repository is now `sumitjadhav1703/Evidence-Atlas`. Package metadata, plugin manifests and documentation use the new name.
 - `eatlas-research` gains the launcher fallback, a `collect --dry-run` preview step, `cite`, `--fuzzy`, `check -` and the full exit-code table 0–6.
