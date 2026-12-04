@@ -36,8 +36,8 @@ A pre-publish audit of `93faf33` (three read-only agents: runnable and clear, se
 |---|---|---|---|---|
 | R1 | `fix/release-prep` | `pyproject.toml`, `uv.lock`, `requirements-release.txt`, CI, `CHANGELOG.md`, `tools/check_artifacts.py`, `tools/determinism_manifest.py`, `frontier.py` (tld warning), `check.py` (`_UNSPACED` only) | Python 3.14, 0.1.0 changelog, local-state guards, A1-3, CodeQL alerts #1 and #2 | merged (#39) |
 | R2 | `feat/root-plugin-layout` | plugin manifests, `skills/`, marketplaces, README, `docs/agents.md`, contributor rules | roadmap 7.1 | merged (#40) |
-| R3 | `fix/audit-capture` | `html_capture.py`, `decode.py` | A3-1, A3-2, A3-3, A2-2 | approved, PR open |
-| R4 | `fix/audit-cli-mcp` | `mcp_server.py`, `cli.py`, `setup.py`, `doctor.py`, `uninstall.py` | A2-1, A1-2, A3-4, A3-6, A2-3, A1-4 to A1-7 | approved (8.3 alias fix in review round 1) |
+| R3 | `fix/audit-capture` | `html_capture.py`, `decode.py` | A3-1, A3-2, A3-3, A2-2 | merged (#41) |
+| R4 | `fix/audit-cli-mcp` | `mcp_server.py`, `cli.py`, `setup.py`, `doctor.py`, `uninstall.py` | A2-1, A1-2, A3-4, A3-6, A2-3, A1-4 to A1-7 | approved (8.3 alias fix in review round 1), PR open |
 
 Merge order is R1, R2, R3, R4. A3-5 (select and ruby text joining) and A3-7 (INDEX.md reading order) are deferred to [docs/todo.md](../todo.md).
 
