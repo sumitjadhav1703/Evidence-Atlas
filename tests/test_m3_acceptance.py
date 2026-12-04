@@ -16,7 +16,7 @@ from evidence_atlas.models import Evidence, Limits
 from evidence_atlas.pack import create
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN = ROOT / "plugins" / "evidence-atlas"
+PLUGIN = ROOT
 SKILLS = ("evidence-atlas", "eatlas-research")
 STAMP = "2026-11-01T13:00:00Z"
 VERSION = version("evidence-atlas")
@@ -349,7 +349,8 @@ def test_local_plugin_manifests_register_both_skills():
             for plugin in marketplace["plugins"]
             if plugin["name"] == "evidence-atlas"
         )
-        assert "./plugins/evidence-atlas" in json.dumps(entry["source"])
+        # The repository root is the plugin.
+        assert entry["source"] in ("./", {"source": "local", "path": "./"})
     for skill in SKILLS:
         markdown = (PLUGIN / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
         assert f"name: {skill}\n" in markdown

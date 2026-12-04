@@ -36,7 +36,7 @@ def canonical_wheel_files() -> dict[str, bytes]:
     for source, target in (
         (ROOT / "schemas", "evidence_atlas/schemas"),
         (
-            ROOT / "plugins" / "evidence-atlas" / "skills",
+            ROOT / "skills",
             "evidence_atlas/_bundled_skill",
         ),
     ):
@@ -79,7 +79,8 @@ REQUIRED_SDIST = [
     "src/evidence_atlas/__init__.py",
     "src/evidence_atlas/cli.py",
     "schemas/manifest.schema.json",
-    "plugins/evidence-atlas/plugin.json",
+    "plugin.json",
+    "skills/evidence-atlas/SKILL.md",
     "tests/test_m5_release.py",
 ]
 

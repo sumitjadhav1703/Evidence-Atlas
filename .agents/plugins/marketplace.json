@@ -8,7 +8,7 @@
       "name": "evidence-atlas",
       "source": {
         "source": "local",
-        "path": "./plugins/evidence-atlas"
+        "path": "./"
       },
       "policy": {
         "installation": "AVAILABLE",

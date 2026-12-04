@@ -7,7 +7,7 @@ This page lists work beyond what `main` does today. Nothing here is current beha
 The v0.1 line has the offline-first `eatlas` CLI, the `evidence-atlas` and `eatlas-research` skills, and two ways to install the skills:
 
 - `eatlas setup` writes both skills to eight agent folders when it finds the agent (`_AGENT_ROOTS` in `src/evidence_atlas/setup.py`: Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot CLI, OpenCode, Kiro and Cline), and always to `~/.claude/skills` and `~/.agents/skills`. Windsurf, Goose, Amp and Factory Droid read the shared `~/.agents/skills` folder.
-- Plugin manifests in `plugins/evidence-atlas/` and the marketplace files in `.claude-plugin/`, `.agents/` and `.cursor-plugin/` wrap the same skills folder.
+- Plugin manifests at the repository root and the marketplace files in `.claude-plugin/`, `.agents/` and `.cursor-plugin/` wrap the same skills folder.
 
 [docs/agents.md](agents.md) gives the per-agent steps for all 13 agents it covers, and the README table records which installs were tested. Release history and unreleased changes are in [CHANGELOG.md](../CHANGELOG.md).
 
@@ -35,7 +35,7 @@ Synthetic tests for the shipped part cover missing input, invalid arguments, too
 
 ## Planned: Waves 6–8
 
-Nothing in this section is implemented. It is the future to-do list for the upgrade waves that follow the audit remediation. It is condensed from the original Kiro spec, a local file that is not in Git. Each task lands as its own reviewed PR, with a failing test first and an evidence note, following [AGENTS.md](../AGENTS.md). Before a task starts, its scope should be re-checked against `main`.
+Nothing in this section is implemented. It is the future to-do list for the upgrade waves that follow the audit remediation. It is condensed from the original Kiro spec, a local file that is not in Git. Each task lands as its own reviewed PR, with a failing test first and an evidence note, following [the contributor rules](dev/contributor-rules.md). Before a task starts, its scope should be re-checked against `main`.
 
 The open follow-ups from Waves 1–5 stay in [docs/todo.md](todo.md#follow-ups-raised-in-review) and are not repeated here. Examples: the in-flight redirect race, the POSIX no-replace restore, CSS hiding gaps, MCP batches and envelope drift, the demo GIF, the Dependabot re-export and the plugin icon.
 
@@ -73,13 +73,17 @@ The open follow-ups from Waves 1–5 stay in [docs/todo.md](todo.md#follow-ups-r
 
 ### Wave 7: root plugin layout and one-line connect
 
-- [ ] **7.1 Promote the plugin manifests and `skills/` to the repository root, and shorten the README.**
+- [x] **7.1 Promote the plugin manifests and `skills/` to the repository root, and shorten the README.** Done in the root plugin layout PR (`feat/root-plugin-layout`), except duplicate-skill detection, which is open as 7.1b below.
   - Files: plugin manifests, the three marketplaces, `pyproject.toml`, `setup.py`, `tools/skill_scan.py`, `README.md`, the docs, and `tests/test_{agent_plugins,distribution_marketplace,distribution_readme}.py`.
   - Change:
     - Move the manifests and `skills/` from `plugins/evidence-atlas/` to the root (`"source": "./"`), keeping `ACTIVE_KEYS` empty ([ADR 0004](adr/0004-zero-active-plugin-hooks.md)).
     - Rewrite `README.md` to about 100 lines, with details moved into `docs/`.
     - Detect duplicate skills between `eatlas setup` and the native plugin caches.
   - Verify: pytest, `skill_scan.py`, the PyPI absolute-link test and wheel inspection.
+- [ ] **7.1b Detect duplicate skills between `eatlas setup` and the native plugin caches.**
+  - Files: `doctor.py`, `setup.py`.
+  - Change: warn when both the setup copy and a plugin cache such as `~/.claude/plugins/cache/evidence-atlas` provide the skills, so the agent would list each skill twice.
+  - Verify: a disposable-home test with both copies present.
 - [ ] **7.2 `eatlas setup --yes --mcp` and checksum-verified installers.**
   - Files: `setup.py`, `uninstall.py`; new release-only assets `scripts/install.sh` and `scripts/install.ps1`; `.github/workflows/release.yml`.
   - Change: `eatlas setup --mcp` detects each supported agent and atomically registers both the skills and the `eatlas mcp` server entry, with backup, rollback and clean removal in `uninstall`. Ship `install.sh` and `install.ps1` as release assets next to `SHA256SUMS`, and end each install with a `doctor --json` summary. The installers are never bundled in a skill or run by an agent.

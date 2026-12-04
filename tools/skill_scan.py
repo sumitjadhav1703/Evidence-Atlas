@@ -5,8 +5,9 @@ calls. Every finding has severity "high" and fails the gate.
 
 Usage: python tools/skill_scan.py [PATH ...] [--installed] [--format json|text]
 
-With no PATH the scan covers plugins/evidence-atlas, .claude-plugin and
-.agents. `--installed` adds the skill bundle shipped inside the installed
+With no PATH the scan covers skills/, the plugin manifests (plugin.json,
+.claude-plugin, .codex-plugin, .antigravity-plugin) and the marketplaces in
+.agents and .cursor-plugin, never the whole repository. `--installed` adds the skill bundle shipped inside the installed
 evidence_atlas package.
 
 Exit codes: 0 no findings, 1 findings, 2 nothing could be scanned.
@@ -28,9 +29,13 @@ from urllib.parse import urlsplit
 
 SCANNER = "skill_scan 1"
 ROOT = Path(__file__).resolve().parents[1]
+# The repository root is the plugin, so the scan lists what a plugin install exposes.
 DEFAULT_ROOTS = (
-    ROOT / "plugins" / "evidence-atlas",
+    ROOT / "skills",
+    ROOT / "plugin.json",
     ROOT / ".claude-plugin",
+    ROOT / ".codex-plugin",
+    ROOT / ".antigravity-plugin",
     ROOT / ".agents",
     ROOT / ".cursor-plugin",
 )

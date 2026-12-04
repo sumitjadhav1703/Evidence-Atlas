@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
     "project"
 ]["version"]
-PLUGIN = ROOT / "plugins" / "evidence-atlas"
+PLUGIN = ROOT
 SKILLS = ("evidence-atlas", "eatlas-research")
 
 pytestmark = pytest.mark.skipif(
@@ -92,10 +92,16 @@ def assert_both(text: str) -> None:
 def local_marketplace(tmp_path: Path) -> Path:
     """A copy of the marketplace files in a folder named like the marketplace."""
     target = tmp_path / "src" / "evidence-atlas"
-    for name in (".claude-plugin", ".agents", ".cursor-plugin"):
-        if (ROOT / name).exists():
-            shutil.copytree(ROOT / name, target / name)
-    shutil.copytree(PLUGIN, target / "plugins" / "evidence-atlas")
+    for name in (
+        ".claude-plugin",
+        ".codex-plugin",
+        ".antigravity-plugin",
+        ".agents",
+        ".cursor-plugin",
+        "skills",
+    ):
+        shutil.copytree(ROOT / name, target / name)
+    shutil.copy2(ROOT / "plugin.json", target / "plugin.json")
     return target
 
 
@@ -160,7 +166,10 @@ def test_factory_droid_installs_both_skills_and_removes_them(tmp_path):
 def test_antigravity_validates_installs_and_removes(tmp_path):
     agy = tool("agy", "antigravity")
     host = Host(tmp_path)
-    report = json.loads(host.run(agy, "plugin", "validate", "--json", str(PLUGIN)))
+    # agy copies the whole plugin folder and refuses links that leave it, such as a
+    # local .venv, so install the tracked plugin files as a clone would have them.
+    plugin = local_marketplace(tmp_path)
+    report = json.loads(host.run(agy, "plugin", "validate", "--json", str(plugin)))
     # The native manifest loads without the Agent Plugins feature flag.
     assert report["manifest"] == ".antigravity-plugin/plugin.json"
     assert report["agentPluginsSpec"] is False
@@ -177,7 +186,7 @@ def test_antigravity_validates_installs_and_removes(tmp_path):
         if finding["severity"] in ("error", "warning")
     }
     assert problems <= expected, problems
-    assert "evidence-atlas" in host.run(agy, "plugin", "install", str(PLUGIN))
+    assert "evidence-atlas" in host.run(agy, "plugin", "install", str(plugin))
     [plugin] = [
         p
         for p in json.loads(host.run(agy, "plugin", "list", "--json"))

@@ -11,7 +11,7 @@ from pathlib import Path
 import jsonschema
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN = ROOT / "plugins" / "evidence-atlas"
+PLUGIN = ROOT
 SKILLS = ("evidence-atlas", "eatlas-research")
 VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
     "project"
@@ -87,9 +87,7 @@ def source_path(entry: dict) -> str:
 
 def test_each_skill_exists_once_in_the_repository():
     found = sorted(path for path in tracked() if path.endswith("SKILL.md"))
-    assert found == sorted(
-        f"plugins/evidence-atlas/skills/{skill}/SKILL.md" for skill in SKILLS
-    )
+    assert found == sorted(f"skills/{skill}/SKILL.md" for skill in SKILLS)
 
 
 def test_no_tracked_file_is_a_symbolic_link():
@@ -210,10 +208,11 @@ def test_the_skill_scanner_covers_every_manifest_folder():
     spec.loader.exec_module(module)
     roots = {Path(root).resolve() for root in module.DEFAULT_ROOTS}
     for path in [*MANIFESTS.values(), *MARKETPLACES.values()]:
-        assert any(root in path.resolve().parents for root in roots), path
+        resolved = path.resolve()
+        assert resolved in roots or any(r in resolved.parents for r in roots), path
 
 
 def test_the_wheel_bundles_the_same_skill_folder():
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     include = project["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
-    assert include["plugins/evidence-atlas/skills"] == "evidence_atlas/_bundled_skill"
+    assert include["skills"] == "evidence_atlas/_bundled_skill"

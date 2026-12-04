@@ -1,6 +1,6 @@
 # Development guide
 
-This page explains how to set up a checkout, run the checks and find your way around the test suite. The contribution workflow and pull request rules are in [CONTRIBUTING.md](../CONTRIBUTING.md). Rules for coding agents are in [AGENTS.md](../AGENTS.md). The scenarios each kind of change must cover are in [docs/verification.md](verification.md).
+This page explains how to set up a checkout, run the checks and find your way around the test suite. The contribution workflow and pull request rules are in [CONTRIBUTING.md](../CONTRIBUTING.md). Rules for coding agents are in [the contributor rules](dev/contributor-rules.md). The scenarios each kind of change must cover are in [docs/verification.md](verification.md).
 
 ## Local setup
 
@@ -10,23 +10,55 @@ This page explains how to set up a checkout, run the checks and find your way ar
 - **Dependency groups** (`[dependency-groups]` in `pyproject.toml`): `dev` (pytest, ruff, jsonschema, pyyaml, hatchling) is installed by default. `audit` (pip-audit), `bench` (tiktoken) and `release` (twine) are installed only when a command asks for them with `--group` or `--only-group`. None of them is part of the wheel or `requirements-release.txt`.
 - **Network.** The tool and its tests make no provider calls and send no telemetry. The only real HTTP in the default suite is to a loopback fixture.
 
+## Install a locally built wheel
+
+Build with `uv build`, then run these commands from the directory containing `dist/`. `--constraints` installs the exact dependency versions in `requirements-release.txt`.
+
+macOS or Linux:
+
+```text
+uv tool install --constraints requirements-release.txt ./dist/evidence_atlas-0.1.0-py3-none-any.whl
+"$(uv tool dir --bin)/eatlas" setup --dry-run
+"$(uv tool dir --bin)/eatlas" setup --yes
+"$(uv tool dir --bin)/eatlas" doctor --json
+```
+
+Windows PowerShell:
+
+```text
+uv tool install --constraints requirements-release.txt .\dist\evidence_atlas-0.1.0-py3-none-any.whl
+& "$(uv tool dir --bin)\eatlas.exe" setup --dry-run
+& "$(uv tool dir --bin)\eatlas.exe" setup --yes
+& "$(uv tool dir --bin)\eatlas.exe" doctor --json
+```
+
+These commands call `eatlas` by its full path, so they work before uv's tool directory is on `PATH`. `--constraints` pins versions, but `uv tool install` does not check the hashes in that file. For a hash-verified install, use a virtual environment:
+
+```text
+uv venv eatlas-env
+uv pip install --python eatlas-env --only-binary :all: --require-hashes -r requirements-release.txt
+uv pip install --python eatlas-env --no-index --no-deps ./dist/evidence_atlas-0.1.0-py3-none-any.whl
+```
+
+Releases follow [docs/dev/RELEASE.md](dev/RELEASE.md).
+
 ## Verification gates
 
-The commands themselves are defined in [AGENTS.md](../AGENTS.md#commands) and [docs/verification.md](verification.md); if this list and those files ever disagree, those files win.
+The commands themselves are defined in [the contributor rules](dev/contributor-rules.md#commands) and [docs/verification.md](verification.md); if this list and those files ever disagree, those files win.
 
-[AGENTS.md](../AGENTS.md#commands) and [CONTRIBUTING.md](../CONTRIBUTING.md#checks) list nine commands plus the two-step dependency audit. [docs/verification.md](verification.md) runs pytest as two separate runs (offline and loopback) and adds `git diff --check`. Together that gives twelve gates. Run them from the repository root.
+[the contributor rules](dev/contributor-rules.md#commands) and [CONTRIBUTING.md](../CONTRIBUTING.md#checks) list nine commands plus the two-step dependency audit. [docs/verification.md](verification.md) runs pytest as two separate runs (offline and loopback) and adds `git diff --check`. Together that gives twelve gates. Run them from the repository root.
 
 1. `uv lock --check`: `uv.lock` matches `pyproject.toml`.
 2. `uv run --locked ruff check .`: lint, including import order (`extend-select = ["I"]`).
 3. `uv run --locked ruff format --check .`: formatting.
 4. `uv run --locked pytest -q -W error --ignore=tests/test_m2_collect.py`: the offline suite, with warnings as errors.
-5. `uv run --locked pytest -q -W error tests/test_m2_collect.py`: end-to-end collection against the loopback HTTP fixture. Run it separately so its skips are counted separately ([docs/verification.md](verification.md)). Plain `uv run --locked pytest -q -W error`, as listed in AGENTS.md, runs gates 4 and 5 together.
-6. `python3 tools/check_release_lock.py`: `requirements-release.txt` equals the `uv.lock` export. When a runtime dependency changes, re-export it with the command in [AGENTS.md](../AGENTS.md#commands).
+5. `uv run --locked pytest -q -W error tests/test_m2_collect.py`: end-to-end collection against the loopback HTTP fixture. Run it separately so its skips are counted separately ([docs/verification.md](verification.md)). Plain `uv run --locked pytest -q -W error`, as listed in [the contributor rules](dev/contributor-rules.md#commands), runs gates 4 and 5 together.
+6. `python3 tools/check_release_lock.py`: `requirements-release.txt` equals the `uv.lock` export. When a runtime dependency changes, re-export it with the command in [the contributor rules](dev/contributor-rules.md#commands).
 7. `python3 tools/skill_scan.py --format text`: the static scan of skills, launchers and plugin manifests ([security model](security-model.md#malicious-skill-or-plugin-content)).
 8. `uv run --locked python tools/determinism_manifest.py --out determinism.json`: hashes of fixed-clock packs, used to compare bytes across OS lanes.
 9. `uv build --out-dir dist && python3 tools/check_artifacts.py dist`: the wheel and sdist contain exactly the expected files.
-10. `claude plugin validate .`: the Claude Code marketplace and plugin manifests are valid. Needs Claude Code installed; the known `ICON_MISSING` warning is tracked in [docs/dev/TODO.md](dev/TODO.md).
-11. The dependency audit: `pip-audit` over `requirements-release.txt` with a fresh cache, then `tools/audit_report.py` to interpret the JSON. The exact two commands are in [AGENTS.md](../AGENTS.md#commands).
+10. `claude plugin validate .`: the Claude Code marketplace and plugin manifests are valid. Needs Claude Code installed; the known `ICON_MISSING` warning is tracked in [docs/dev/TODO.md](dev/TODO.md), and the warning that a `CLAUDE.md` at the plugin root is not loaded as project context is expected ([ADR 0004](adr/0004-zero-active-plugin-hooks.md)).
+11. The dependency audit: `pip-audit` over `requirements-release.txt` with a fresh cache, then `tools/audit_report.py` to interpret the JSON. The exact two commands are in [the contributor rules](dev/contributor-rules.md#commands).
 12. `git diff --check`: no whitespace errors or conflict markers.
 
 CONTRIBUTING.md requires all checks to pass before a pull request, and CI must be green on all 12 OS and Python lanes. CI (`.github/workflows/ci.yml`) runs the same checks in its `lint`, `release-lock`, `artifacts`, `install-smoke`, `skill-scan`, `audit`, `test` and `determinism-compare` jobs. The `test` job installs the built wheel and runs pytest against the installed package. Which scenarios a change must add tests for depends on what it touches; see the table in [docs/verification.md](verification.md).
@@ -86,7 +118,7 @@ The prefix gives the milestone or audit wave that added the module.
 | Distribution | `test_distribution_metadata.py` | PyPI metadata and dependency ranges in `pyproject.toml`. |
 | Distribution | `test_distribution_readme.py` | README contracts: pitch, recorded example, install paths, agent table against `setup._AGENT_ROOTS`, sourced numbers, PyPI-safe links. |
 | Docs and repo | `test_docs_links.py` | Every relative Markdown link and heading anchor resolves. |
-| Docs and repo | `test_repo_docs.py` | One repository name, removed handoff docs stay unreferenced, AGENTS.md and CONTRIBUTING.md carry the real commands and rules. |
+| Docs and repo | `test_repo_docs.py` | One repository name, removed handoff docs stay unreferenced, docs/dev/contributor-rules.md and CONTRIBUTING.md carry the real commands and rules. |
 | Docs and repo | `test_release_doc.py` | `docs/dev/RELEASE.md` matches the workflow and handles tokens safely. |
 | Agents | `test_agent_plugins.py` | Plugin manifests wrap one copy of the skills and validate against `tests/fixtures/schemas`. |
 | Agents | `test_agent_hosts.py` | Opt-in: real agent CLIs find, install and remove both skills in a disposable profile. |
@@ -100,7 +132,7 @@ The prefix gives the milestone or audit wave that added the module.
 - `tests/fixtures/m2/collect_cli.py`: runs the installed CLI with an audit hook that rejects DNS and any connection except to `127.0.0.1`.
 - `tests/fixtures/schemas/`: a vendored copy of the agent-plugins JSON schema; its `README.md` records the source and checksum.
 
-Use only synthetic or licensed fixtures ([AGENTS.md](../AGENTS.md#rules)).
+Use only synthetic or licensed fixtures ([the contributor rules](dev/contributor-rules.md#rules)).
 
 ### Skips
 
@@ -133,4 +165,4 @@ uv run --script bench/render_gif.py
 
 ## Parallel work
 
-[AGENTS.md](../AGENTS.md#workflow) allows at most three active subagents with disjoint file ownership. A separate `git worktree` per branch keeps their checkouts apart. [docs/todo.md](todo.md) lists which remaining audit tasks own which files and which can run together. Each worktree has its own `.venv`, so run `uv sync --locked` in each.
+[the contributor rules](dev/contributor-rules.md#workflow) allows at most three active subagents with disjoint file ownership. A separate `git worktree` per branch keeps their checkouts apart. [docs/todo.md](todo.md) lists which remaining audit tasks own which files and which can run together. Each worktree has its own `.venv`, so run `uv sync --locked` in each.

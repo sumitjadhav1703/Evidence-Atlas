@@ -18,7 +18,7 @@ from click.testing import CliRunner
 from evidence_atlas import cli
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN = ROOT / "plugins" / "evidence-atlas"
+PLUGIN = ROOT
 SKILLS = PLUGIN / "skills"
 CORE = SKILLS / "evidence-atlas"
 RESEARCH = SKILLS / "eatlas-research"
@@ -328,7 +328,11 @@ def test_roadmap_counts_match_setup_and_the_agents_page():
     words = {8: "eight", 13: "13"}
     assert f"writes both skills to {words[len(_AGENT_ROOTS)]} agent folders" in roadmap
     sections = [line for line in agents.splitlines() if line.startswith("## ")]
-    hosts = [line for line in sections if line != "## Remove everything"]
+    hosts = [
+        line
+        for line in sections
+        if line not in ("## Remove everything", "## Supported agents")
+    ]
     assert f"all {words[len(hosts)]} agents it covers" in roadmap
     marketplaces = ["`.claude-plugin/`", "`.agents/`", "`.cursor-plugin/`"]
     assert all(name in roadmap for name in marketplaces)

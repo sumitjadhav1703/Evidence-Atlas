@@ -69,14 +69,14 @@ def test_stale_handoff_documents_are_gone_and_unreferenced():
 
 
 def test_agents_and_contributing_carry_the_real_commands():
-    for name in ("AGENTS.md", "CONTRIBUTING.md"):
+    for name in ("docs/dev/contributor-rules.md", "CONTRIBUTING.md"):
         text = (ROOT / name).read_text(encoding="utf-8")
         missing = [command for command in COMMANDS if command not in text]
         assert missing == [], (name, missing)
 
 
 def test_agents_keeps_the_download_rule_verbatim():
-    text = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    text = (ROOT / "docs" / "dev" / "contributor-rules.md").read_text(encoding="utf-8")
     assert "Never auto-download and execute software" in text
     for rule in (
         "synthetic or licensed fixtures",

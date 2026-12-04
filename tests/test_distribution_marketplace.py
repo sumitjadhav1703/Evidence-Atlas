@@ -17,7 +17,7 @@ CLAUDE = json.loads(
 CODEX = json.loads(
     (ROOT / ".agents" / "plugins" / "marketplace.json").read_text(encoding="utf-8")
 )
-SCRIPTS = ROOT / "plugins" / "evidence-atlas" / "skills" / "evidence-atlas" / "scripts"
+SCRIPTS = ROOT / "skills" / "evidence-atlas" / "scripts"
 INSTALL = f"uv tool install evidence-atlas=={VERSION}"
 
 
@@ -27,9 +27,7 @@ def test_claude_marketplace_name_owner_and_plugin():
     assert (
         CLAUDE["description"].strip() and "local" not in CLAUDE["description"].lower()
     )
-    assert CLAUDE["plugins"] == [
-        {"name": "evidence-atlas", "source": "./plugins/evidence-atlas"}
-    ]
+    assert CLAUDE["plugins"] == [{"name": "evidence-atlas", "source": "./"}]
 
 
 def test_codex_marketplace_matches():
@@ -37,7 +35,7 @@ def test_codex_marketplace_matches():
     assert CODEX["interface"]["displayName"] == "Evidence Atlas"
     [plugin] = CODEX["plugins"]
     assert plugin["name"] == "evidence-atlas"
-    assert plugin["source"] == {"source": "local", "path": "./plugins/evidence-atlas"}
+    assert plugin["source"] == {"source": "local", "path": "./"}
 
 
 def test_old_marketplace_name_is_gone_from_live_files():

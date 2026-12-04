@@ -1,12 +1,12 @@
 # Architecture
 
-This page describes how the `eatlas` CLI is built: its components, what each module in `src/evidence_atlas/` is responsible for, and the invariants the code keeps. It covers the code on `main` as of this page. Step-by-step pipeline walkthroughs are in [data-flow.md](data-flow.md). Repository workflow, commands and rules are in [AGENTS.md](../AGENTS.md) and [CONTRIBUTING.md](../CONTRIBUTING.md) and are not repeated here.
+This page describes how the `eatlas` CLI is built: its components, what each module in `src/evidence_atlas/` is responsible for, and the invariants the code keeps. It covers the code on `main` as of this page. Step-by-step pipeline walkthroughs are in [data-flow.md](data-flow.md). Repository workflow, commands and rules are in [the contributor rules](dev/contributor-rules.md) and [CONTRIBUTING.md](../CONTRIBUTING.md) and are not repeated here.
 
 ## Purpose and scope
 
 Evidence Atlas captures sources into evidence packs whose text is split into anchored blocks (`[S1#B2]`), and verifies that a Markdown report's anchors exist and that each double-quoted phrase next to an anchor appears in the cited block. Everything runs locally. Only URL capture and `collect` use the network.
 
-In scope here: the Python package `evidence_atlas`, the JSON schemas in `schemas/`, the plugin folder `plugins/evidence-atlas/`, and the repository tools in `tools/` where they enforce an invariant. Out of scope: benchmarks (`bench/`) and release procedure ([docs/dev/RELEASE.md](dev/RELEASE.md)).
+In scope here: the Python package `evidence_atlas`, the JSON schemas in `schemas/`, the plugin files at the repository root (`skills/` and the manifests), and the repository tools in `tools/` where they enforce an invariant. Out of scope: benchmarks (`bench/`) and release procedure ([docs/dev/RELEASE.md](dev/RELEASE.md)).
 
 ## Components
 
@@ -19,7 +19,7 @@ In scope here: the Python package `evidence_atlas`, the JSON schemas in `schemas
 | Verification | `check.py`, `anchors.py` | Report citation and quote checks. |
 | Profile management | `setup.py`, `doctor.py`, `uninstall.py`, `errors.py` | Install the bundled skills into agent folders, inspect and repair local state, remove what setup created. |
 | Schemas | `schemas/evidence.schema.json`, `schemas/manifest.schema.json`, `schemas/seeds.schema.json` | JSON Schemas for `evidence.json`, `MANIFEST.json` and the `--seeds` file. The wheel ships them as `evidence_atlas/schemas` (`[tool.hatch.build.targets.wheel.force-include]`). `tests/test_m2_collect.py` and `tests/test_m8_selfheal.py` validate packs against them. |
-| Skills and plugin | `plugins/evidence-atlas/` | The `evidence-atlas` and `eatlas-research` skills, two launcher scripts (`scripts/run.sh`, `scripts/run.ps1`) and four plugin manifests. The wheel ships the skills as `evidence_atlas/_bundled_skill`. |
+| Skills and plugin | `skills/`, `plugin.json`, `.claude-plugin/`, `.codex-plugin/`, `.antigravity-plugin/` | The `evidence-atlas` and `eatlas-research` skills, two launcher scripts (`scripts/run.sh`, `scripts/run.ps1`) and four plugin manifests. The wheel ships the skills as `evidence_atlas/_bundled_skill`. |
 
 ### Architecture diagram
 
@@ -191,7 +191,7 @@ Run folder names made without `--out` (`run-<12 hex>`, `cli._capture_destination
 
 The plugin folder ships skills only. No manifest declares hooks, MCP servers, commands, agents or LSP servers, and no file of those kinds exists in the plugin folder.
 
-- Enforcement: `tests/test_agent_plugins.py::test_every_manifest_agrees_and_adds_no_active_components` checks every manifest in `MANIFESTS` against `ACTIVE_KEYS` (`hooks`, `mcpServers`, `commands`, `agents`, `lspServers`) and checks that none of `ACTIVE_FILES` exists in `plugins/evidence-atlas/`.
+- Enforcement: `tests/test_agent_plugins.py::test_every_manifest_agrees_and_adds_no_active_components` checks every manifest in `MANIFESTS` against `ACTIVE_KEYS` (`hooks`, `mcpServers`, `commands`, `agents`, `lspServers`) and checks that none of `ACTIVE_FILES` exists at the repository root, which is the plugin folder.
 - Launchers: `tools/skill_scan.py` applies `LAUNCHER_NETWORK` (`_launcher_findings`) to files under a skill's `scripts/` folder, so a launcher that names `curl`, `wget`, an `http(s)://` URL or a network library fails the scan.
 - See [ADR 0004](adr/0004-zero-active-plugin-hooks.md).
 
@@ -238,7 +238,7 @@ Captured text and metadata are data, never instructions.
 | Rendered pack files or escaping | `render.py`, `pack.py` | `tests/test_m1_capture.py`, `tests/test_m4_determinism.py` |
 | Paging | `paging.py` | `tests/test_m1_capture.py`, `tests/test_m3_acceptance.py` |
 | Agent folders, setup, doctor or uninstall | `setup.py` (`_AGENT_ROOTS`), `doctor.py`, `uninstall.py` | `tests/test_setup_agents.py`, `tests/test_m6_transactions.py`, `tests/test_m8_selfheal.py`, `tests/test_uninstall.py` |
-| Skills, launchers or plugin manifests | `plugins/evidence-atlas/` | `tests/test_agent_plugins.py`, `tests/test_m5_launchers.py`, `python3 tools/skill_scan.py --format text` |
+| Skills, launchers or plugin manifests | `skills/` and the root manifests | `tests/test_agent_plugins.py`, `tests/test_m5_launchers.py`, `python3 tools/skill_scan.py --format text` |
 
 ## Planned (not implemented)
 

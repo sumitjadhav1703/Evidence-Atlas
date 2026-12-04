@@ -34,10 +34,10 @@ A pre-publish audit of `93faf33` (three read-only agents: runnable and clear, se
 
 | Group | Branch | Owns | Findings | Status |
 |---|---|---|---|---|
-| R1 | `fix/release-prep` | `pyproject.toml`, `uv.lock`, `requirements-release.txt`, CI, `CHANGELOG.md`, `tools/check_artifacts.py`, `tools/determinism_manifest.py`, `frontier.py` (tld warning), `check.py` (`_UNSPACED` only) | Python 3.14, 0.1.0 changelog, local-state guards, A1-3, CodeQL alerts #1 and #2 | review |
-| R2 | `feat/root-plugin-layout` | plugin manifests, `skills/`, marketplaces, README, `docs/agents.md`, contributor rules | roadmap 7.1 | review |
-| R3 | `fix/audit-capture` | `html_capture.py`, `decode.py` | A3-1, A3-2, A3-3, A2-2 | coding |
-| R4 | `fix/audit-cli-mcp` | `mcp_server.py`, `cli.py`, `setup.py`, `doctor.py`, `uninstall.py` | A2-1, A1-2, A3-4, A3-6, A2-3, A1-4 to A1-7 | coding |
+| R1 | `fix/release-prep` | `pyproject.toml`, `uv.lock`, `requirements-release.txt`, CI, `CHANGELOG.md`, `tools/check_artifacts.py`, `tools/determinism_manifest.py`, `frontier.py` (tld warning), `check.py` (`_UNSPACED` only) | Python 3.14, 0.1.0 changelog, local-state guards, A1-3, CodeQL alerts #1 and #2 | merged (#39) |
+| R2 | `feat/root-plugin-layout` | plugin manifests, `skills/`, marketplaces, README, `docs/agents.md`, contributor rules | roadmap 7.1 | approved, PR open |
+| R3 | `fix/audit-capture` | `html_capture.py`, `decode.py` | A3-1, A3-2, A3-3, A2-2 | approved |
+| R4 | `fix/audit-cli-mcp` | `mcp_server.py`, `cli.py`, `setup.py`, `doctor.py`, `uninstall.py` | A2-1, A1-2, A3-4, A3-6, A2-3, A1-4 to A1-7 | approved (8.3 alias fix in review round 1) |
 
 Merge order is R1, R2, R3, R4. A3-5 (select and ruby text joining) and A3-7 (INDEX.md reading order) are deferred to [docs/todo.md](../todo.md).
 
@@ -50,7 +50,7 @@ Merge order is R1, R2, R3, R4. A3-5 (select and ruby text joining) and A3-7 (IND
 5. **PR.** Rebase on `origin/main`, run the gates, push with `--force-with-lease` and open the PR. Once every check passes, squash-merge with a `(#N)` subject and delete the branch.
 6. **Conflicts.** `CHANGELOG.md`, `docs/evidence/README.md`, `docs/todo.md` and this page change in every group. Keep both sides, in merge order.
 
-No more than three agents run at the same time ([AGENTS.md](../../AGENTS.md)). A new bug found during a fix is fixed in that group if it is small and inside the group's files. Otherwise it is added to the follow-ups in [docs/todo.md](../todo.md).
+No more than three agents run at the same time ([the contributor rules](contributor-rules.md)). A new bug found during a fix is fixed in that group if it is small and inside the group's files. Otherwise it is added to the follow-ups in [docs/todo.md](../todo.md).
 
 ## Gates
 
@@ -68,7 +68,7 @@ git diff origin/main --check
 
 ## Coder rules
 
-- Read `AGENTS.md`, `CLAUDE.md` and the group's findings in the bug-hunt report. Each finding's Trigger is the test input, and its Fix line is the intended approach.
+- Read `docs/dev/contributor-rules.md`, `CLAUDE.md` and the group's findings in the bug-hunt report. Each finding's Trigger is the test input, and its Fix line is the intended approach.
 - Work only in the group's worktree and on the files the group owns. Never change `main`, switch branches or touch another worktree.
 - For each finding:
   1. Write the regression test, run it and record the failure.
@@ -102,4 +102,4 @@ git diff origin/main --check
 3. A group with an open PR: check `gh pr checks <n>`. Fix any failure on the branch, or merge if every check passes.
 4. A group with a pushed branch but no PR: read the commits, finish the remaining findings using the coder rules, then run the review.
 5. A group with no branch: start at step 1 of the loop.
-6. When every group has merged, run the full gate list in [AGENTS.md](../../AGENTS.md) on `main`, along with `uv build --out-dir dist`, `python3 tools/check_artifacts.py dist` and `uv run --locked python tools/determinism_manifest.py --out determinism.json`. Tick the bug-hunt items in [docs/todo.md](../todo.md), then remove the worktrees.
+6. When every group has merged, run the full gate list in [the contributor rules](contributor-rules.md) on `main`, along with `uv build --out-dir dist`, `python3 tools/check_artifacts.py dist` and `uv run --locked python tools/determinism_manifest.py --out determinism.json`. Tick the bug-hunt items in [docs/todo.md](../todo.md), then remove the worktrees.

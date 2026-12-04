@@ -1,4 +1,7 @@
-"""Distribution: the README states the problem, shows a caught quote, and installs in two lines."""
+"""Distribution: the README states the problem, shows a caught quote, and installs in two lines.
+
+The README follows the obra/superpowers order. The per-agent table lives in docs/agents.md.
+"""
 
 from __future__ import annotations
 
@@ -91,10 +94,10 @@ EVIDENCE = set(
 )
 
 
-def section(title: str) -> str:
-    start = README.index(f"\n## {title}\n")
-    end = README.find("\n## ", start + 1)
-    return README[start : end if end != -1 else len(README)]
+def section(title: str, text: str = README) -> str:
+    start = text.index(f"\n## {title}\n")
+    end = text.find("\n## ", start + 1)
+    return text[start : end if end != -1 else len(text)]
 
 
 def test_first_three_lines_state_the_problem_and_the_fix():
@@ -106,7 +109,7 @@ def test_first_three_lines_state_the_problem_and_the_fix():
 
 
 def test_the_caught_quote_example_is_real_recorded_output():
-    top = README[: README.index("\n## Install\n")]
+    top = README[: README.index("\n## How it works\n")]
     for line in (
         '"The median leaf width was 99 mm in week four." [S1#B4]',
         "$ eatlas check report.md --run RUN",
@@ -124,7 +127,7 @@ def test_no_gif_or_placeholder_ships():
 
 
 def test_install_section_has_the_two_paths():
-    install = section("Install")
+    install = section("Installation")
     assert "uv tool install evidence-atlas\n" in install
     assert "eatlas setup --yes" in install
     assert "uv tool update-shell" in install
@@ -133,34 +136,35 @@ def test_install_section_has_the_two_paths():
     assert MARKETPLACE["name"] == "evidence-atlas"
 
 
-def test_local_wheel_instructions_live_only_in_development():
-    before = README[: README.index("\n## Development\n")]
-    assert ".whl" not in before
-    assert "--require-hashes -r requirements-release.txt" not in before
-    development = section("Development")
-    assert f"evidence_atlas-{VERSION}-py3-none-any.whl" in development
-    assert "--require-hashes -r requirements-release.txt" in development
-    assert "uv run --locked pytest -q" in development
+def test_local_wheel_instructions_live_only_in_the_development_guide():
+    assert ".whl" not in README
+    assert "--require-hashes -r requirements-release.txt" not in README
+    guide = (ROOT / "docs" / "development.md").read_text(encoding="utf-8")
+    wheel = section("Install a locally built wheel", guide)
+    assert f"evidence_atlas-{VERSION}-py3-none-any.whl" in wheel
+    assert "--require-hashes -r requirements-release.txt" in wheel
+    assert "uv run --locked pytest -q" in section("Contributing")
 
 
 def test_production_sections_appear_in_order():
     titles = [line[3:] for line in LINES if line.startswith("## ")]
     assert titles == [
-        "Install",
-        "Supported agents",
-        "Quick start",
         "How it works",
+        "Installation",
+        "The basic workflow",
+        "What's inside",
+        "Updating",
         "Uninstall",
         "Security",
         "Evidence and benchmarks",
-        "Development",
+        "Documentation",
         "Contributing",
         "License",
     ]
 
 
 def test_badges_are_ci_and_license_only():
-    top = README[: README.index("\n## Install\n")]
+    top = README[: README.index("\n## How it works\n")]
     badges = re.findall(r"!\[[^\]]*\]\((https://[^)]+)\)", top)
     assert len(badges) == 2, badges
     ci, license_badge = badges
@@ -178,7 +182,7 @@ def table_rows(text: str) -> list[list[str]]:
 
 
 def agent_rows() -> dict[str, dict[str, str]]:
-    header, *rows = table_rows(section("Supported agents"))
+    header, *rows = table_rows(section("Supported agents", AGENTS_DOC))
     assert header == ["Harness", "Skill install", "Plugin install", "Status"]
     found = {}
     for harness, skills, plugin, status in rows:
@@ -211,6 +215,11 @@ def test_not_supported_cells_give_a_reason():
                 assert not cell.startswith("Not supported"), (name, kind)
 
 
+# Their plugin PASS rows predate the root plugin layout and were not re-run
+# (docs/evidence/root-plugin-layout.md), so docs/agents.md lists them untested.
+NESTED_LAYOUT_ONLY = {("GitHub Copilot CLI", "Plugin"), ("Factory Droid", "Plugin")}
+
+
 def test_every_tested_cell_has_a_recorded_passing_host_check():
     checks = HOSTS.split("\n## Host checks\n", 1)[1].split("\n## ", 1)[0]
     rows = table_rows(checks)
@@ -222,7 +231,7 @@ def test_every_tested_cell_has_a_recorded_passing_host_check():
             if row[kind] == "Tested":
                 tested += 1
                 assert recorded and all(r[-1] == "PASS" for r in recorded), (name, kind)
-            else:
+            elif (name, kind) not in NESTED_LAYOUT_ONLY:
                 assert not any(r[-1] == "PASS" for r in recorded), (name, kind)
     assert tested >= 4
 
@@ -236,7 +245,7 @@ def agents_section(name: str) -> str:
 def test_uninstall_section_covers_cli_plugins_and_the_tool():
     text = section("Uninstall")
     for command in (
-        "eatlas uninstall\n",
+        "`eatlas uninstall` previews",
         "eatlas uninstall --yes",
         "eatlas uninstall --purge --yes",
         "/plugin uninstall evidence-atlas@evidence-atlas",
