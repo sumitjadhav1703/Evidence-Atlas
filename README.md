@@ -9,7 +9,7 @@
 
 AI research agents invent quotes and citations. Evidence Atlas captures each source into anchored blocks and checks every double-quoted phrase in a report against the block it cites, so `eatlas check` fails with exit code 4 when the words are not in the source.
 
-[![CI](https://github.com/sumitjadhav1703/Evidence-Atlas/actions/workflows/ci.yml/badge.svg)](https://github.com/sumitjadhav1703/Evidence-Atlas/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/LICENSE) [![Python 3.11 to 3.14](https://img.shields.io/badge/python-3.11%20%E2%80%93%203.14-blue.svg)](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/pyproject.toml)
+[![CI](https://github.com/sumitjadhav1703/Evidence-Atlas/actions/workflows/ci.yml/badge.svg)](https://github.com/sumitjadhav1703/Evidence-Atlas/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/LICENSE) [![PyPI](https://img.shields.io/pypi/v/evidence-atlas.svg)](https://pypi.org/project/evidence-atlas/) [![Python versions](https://img.shields.io/pypi/pyversions/evidence-atlas.svg)](https://pypi.org/project/evidence-atlas/)
 
 <img alt="Terminal recording. The source note says the team counted 12 herons. A report that quotes &quot;counted 15 herons at dawn&quot; fails eatlas check with quote_mismatch and exit code 4. After the report is changed to 12, the check prints verified and exits 0." src="https://raw.githubusercontent.com/sumitjadhav1703/Evidence-Atlas/main/docs/assets/hero.gif">
 

@@ -221,18 +221,19 @@ def test_limitations_name_what_the_check_does_not_prove():
     assert "untested" in limits
 
 
-def test_badges_are_ci_license_and_python_only():
+def test_badges_are_ci_license_and_pypi_only():
+    # Added only after evidence-atlas was published to PyPI.
     badges = re.findall(r"!\[[^\]]*\]\((https://[^)]+)\)", TOP)
-    assert len(badges) == 3, badges
-    ci, license_badge, python = badges
+    assert len(badges) == 4, badges
+    ci, license_badge, version, python = badges
     assert "sumitjadhav1703/Evidence-Atlas/actions/workflows/ci.yml/badge.svg" in ci
     assert "license" in license_badge.lower()
-    assert "python-3.11%20%E2%80%93%203.14" in python
+    assert version == "https://img.shields.io/pypi/v/evidence-atlas.svg"
+    assert python == "https://img.shields.io/pypi/pyversions/evidence-atlas.svg"
     requires = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
         "project"
     ]["requires-python"]
     assert requires == ">=3.11,<3.15"
-    assert "pypi" not in TOP.lower()
 
 
 def table_rows(text: str) -> list[list[str]]:
