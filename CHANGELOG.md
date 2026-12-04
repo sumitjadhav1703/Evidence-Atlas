@@ -90,7 +90,7 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 
 ### Fixed
 
-- `tools/determinism_manifest.py` exits 1 when a capture case ends with an unexpected exit code. Before, an interpreter that could not import `evidence_atlas` produced a manifest of empty cases and exit 0. The documented command now runs it with `uv run --locked python`.
+- **Release tooling, audit A1-3:** `tools/determinism_manifest.py` exits 1 when a capture case ends with an unexpected exit code. Before, an interpreter that could not import `evidence_atlas` produced a manifest of empty cases and exit 0. The documented command now runs it with `uv run --locked python`.
 - Python 3.14: `tld` 0.13.2 reads its bundled suffix list with the deprecated `codecs.open`. The warning is silenced only around that load, so domain scoping no longer fails under `-W error`.
 - The unspaced-script character class in `check.py` is built from a code-point table. It matches the same characters; CodeQL had read its astral escapes as overlapping ranges (code scanning alerts #1 and #2).
 - Windows packs no longer carry a spurious `parse_recovery` diagnostic for valid HTML5 pages. The lxml Windows wheel bundles libxml2 2.11, which reports elements such as `main` and `article` as unknown tags.

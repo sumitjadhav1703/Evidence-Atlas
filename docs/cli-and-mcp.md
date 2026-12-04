@@ -385,7 +385,7 @@ Exit codes: 0 when `status` is `ok` (fixed, info and not-checked items do not co
 | `--purge` | flag | off | Also delete saved runs, backups and quarantine. Needs `--yes`. |
 | `--json` | flag | off | Machine mode. |
 
-The plan removes only: skill files that setup created and that still match the recorded SHA-256; `config.json`, `install-manifest.json` and `install.lock`; cache entries and setup's `demo-*` scratch folders; folders that end up empty; and with `--purge`, valid runs, quarantine entries and backups. Everything else is kept and reported with a reason. Applying moves files into a `.eatlas-uninstall-<32 hex>` staging folder first and puts them all back if any step fails.
+The plan removes only: skill files that setup created and that still match the recorded SHA-256; `config.json`, `install-manifest.json` and `install.lock`; cache entries and setup's `demo-*` scratch folders; the two skill folders and Evidence Atlas's own config, data and cache folders when they end up empty; and with `--purge`, valid runs, quarantine entries and backups. Everything else is kept and reported with a reason. The agent `skills` folders themselves, such as `~/.claude/skills` or `~/.agents/skills`, are kept even when setup created them and they end up empty. Applying moves files into a `.eatlas-uninstall-<32 hex>` staging folder first and puts them all back if any step fails.
 
 JSON result:
 
