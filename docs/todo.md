@@ -71,10 +71,9 @@ Each PR that changes behavior, a CLI or MCP contract, or the architecture update
 - [x] Task 2.2 (PR #20): `.eatlas-uninstall-*` staging folders keep an `index.json` of original paths, and `doctor` and `uninstall` report leftover staging folders.
 - [ ] Still open after task 2.2: on POSIX, restore staged files with a no-replace move (`os.link` plus `unlink`). `_Staging.restore` in `uninstall.py` still checks for an existing file and then calls `os.rename`. Planning still runs before the install lock is taken.
 - [x] Task 4.1 (PR #26): `style_scan_capped` is listed in the MANIFEST warnings (`render.py`).
+- [x] `<dialog>` without `open` (and a `<title>` inside `<body>`) is hidden text (audit A3-1, branch `fix/audit-capture`). `color:#0000` and `hsla(…, 0)` were fixed in bug hunt A2 review round 1 (`test_a2_review_more_hiding_forms_are_excluded_and_flagged`).
 - [ ] HTML hiding that is still not detected:
   - compound, descendant, tag and attribute `<style>` selectors;
-  - `<dialog>` without `open`;
-  - `color:#0000` and `hsla(…, 0)`;
   - `height:0;overflow:hidden`;
   - CSS escapes;
   - `<col>` with `visibility:collapse`;
@@ -156,3 +155,18 @@ Found by the coders and reviewers while fixing the bug hunt. None blocks use. Ea
 - [ ] **Citation checks:** `<q>…</q>`, `‘…’`, `‚…‘` and `″…″` before an anchor are not checked as quotes. Nor are `*"quote"*` and link-definition titles. In scripts written without spaces, a quote can still cut a word (安全 inside 不安全), because telling those apart needs word segmentation. A Korean quote that drops a particle fails. `A » B » C [S1#B1]` breadcrumbs fail closed.
 - [ ] **Check speed:** `eatlas check` parses the report with markdown-it, which costs about 10 µs a byte on hostile input: 52.6 s for a 5 MiB crafted report, against 1.3 s before. Ordinary prose costs about 1.7 times as much as before.
 - [ ] **Uninstall:** `--purge` still removes an unreadable file inside an otherwise valid run, as before the fixes.
+
+## Release prep audit, December 2026
+
+A read-only audit before the 0.1.0 release ([docs/dev/bugfix-workflow.md](dev/bugfix-workflow.md) has the tracker). The high and medium findings and the cheap low ones are fixed in the release-prep PRs. These stay open:
+
+- [ ] **A3-5, capture:** `<select>` options and ruby annotations are joined to the neighbouring text with no separator. `<option>Low dose</option><option>High dose</option>` becomes `Low doseHigh dose`, so a correct quote of `Low dose` is not found.
+- [ ] **A3-7, `INDEX.md`:** "Read in order" sorts by relevance score. Seeds always score 0, so the seed pages the user approved come last, and sources with no text (`network_error`, `blocked`) are listed too.
+- [ ] **Capture:** a footnote marker now reads as a Unicode superscript (`sharply[³]`), so a quote that copies it as `[3]` fails. Document this. When a `<meta>` has both an empty or invalid `charset` attribute and a charset pragma, WHATWG uses the pragma but capture ignores it. A `<title>` inside `<math>` is flagged hidden with no test for it.
+- [ ] **MCP `out`:** `%USERPROFILE%\AppData\LocalLow` is not refused. `resume` can still write into a pack the user already placed inside a dot folder.
+- [ ] **Setup:** an install whose launcher bytes are unchanged keeps mode 0600, because `doctor` compares bytes only, so upgraded users get the 0700 launcher mode only when the file changes.
+- [ ] **Output escaping:** `render.CONTROL_CHARACTERS` leaves out U+200E, U+200F and U+061C. The human output of `capture`, `collect` and `export` still prints paths unescaped.
+- [ ] **CI:** the artifact uploads after the determinism step have no `if: always()`, so a lane that fails that step uploads no manifest.
+- [ ] **Python cap:** `uv` ignores the `<3.15` upper bound in `requires-python`; only pip enforces it.
+- [ ] **Agent hosts:** re-run the GitHub Copilot CLI and Factory Droid plugin installs on the root plugin layout.
+- [ ] **Flaky test:** `test_m2_collect.py::test_collect_resumes_after_termination_without_revisiting_finished_pages[first-followed]` failed once on CI (macOS, Python 3.12, PR #40) with one extra `/wetlands-station-a` request counted for the resumed run. Every other request count matched. It passed 30 out of 30 local runs, and no earlier CI run had failed on it. Likely causes: a request from the terminated first process that the fixture records after the `before_resume` snapshot, or a retry after a refused connection on a loaded runner. Make the fixture wait until no handler is active before the snapshot.

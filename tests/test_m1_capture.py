@@ -1815,3 +1815,128 @@ def test_a2_review_malformed_values_in_new_parsers_never_crash(style):
         f"<head><style>.x{{{style}}}</style></head><main><p class=x>x</p></main>",
     ):
         eh(source)
+
+
+# --- Audit 2026-12 wave 3, capture (docs/evidence/audit-capture.md) ---
+
+
+@pytest.mark.parametrize(
+    ("open_tag", "close_tag"),
+    [("<dialog>", "</dialog>"), ("<title>", "</title>")],
+    ids=["closed-dialog", "body-title"],
+)
+def test_audit_a3_1_never_rendered_dialog_and_body_title_are_hidden(
+    tmp_path, open_tag, close_tag
+):
+    page = tmp_path / "page.html"
+    page.write_text(
+        "<main><h1>Trial</h1><p>The trial reported modest results overall.</p>"
+        f"{open_tag}<p>The trial cut mortality by 90 percent.</p>{close_tag}</main>",
+        encoding="utf-8",
+    )
+    run = tmp_path / "run"
+    source = capture(run, page)
+    texts = [block["text"] for block in source["blocks"]]
+    assert texts == ["Trial", "The trial reported modest results overall."]
+    assert source["injection_suspected"] is True
+    codes = {item["code"] for item in source["diagnostics"]}
+    assert {"hidden_text", "excluded_hidden"} <= codes
+    report = tmp_path / "report.md"
+    report.write_text('"cut mortality by 90 percent" [S1#B3]\n', encoding="utf-8")
+    result = CliRunner().invoke(main, ["check", str(report), "--run", str(run)])
+    assert result.exit_code == 4, result.output
+
+
+def test_audit_a3_1_bare_title_text_in_body_is_hidden():
+    result = eh(
+        "<main><p>Shown.</p><title>The trial cut mortality by 90 percent.</title>"
+        "</main>"
+    )
+    assert result["texts"] == ["Shown."]
+    assert result["injection"] is True
+    assert "hidden_text" in result["codes"]
+
+
+@pytest.mark.parametrize("attribute", ["open", 'open=""', "OPEN"])
+def test_audit_a3_1_open_dialog_stays_visible(attribute):
+    result = eh(
+        f"<main><p>Shown.</p><dialog {attribute}><p>Dialog text.</p></dialog></main>"
+    )
+    assert result["texts"] == ["Shown.", "Dialog text."]
+    assert result["injection"] is False
+    assert "hidden_text" not in result["codes"]
+
+
+def test_audit_a3_1_head_title_is_still_the_document_title():
+    result = eh("<html><head><title>Page title</title></head><main><p>x</p></main>")
+    assert result["title"] == "Page title"
+    assert result["injection"] is False
+
+
+from evidence_atlas.anchors import normalize_text
+
+
+def _check(tmp_path, run, body):
+    report = tmp_path / "report.md"
+    report.write_text(body, encoding="utf-8")
+    result = CliRunner().invoke(
+        main, ["check", str(report), "--run", str(run), "--json"]
+    )
+    return result.exit_code, [
+        item["status"] for item in json.loads(result.stdout)["checks"]
+    ]
+
+
+def test_audit_a3_2_html_superscript_never_verifies_a_different_number(tmp_path):
+    page = tmp_path / "page.html"
+    page.write_text(
+        "<main><p>The trial enrolled 10<sup>2</sup> patients.</p></main>",
+        encoding="utf-8",
+    )
+    run = tmp_path / "run"
+    source = capture(run, page)
+    assert [block["text"] for block in source["blocks"]] == [
+        "The trial enrolled 10² patients."
+    ]
+    assert _check(tmp_path, run, '"102 patients" [S1#B1]\n') == (4, ["quote_mismatch"])
+    for quote in ("10² patients", "10^2 patients"):
+        assert _check(tmp_path, run, f'"{quote}" [S1#B1]\n') == (0, ["verified"])
+
+
+@pytest.mark.parametrize(
+    ("markup", "text", "unicode"),
+    [
+        ("10<sup>2</sup>", "10²", "10²"),
+        ("H<sub>2</sub>O", "H₂O", "H₂O"),
+        ("x<sup>-1</sup> s<sup>(n+1)</sup>", "x⁻¹ s⁽ⁿ⁺¹⁾", "x⁻¹ s⁽ⁿ⁺¹⁾"),
+        ("C<sub>6</sub>H<sub>12</sub>", "C₆H₁₂", "C₆H₁₂"),
+        # Letters with no form in the table stay plain, as NFKC folds ᵗʰ to th.
+        ("the 5<sup>th</sup> trial", "the 5th trial", "the 5ᵗʰ trial"),
+        ("10<sup>2a</sup>", "10²a", "10²a"),
+        ("a<sup> 2 </sup>b", "a ² b", "a ² b"),
+    ],
+)
+def test_audit_a3_2_sup_and_sub_match_their_unicode_forms(markup, text, unicode):
+    result = eh(f"<main><p>{markup}</p></main>")
+    assert result["texts"] == [text]
+    assert normalize_text(result["texts"][0]) == normalize_text(unicode)
+
+
+def test_audit_a3_2_inline_marks_still_cover_script_text():
+    result = eh(
+        '<main><p>E=mc<sup>2</sup> and H<sub>2</sub>O<sup><a href="/n">[1]</a>'
+        "</sup>.</p></main>",
+        "https://ok.test/",
+    )
+    block = result["blocks"][0]
+    assert block.text == "E=mc² and H₂O[¹]."
+    spans = {
+        (mark.type, block.text[mark.start : mark.end], mark.target)
+        for mark in block.inline_marks
+    }
+    assert spans == {
+        ("superscript", "²", None),
+        ("subscript", "₂", None),
+        ("superscript", "[¹]", None),
+        ("link", "[¹]", "https://ok.test/n"),
+    }

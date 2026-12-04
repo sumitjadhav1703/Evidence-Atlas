@@ -17,6 +17,11 @@ _BOMS = (
 )
 _CHARSET = re.compile(r"""(?i)\bcharset\s*=\s*["']?([\w.:-]+)""")
 _META = re.compile(r"<meta\b[^>]*>", re.IGNORECASE)
+# One attribute of a <meta> tag: name, then a double-quoted, single-quoted or
+# unquoted value.
+_ATTRIBUTE = re.compile(
+    r"""([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]*)))?"""
+)
 _NON_META = re.compile(
     r"<!--.*?(?:-->|\Z)|<(script|style)\b[^>]*>.*?(?:</\1\s*>|\Z)",
     re.DOTALL | re.IGNORECASE,
@@ -27,6 +32,9 @@ _NON_META = re.compile(
 _META_PRESCAN = 4096
 _SURROGATE = re.compile(r"[\ud800-\udfff]")
 _ASCII_WHITESPACE = "\t\n\f\r "
+# A skipped label is echoed into warnings only when it has this shape: the
+# server or page controls it (audit A2-2).
+_ECHO_LABEL = re.compile(r"[A-Za-z0-9._:-]{1,40}")
 
 # WHATWG Encoding Standard label table (https://encoding.spec.whatwg.org/,
 # section 4.2 "Names and labels"), mapped to the Python codec that decodes each
@@ -196,9 +204,20 @@ def _candidates(
     if format_name == "html":
         head = _NON_META.sub("", data[:_META_PRESCAN].decode("ascii", errors="replace"))
         for meta in _META.finditer(head):
-            match = _CHARSET.search(meta[0])
-            if match:
-                declared.append((match[1], "meta"))
+            # WHATWG prescan (audit A3-3): a charset attribute, or the content
+            # of an http-equiv="content-type" pragma. The first of a repeated
+            # attribute wins. charset= in any other content is ordinary text.
+            attributes: dict[str, str] = {}
+            for name, *values in _ATTRIBUTE.findall(meta[0], 5):
+                attributes.setdefault(name.lower(), "".join(values))
+            label = attributes.get("charset")
+            if label is None and attributes.get("http-equiv", "").lower() == (
+                "content-type"
+            ):
+                match = _CHARSET.search(attributes.get("content", ""))
+                label = match[1] if match else None
+            if label:
+                declared.append((label, "meta"))
     fallbacks = ["utf-8", "cp1252"] if format_name == "html" else ["utf-8"]
     return declared, fallbacks
 
@@ -219,7 +238,12 @@ def decode(
         )
         if name is None:
             diagnostics.append(
-                Diagnostic(code="unknown_charset", message=f"Skipped charset {label}")
+                Diagnostic(
+                    code="unknown_charset",
+                    message=f"Skipped charset {label}"
+                    if _ECHO_LABEL.fullmatch(label)
+                    else "Skipped an invalid charset label",
+                )
             )
             continue
         decoded = _decode_strict(data, name)

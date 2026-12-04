@@ -11,7 +11,7 @@ from lxml import etree, html
 from lxml.html import HtmlElement
 from trafilatura import extract
 
-from .anchors import injection_text, normalize_text, text_sha256
+from .anchors import _SCRIPTS, injection_text, normalize_text, text_sha256
 from .models import (
     Block,
     BlockType,
@@ -67,7 +67,17 @@ _DISCARD = {
 }
 # Elements whose content a browser never renders. Unlike _DISCARD they are
 # hidden text: excluded, but reported, so text planted in them is flagged.
-_NEVER_RENDERED = {"noframes", "noembed", "datalist", "video", "audio", "rp"}
+# ``title`` only reaches the walk when it sits in <body> (the head is skipped,
+# and <svg> titles are discarded with their svg).
+_NEVER_RENDERED = {
+    "noframes",
+    "noembed",
+    "datalist",
+    "video",
+    "audio",
+    "rp",
+    "title",
+}
 _BOILERPLATE = {"nav", "footer", "aside", "form"}
 _BOILERPLATE_ROLE = {"banner", "complementary", "contentinfo", "navigation", "search"}
 _BOILERPLATE_LABEL = re.compile(
@@ -521,6 +531,22 @@ _MARKS: dict[str, InlineType] = {
     "s": "strike",
     "del": "strike",
 }
+
+
+def _script_forms(prefix: str) -> dict[int, str]:
+    table = {
+        form[1:]: chr(code) for code, form in _SCRIPTS.items() if form[0] == prefix
+    }
+    table["-"] = table["\u2212"]
+    return str.maketrans(table)
+
+
+# <sup>/<sub> text is written with the Unicode forms normalize_text keeps
+# distinct (audit A3-2), so 10<sup>2</sup> reads 10² (normalized 10^2), never
+# 102. A character with no such form stays plain, as NFKC folds its Unicode
+# form (5<sup>th</sup> reads 5th, like 5ᵗʰ). The mapping is one code point to
+# one, so inline mark offsets do not move.
+_SCRIPT_FORMS = {"superscript": _script_forms("^"), "subscript": _script_forms("_")}
 _TABLE_LAYOUT_BUDGET = 100_000
 _MAX_DOM_DEPTH = 240
 
@@ -538,6 +564,9 @@ def _is_boilerplate(node: HtmlElement) -> bool:
 def _is_pruned(node: HtmlElement) -> bool:
     """Whether ``node``'s own markup hides it and all of its descendants."""
     if node.tag in _NEVER_RENDERED or "hidden" in node.attrib:
+        return True
+    # A dialog renders only while it is open.
+    if node.tag == "dialog" and "open" not in node.attrib:
         return True
     if node.get("aria-hidden", "").strip().lower() == "true":
         return True
@@ -578,6 +607,11 @@ class TextBuffer:
 
     def add(self, text: str | None, marks: tuple[Mark, ...]) -> None:
         if text:
+            # The innermost <sup> or <sub> decides the form.
+            for mark in reversed(marks):
+                if table := _SCRIPT_FORMS.get(mark.type):
+                    text = text.translate(table)
+                    break
             self.parts.append((text, marks))
 
     def take(self, *, preformatted: bool = False) -> tuple[str, list[InlineMark]]:

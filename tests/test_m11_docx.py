@@ -204,7 +204,8 @@ def test_l7_inline_marks_become_inert_run_formatting(tmp_path: Path) -> None:
         if item.text.startswith("[S1#B1]")
     ]
     assert paragraph.text == (
-        "[S1#B1] Plain bold italic code() bad link, safe link, H2O x2 old both."
+        # <sub>/<sup> text uses Unicode script forms (audit A3-2).
+        "[S1#B1] Plain bold italic code() bad link, safe link, H₂O x² old both."
     )
     runs = {run.text: run for run in paragraph.runs}
     assert runs["bold"].bold is True
@@ -212,7 +213,12 @@ def test_l7_inline_marks_become_inert_run_formatting(tmp_path: Path) -> None:
     assert runs["code()"].font.name == "Courier New"
     assert runs["bad link"].underline is True
     assert runs["safe link"].underline is True
-    assert runs["2"].font.subscript is True or runs["2"].font.superscript is True
+    # Unicode script characters are already lowered or raised (audit A3-2), so
+    # their runs carry no vertical alignment of their own.
+    assert all(
+        run.font.subscript is None and run.font.superscript is None
+        for run in paragraph.runs
+    )
     assert runs["old"].font.strike is True
     assert runs["both"].bold is True and runs["both"].italic is True
     assert paragraph.runs[0].text == "[S1#B1] Plain "
@@ -256,3 +262,33 @@ def test_l7_docx_bytes_are_stable_for_a_fixed_clock(tmp_path: Path) -> None:
         assert result.exit_code == 0, result.output
         outputs.append(Path(json.loads(result.stdout)["path"]).read_bytes())
     assert outputs[0] == outputs[1] == outputs[2]
+
+
+def test_audit_unicode_script_characters_are_not_raised_twice(tmp_path: Path) -> None:
+    from xml.etree import ElementTree
+
+    evidence = load(
+        capture(
+            tmp_path,
+            b"<main><p>Area 10<sup>2</sup> m, H<sub>2</sub>O, the 5<sup>th</sup> "
+            b"run, x<sup>-1a</sup>.</p></main>",
+        )
+    )
+    data = evidence_docx(evidence)
+    with ZipFile(BytesIO(data)) as archive:
+        body = ElementTree.fromstring(archive.read("word/document.xml"))
+    runs = [
+        (
+            "".join(text.text or "" for text in run.iter(f"{W}t")),
+            next(
+                (item.get(f"{W}val") for item in run.iter(f"{W}vertAlign")),
+                None,
+            ),
+        )
+        for run in body.iter(f"{W}r")
+    ]
+    raised = [(text, align) for text, align in runs if align]
+    assert raised == [("th", "superscript"), ("a", "superscript")]
+    assert any("10²" in text and align is None for text, align in runs)
+    assert any("H₂O" in text and align is None for text, align in runs)
+    assert evidence_docx(evidence) == data
