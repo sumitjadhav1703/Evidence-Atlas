@@ -48,3 +48,4 @@ PR numbers for the wave notes come from the merge commits on `main` (`git log --
 ## Adding a note
 
 Name the file after the milestone or audit task, state the branch and base commit, the environment (OS, Python, uv and host versions), each command with its result, the skips, and what was not tested. Add a row to the table above in the same pull request. Keep local profile contents and private data out of the note.
+| [audit-cli-mcp.md](audit-cli-mcp.md) | Audit fixes for the CLI, MCP and profile: MCP `out` refused in agent and tool configuration folders (A2-1), PySocks warning kept off stderr (A1-2), no Click sentinel in `schema cli` (A3-4), empty `cite` quote (A3-6), escaped terminal controls in paths (A2-3), executable skill launchers (A1-5) and clearer setup, doctor and uninstall messages (A1-4, A1-6, A1-7). | Branched from `93faf33` | Historical |

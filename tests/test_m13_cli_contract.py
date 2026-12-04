@@ -890,3 +890,60 @@ def test_review_doctor_tolerates_empty_exception_messages(monkeypatch):
 
     assert doctor._first_line(ValueError("")) == "ValueError"
     assert doctor._first_line(ValueError("one\ntwo")) == "one"
+
+
+_SOCKS_WARNING = """
+import sys, warnings
+from evidence_atlas import cli
+
+def capture_bytes(*args, **kwargs):
+    # What `import urllib3.contrib.socks` does without PySocks (audit A1-2).
+    code = (
+        "import warnings\\n"
+        "class DependencyWarning(Warning): pass\\n"
+        "warnings.warn('SOCKS support in urllib3 requires the installation of '"
+        " 'optional dependencies: specifically, PySocks.', DependencyWarning)\\n"
+    )
+    exec(compile(code, "urllib3/contrib/socks.py", "exec"),
+         {"__name__": "urllib3.contrib.socks"})
+    raise ValueError("Synthetic capture failure")
+
+cli._capture_bytes = capture_bytes
+sys.argv = ["eatlas", *sys.argv[1:]]
+cli.main()
+"""
+
+
+def test_a1_2_optional_dependency_warning_keeps_stderr_one_json_object(tmp_path):
+    import subprocess
+    import sys
+
+    source = tmp_path / "page.html"
+    source.write_text("<p>Hello</p>", encoding="utf-8")
+    env = {**os.environ, "HOME": str(tmp_path), "PYTHONWARNINGS": "default"}
+    for name in ("XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
+        env[name] = str(tmp_path / name.lower())
+    done = subprocess.run(
+        [sys.executable, "-c", _SOCKS_WARNING, "capture", str(source), "--json"],
+        check=False,
+        capture_output=True,
+        env=env,
+        cwd=tmp_path,
+        timeout=60,
+    )
+    assert done.returncode == 2, done
+    envelope = json.loads(done.stderr)
+    assert envelope["code"] == "INVALID_INPUT", envelope
+    assert envelope["message"] == "Synthetic capture failure"
+
+
+def test_a3_4_schema_cli_has_no_click_sentinel_defaults():
+    output = cli("schema", "cli").stdout
+    assert "Sentinel" not in output
+    spec = json.loads(output)
+    for command in spec["commands"]:
+        options = {option["name"]: option for option in command["options"]}
+        assert options["--json"]["default"] is False, command["name"]
+        for option in options.values():
+            if not option["is_flag"] and option["default"] is not None:
+                assert not isinstance(option["default"], bool), option

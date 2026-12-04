@@ -1268,7 +1268,53 @@ def _run_path(value: str, param: str, *, new: bool = False, create: bool = True)
                 ensure_private(profile.data)
                 ensure_private(profile.runs)
         return profile.runs / value
-    return _contained(value, param, leaf=new)
+    path = _contained(value, param, leaf=new)
+    if new and _config_folder(path):
+        from .errors import InputProblem
+
+        raise InputProblem(
+            "UNSAFE_PATH",
+            f"{param} must not be inside a hidden, agent or tool configuration "
+            f"folder: {path}",
+            "Use a run ID, or an absolute path in a regular folder of your home.",
+            details={"param": param},
+        )
+    return path
+
+
+_SHORT_NAME = re.compile(r"~[0-9]")
+
+
+def _config_folder(path: Path) -> bool:
+    """Whether a new pack at ``path`` would land where agents or tools load
+    configuration (rules, commands, skills): a dot folder of the home, an
+    agent root, or the Windows app-data roots. The profile's runs folder is
+    exempt, since it may itself sit under a dot folder (~/.local/share)."""
+    from .setup import _AGENT_ROOTS
+
+    profile = _profile()
+    if path.is_relative_to(profile.runs) and path != profile.runs:
+        return False
+    parts = path.relative_to(profile.home).parts
+    # Windows also reaches a folder by its 8.3 alias (CLAUDE~1) and drops
+    # trailing dots and spaces, so match names the way it will open them.
+    if any(_SHORT_NAME.search(part) for part in parts):
+        return True
+    parts = [part.rstrip(" .") or part for part in parts]
+    if any(part.startswith(".") for part in parts):
+        return True
+    path = profile.home.joinpath(*parts)
+    roots = [
+        profile.home / root
+        for _, _, config, skills in _AGENT_ROOTS
+        for root in (config, skills)
+    ]
+    roots += [
+        Path(os.path.realpath(os.environ[name]))
+        for name in ("APPDATA", "LOCALAPPDATA")
+        if os.environ.get(name)
+    ]
+    return any(path.is_relative_to(root) for root in roots)
 
 
 def _read_regular(path: Path, size: int, param: str) -> bytes:

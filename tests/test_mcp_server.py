@@ -1493,3 +1493,83 @@ def test_cli_fuzzy_nan_is_an_argument_error_like_mcp(profile, tmp_path):
         envelope = json.loads(result.stderr)
         assert envelope["code"] == "INVALID_ARGUMENTS", envelope
         assert envelope["details"]["param"] == "--fuzzy", envelope
+
+
+@pytest.mark.parametrize(
+    "layout", ["native", ".local/share/evidence-atlas", "AppData/Local/evidence-atlas"]
+)
+def test_new_out_paths_refuse_agent_and_tool_config_folders(
+    profile, monkeypatch, layout
+):
+    # Audit A2-1: a prompt-injected agent must not plant packs where agents
+    # load rules, commands or skills; the profile's own runs stay allowed.
+    from evidence_atlas.setup import Profile
+
+    if layout != "native":
+        data = profile / layout
+        fake = Profile(profile, data, profile / "cache", profile / "config")
+        monkeypatch.setattr(Profile, "current", classmethod(lambda cls: fake))
+    runs = Profile.current().runs
+    server = _server()
+
+    def capture(out):
+        arguments = {"source_type": "text", "content": TEXT, "out": str(out)}
+        return _call(server, "eatlas_capture", arguments)
+
+    refused = [
+        profile / ".claude" / "rules" / "x",
+        profile / ".claude" / "commands" / "x",
+        profile / ".config" / "x",
+        profile / ".agents" / "skills" / "x",
+        profile / "research" / ".hidden" / "x",
+        profile / "AppData" / "Roaming" / "x",
+        profile / "AppData" / "Local" / "x",
+        # Windows reaches the same folders by 8.3 alias or with trailing
+        # dots and spaces, which it strips.
+        profile / "CLAUDE~1" / "rules" / "x",
+        profile / "APPDAT~1" / "Roaming" / "x",
+        profile / "AppData. " / "Roaming" / "x",
+    ]
+    for out in refused:
+        result = capture(out)
+        assert result["isError"] is True, (out, result)
+        assert result["structuredContent"]["code"] == "UNSAFE_PATH", (out, result)
+        assert result["structuredContent"]["details"] == {"param": "out"}
+        assert not out.exists(), out
+    planned = _call(
+        server,
+        "eatlas_collect",
+        {
+            "seeds": [{"url": "https://evidence.test/a", "why": "w"}],
+            "topic": "t",
+            "out": str(profile / ".codex" / "x"),
+            "dry_run": True,
+        },
+    )
+    assert planned["structuredContent"]["code"] == "UNSAFE_PATH", planned
+    for out in (profile / "research" / "run1", runs / "absolute-run"):
+        result = capture(out)
+        assert result["isError"] is False, (out, result)
+        assert (out / "MANIFEST.json").is_file(), out
+    assert capture("by-id")["isError"] is False
+
+
+def test_empty_cite_quote_is_invalid_arguments_in_cli_and_mcp(profile):
+    # Audit A3-6: the CLI returned not_found (exit 4) where MCP refused "".
+    server = _server()
+    _call(
+        server, "eatlas_capture", {"source_type": "text", "content": TEXT, "out": "q"}
+    )
+    mcp = _call(server, "eatlas_cite", {"run": "q", "quote": ""})
+    assert mcp["structuredContent"]["code"] == "INVALID_ARGUMENTS", mcp
+    result = CliRunner().invoke(main, ["cite", str(runs_folder() / "q"), "", "--json"])
+    assert result.exit_code == 2, (result.stdout, result.stderr)
+    envelope = json.loads(result.stderr)
+    assert envelope["code"] == "INVALID_ARGUMENTS", envelope
+    assert result.stdout == ""
+    blank = _call(server, "eatlas_cite", {"run": "q", "quote": " "})
+    assert blank["structuredContent"]["status"] == "not_found", blank
+    assert (
+        cli_json("cite", runs_folder() / "q", " ", expected_exit=4)["status"]
+        == "not_found"
+    )

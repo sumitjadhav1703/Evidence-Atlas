@@ -35,6 +35,7 @@ from .setup import (
     bundle_files,
     ensure_private,
     install_lock,
+    keep_script_runnable,
     read_file,
     read_manifest,
     save_manifest,
@@ -637,6 +638,7 @@ def _skills(profile: Profile, *, fix: bool) -> list[dict]:
                         retryable=True,
                     )
                 atomic_write(path, expected)
+                keep_script_runnable(path)
             owned.sha256 = digest
             save_manifest(profile, manifest)
             message = (
