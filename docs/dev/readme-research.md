@@ -29,7 +29,7 @@ Before the 0.1.0 README rewrite we read six well-regarded READMEs to see what a 
 - **A table of contents above the content.** On a page under 250 lines the headings are enough.
 - **Long inline references.** vhs and playwright-mcp each embed a full option reference. We link to [docs/cli-and-mcp.md](../cli-and-mcp.md) instead.
 - **Speed and superlative claims without a measured source.** Every number on our page must come from a committed result file or a CI run.
-- **A wall of install methods.** ripgrep lists many package managers. We have one install path for the CLI and fold the per-agent plugin steps.
+- **A wall of install methods.** ripgrep lists many package managers. We have one install path for the CLI, show the plugin commands only for the four agents with a marketplace or clone install, and link the rest.
 - **Mermaid diagrams.** They render on GitHub but not on PyPI, and the README is also the PyPI project page. We use hand-written SVG files with absolute URLs instead.
 
 ## What the rewrite takes from this
@@ -37,5 +37,5 @@ Before the 0.1.0 README rewrite we read six well-regarded READMEs to see what a 
 1. A banner, a tagline that states the check, at most three badges and the vhs-recorded GIF at the top.
 2. A "How it works" diagram in light and dark SVG, plus three plain steps.
 3. A copy-paste example whose output matches the recorded transcript.
-4. A "Works with" table that copies the tested status from [docs/agents.md](../agents.md), with per-agent steps in `<details>`.
+4. A "Works with" table that copies the tested status from [docs/agents.md](../agents.md), with the plugin commands for the main agents shown in full, not folded. The owner preferred visible commands to collapsible blocks.
 5. A limitations section and an FAQ, so the honest limits sit next to the claims.

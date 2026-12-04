@@ -176,8 +176,10 @@ def test_install_is_two_lines_and_works_with_has_both_paths():
     ):
         assert text in works, text
     assert MARKETPLACE["name"] == "evidence-atlas"
-    # <details> bodies render as Markdown only after a blank line.
-    assert works.count("<details>") == works.count("</summary>\n\n```text")
+    # Each main agent's plugin commands are shown, not folded away.
+    assert "<details>" not in works
+    for agent in ("Claude Code", "Codex", "GitHub Copilot CLI", "Antigravity CLI"):
+        assert f"\n### {agent}\n\n```text\n" in works, agent
 
 
 def test_local_wheel_instructions_live_only_in_the_development_guide():

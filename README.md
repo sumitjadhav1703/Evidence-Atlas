@@ -89,45 +89,33 @@ Agents with a plugin system can install the plugin instead. Every plugin wraps t
 
 "Tested" means the install ran in a disposable profile and the agent listed both skills; no model session was run. "Documented, untested" means the files are where the agent's documentation says it reads them. [docs/agents.md](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/agents.md) has the install, update and remove steps for every agent and the reason behind each "Not supported".
 
-<details>
-<summary><strong>Claude Code</strong></summary>
+### Claude Code
 
 ```text
 /plugin marketplace add sumitjadhav1703/Evidence-Atlas
 /plugin install evidence-atlas@evidence-atlas
 ```
 
-</details>
-
-<details>
-<summary><strong>Codex</strong></summary>
+### Codex
 
 ```text
 codex plugin marketplace add sumitjadhav1703/Evidence-Atlas
 codex plugin add evidence-atlas@evidence-atlas
 ```
 
-</details>
-
-<details>
-<summary><strong>GitHub Copilot CLI</strong></summary>
+### GitHub Copilot CLI
 
 ```text
 copilot plugin marketplace add sumitjadhav1703/Evidence-Atlas
 copilot plugin install evidence-atlas@evidence-atlas
 ```
 
-</details>
-
-<details>
-<summary><strong>Antigravity CLI</strong></summary>
+### Antigravity CLI
 
 ```text
 git clone https://github.com/sumitjadhav1703/Evidence-Atlas.git
 agy plugin install ./Evidence-Atlas
 ```
-
-</details>
 
 ## What's inside
 
