@@ -122,6 +122,16 @@ def in_home(home: Path, path: Path) -> Path:
     return path
 
 
+def keep_script_runnable(path: Path) -> None:
+    """Make a file in a skill's ``scripts`` folder owner-executable on POSIX.
+
+    Skill files are written 0600 through a temporary file; the launchers
+    there must stay runnable as in the repository and wheel (audit A1-5).
+    """
+    if os.name != "nt" and path.parent.name == "scripts":
+        path.chmod(0o700)
+
+
 def ensure_private(path: Path) -> None:
     directory_path(path)
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -452,6 +462,7 @@ def _setup_changes(
             owned = True
             if action != "adopt":
                 rollback.write(path, data, previous)
+                keep_script_runnable(path)
         if owned or not manifest_exists:
             save_manifest(profile, manifest)
     except BaseException:

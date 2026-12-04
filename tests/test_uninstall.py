@@ -448,3 +448,72 @@ def test_an_unreadable_runs_folder_is_reported_and_kept(profile):  # noqa: F811
     finally:
         runs.chmod(0o700)
     assert (run / "evidence.json").is_file()
+
+
+@pytest.mark.skipif(
+    os.name == "nt", reason="Windows file names cannot hold C0 controls"
+)
+def test_a2_3_human_output_escapes_terminal_controls_in_paths(monkeypatch, tmp_path):
+    # Audit A2-3: a path holding ESC/OSC sequences must not drive the terminal.
+    home = tmp_path / "h\x1b]0;OWNED\x07\x1b[2J\u202e"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    for name, folder in (
+        ("XDG_DATA_HOME", ".local/share"),
+        ("XDG_CONFIG_HOME", ".config"),
+        ("XDG_CACHE_HOME", ".cache"),
+        ("XDG_STATE_HOME", ".local/state"),
+    ):
+        monkeypatch.setenv(name, str(home / folder))
+    for name in ("CODEX_HOME", "CLAUDE_CONFIG_DIR"):
+        monkeypatch.delenv(name, raising=False)
+    (home / ".claude").mkdir()
+    monkeypatch.setattr(cli_module, "_as_json", lambda machine: False)
+    outputs = []
+    for args in (
+        ["doctor"],
+        ["setup", "--dry-run"],
+        ["setup", "--yes"],
+        ["uninstall"],
+        ["uninstall", "--purge"],
+        ["uninstall", "--yes"],
+    ):
+        result = CliRunner().invoke(main, args)
+        outputs.append(result.output)
+        for control in ("\x1b", "\x07", "\u202e"):
+            assert control not in result.output, (args, result.output)
+    shown = "h\\x1b]0;OWNED\\x07\\x1b[2J\\u202e"
+    assert all(shown in output for output in outputs[1:]), outputs
+
+
+def test_a1_4_6_7_human_messages_for_preview_fresh_doctor_and_empty_uninstall(
+    profile,  # noqa: F811
+    monkeypatch,
+):
+    # Audit A1-4, A1-6, A1-7: say what a preview did, where a problem is, the
+    # step that applies, and that an empty uninstall had nothing to do.
+    monkeypatch.setattr(cli_module, "_as_json", lambda machine: machine)
+
+    def human(*args):
+        return CliRunner().invoke(main, list(args)).output.splitlines()
+
+    preview = human("setup", "--dry-run")
+    assert preview[0] == "Preview. Nothing was changed."
+    assert (
+        preview[-1] == "Preview. Nothing was changed. Run eatlas setup --yes to apply."
+    )
+    assert not any("doctor" in line for line in preview)
+    fresh = human("doctor")
+    missing = "problem Managed directory is missing or lacks private permissions."
+    data = Path(cli("doctor", expected=5)["paths"]["data"])
+    assert fresh[fresh.index(missing) + 1] == f"  {data}"
+    assert "Run eatlas doctor --fix." not in fresh
+    assert "No install manifest found. Run eatlas setup --yes." in fresh
+    report = cli("doctor", expected=5)
+    fixes = {c["next_action"] for c in report["checks"] if c["status"] == "problem"}
+    assert "Run eatlas doctor --fix." in fixes  # JSON is unchanged
+    cli("setup", "--yes")
+    cli("uninstall", "--yes")
+    empty = human("uninstall", "--yes")
+    assert "Nothing to remove." in empty
+    assert "Removed:" not in empty

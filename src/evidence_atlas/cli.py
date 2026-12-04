@@ -347,6 +347,14 @@ def _write_json(result: dict, *, err: bool = False) -> None:
 @click.version_option(package_name="evidence-atlas", prog_name="eatlas")
 def main() -> None:
     """Capture source evidence and verify citations."""
+    import warnings
+
+    # trafilatura's urllib3 import warns on stderr without PySocks, breaking the
+    # one-JSON-object stderr contract (audit A1-2). Matched by module and text,
+    # not by urllib3's class, to keep urllib3 (~57 ms) out of every command.
+    warnings.filterwarnings(
+        "ignore", "SOCKS support in urllib3 requires", module=r"urllib3\.contrib\.socks"
+    )
     if sys.platform == "win32":
         for stream in (sys.stdout, sys.stderr):
             reconfigure = getattr(stream, "reconfigure", None)
@@ -373,6 +381,23 @@ def _profile_errors():
             _first_line(str(exc), "Unsafe profile path."),
             "Check the profile path and remove any unsafe links.",
         ) from exc
+
+
+def _shown(text: str) -> str:
+    """``text`` for a terminal, with control and bidi characters made visible.
+
+    Paths come from the file system, so ESC or OSC sequences in a file name
+    must not move the cursor, retitle or clear the terminal (audit A2-3).
+    """
+    import re
+
+    from .render import CONTROL_CHARACTERS
+
+    return re.sub(
+        f"[{CONTROL_CHARACTERS}]",
+        lambda match: match[0].encode("unicode_escape").decode("ascii"),
+        text,
+    )
 
 
 @main.command()
@@ -406,13 +431,13 @@ def uninstall(yes: bool, purge: bool, machine: bool) -> None:
         else:
             click.echo("--purge --yes would delete:")
             for entry in would_remove:
-                click.echo(f"  {entry['path']}")
+                click.echo(f"  {_shown(entry['path'])}")
             click.echo(f"{refusal} {refusal.next_action}")
         raise click.exceptions.Exit(2)
     if yes and purge and not as_json:
         click.echo("Will delete:")
         for entry in plan.remove_entries():
-            click.echo(f"  {entry['path']}")
+            click.echo(f"  {_shown(entry['path'])}")
     if yes:
         with _profile_errors():
             apply_uninstall(profile, plan)
@@ -428,13 +453,16 @@ def uninstall(yes: bool, purge: bool, machine: bool) -> None:
         return
     if not yes:
         click.echo("Preview. Nothing was changed. Run eatlas uninstall --yes to apply.")
-    click.echo("Removed:" if yes else "Would remove:")
+    if not result["remove"]:
+        click.echo("Nothing to remove.")
+    else:
+        click.echo("Removed:" if yes else "Would remove:")
     for entry in result["remove"]:
-        click.echo(f"  {entry['path']}")
+        click.echo(f"  {_shown(entry['path'])}")
     if result["keep"]:
         click.echo("Kept:" if yes else "Would keep:")
         for entry in result["keep"]:
-            click.echo(f"  {entry['path']}  ({entry['reason']})")
+            click.echo(f"  {_shown(entry['path'])}  ({entry['reason']})")
     click.echo(
         "The Claude Code plugin is removed separately: "
         "/plugin uninstall evidence-atlas@evidence-atlas"
@@ -471,12 +499,18 @@ def setup(dry_run: bool, yes: bool, uninstall: bool, machine: bool) -> None:
     if _as_json(machine):
         _write_json(result)
     else:
+        preview = "Preview. Nothing was changed."
+        if dry_run:
+            click.echo(preview)
         for change in result["changes"]:
             if change["action"] != "unchanged":
-                click.echo(f"{change['action']} {change['path']}")
+                click.echo(f"{change['action']} {_shown(change['path'])}")
         if result["demo"] is not None:
             click.echo("OK. Offline capture and citation check passed.")
-        click.echo(result["next_action"])
+        if dry_run:
+            click.echo(f"{preview} Run eatlas setup --yes to apply.")
+        else:
+            click.echo(_shown(result["next_action"]))
 
 
 @main.command()
@@ -493,10 +527,17 @@ def doctor(fix: bool, machine: bool) -> None:
     if _as_json(machine):
         _write_json(result)
     else:
+        # Without a manifest the profile was never set up: setup is the step.
+        fresh = not os.path.lexists(result["paths"]["manifest"])
         for item in result["checks"]:
-            click.echo(f"{item['status']} {item['message']}")
-            if item["next_action"]:
-                click.echo(item["next_action"])
+            click.echo(f"{item['status']} {_shown(item['message'])}")
+            if item.get("path") and item["path"] not in item["message"]:
+                click.echo(f"  {_shown(item['path'])}")
+            next_action = item["next_action"]
+            if fresh and next_action == "Run eatlas doctor --fix.":
+                next_action = "No install manifest found. Run eatlas setup --yes."
+            if next_action:
+                click.echo(_shown(next_action))
     if result["status"] != "ok":
         raise click.exceptions.Exit(5)
 
@@ -558,6 +599,9 @@ def _param_spec(param: click.Parameter) -> dict:
         spec["is_flag"] = param.is_flag
         spec["multiple"] = param.multiple
         default = param.default
+        # Click 8.3+ marks "no default" with a private UNSET sentinel (audit A3-4).
+        if default is getattr(click.core, "UNSET", None):
+            default = False if param.is_flag else None
         spec["default"] = None if callable(default) else _json_value(default)
         spec["help"] = param.help or ""
     if isinstance(kind, click.Choice):
@@ -1301,6 +1345,9 @@ def cite(run: Path, quote: str, machine: bool) -> None:
     from .check import find_anchors
     from .pack import load
 
+    if not quote:
+        # The MCP schema's minLength refuses "" too (audit A3-6).
+        raise _bad_parameter("quote", "The quote must not be empty.")
     _, evidence, _ = load(run)
     result = find_anchors(evidence, quote)
     if _as_json(machine):

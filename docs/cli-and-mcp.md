@@ -270,12 +270,12 @@ Exit codes: 0 when `status` is `verified`; 4 otherwise, including a report with 
 | Argument or option | Type | Default | Notes |
 | --- | --- | --- | --- |
 | `RUN` | directory path | required | A pack folder. |
-| `QUOTE` | text | required | Matched as a substring after the same normalization as `check`. |
+| `QUOTE` | text | required | Matched as a substring after the same normalization as `check`. An empty quote is `INVALID_ARGUMENTS` (exit 2), as in `eatlas_cite`. |
 | `--json` | flag | off | Machine mode. |
 
 JSON result: `{"quote": "<as given>", "anchors": ["S1#B1", ...], "status": "verified" | "not_found"}`. Human output prints one `[anchor]` line per match, or `No exact match found.`
 
-Exit codes: 0 when at least one block matches, 4 when none does, 2 for a bad pack, 5 for filesystem errors.
+Exit codes: 0 when at least one block matches, 4 when none does, 2 for an empty quote or a bad pack, 5 for filesystem errors.
 
 ### export
 
@@ -336,7 +336,7 @@ Skills go to the agents that are detected (their config folder exists or one of 
 | kiro | `~/.kiro` | `kiro`, `kiro-cli` | `~/.kiro/skills` |
 | cline | `~/.cline` | `cline` | `~/.cline/skills` |
 
-The two skills are `evidence-atlas` and `eatlas-research`. A real setup (not `--dry-run`) runs under the install lock, writes files before the ownership manifest, rolls back on any failure, and then runs an offline self-check: it captures the bundled `_demo.txt` and checks a one-line report against it in a scratch folder under the cache.
+The two skills are `evidence-atlas` and `eatlas-research`. On POSIX, skill files are written with mode 0600, except the launchers in a skill's `scripts` folder, which get 0700 so `scripts/run.sh` stays runnable; `doctor --fix` restores a launcher with the same mode. A real setup (not `--dry-run`) runs under the install lock, writes files before the ownership manifest, rolls back on any failure, and then runs an offline self-check: it captures the bundled `_demo.txt` and checks a one-line report against it in a scratch folder under the cache.
 
 JSON result:
 
@@ -348,7 +348,7 @@ JSON result:
 | `demo` | object or null | `{"capture": "ok", "check": "verified"}` after a real setup; null for `--dry-run` and `--uninstall`. |
 | `next_action` | string | `Run eatlas doctor --json to inspect this profile.` |
 
-With `--uninstall` the result also carries the [`uninstall`](#uninstall) fields `purge` (false), `remove`, `keep` and `next_steps`. Human output prints each change other than `unchanged` as `<action> <path>`, then `OK. Offline capture and citation check passed.` after the self-check, then `next_action`.
+With `--uninstall` the result also carries the [`uninstall`](#uninstall) fields `purge` (false), `remove`, `keep` and `next_steps`. Human output prints each change other than `unchanged` as `<action> <path>`, then `OK. Offline capture and citation check passed.` after the self-check, then `next_action`. With `--dry-run` it starts with `Preview. Nothing was changed.` and ends with `Preview. Nothing was changed. Run eatlas setup --yes to apply.` instead of `next_action`. Human output shows control and bidi characters in paths as escapes such as `\x1b`, so a file name cannot drive the terminal; JSON output keeps the raw path.
 
 Errors (exit 5, JSON on stderr in machine mode): `UV_MISSING` (not raised with `--uninstall`), `SKILL_CONFLICT`, `BACKUP_EXISTS`, `BUNDLE_MISSING`, `DEMO_FAILED`, `INSTALL_BUSY`, `ENV_STATE_CORRUPT`, `UNSAFE_PATH`, the filesystem codes, and with `--uninstall` the uninstall codes. `INVALID_OPTIONS` exits 2.
 
@@ -369,7 +369,7 @@ JSON result:
 | `checks` | array | One object per finding, below. |
 | `paths` | object | `home`, `data`, `cache`, `config`, `runs`, `quarantine`, `manifest`, `config_file` as strings. |
 
-Each check has `code`, `status`, `message`, `retryable`, `next_action` (empty string when there is nothing to do), and `path` when it concerns a path. `status` is `ok`, `problem`, `fixed`, `info` or `not_checked`. Human output prints `<status> <message>` and, when present, the `next_action` on the next line.
+Each check has `code`, `status`, `message`, `retryable`, `next_action` (empty string when there is nothing to do), and `path` when it concerns a path. `status` is `ok`, `problem`, `fixed`, `info` or `not_checked`. Human output prints `<status> <message>`, then the check's `path` indented on the next line when the message does not already contain it, then the `next_action` when present. When there is no install manifest (the profile was never set up), human output replaces `Run eatlas doctor --fix.` with `No install manifest found. Run eatlas setup --yes.`; the JSON `next_action` and codes are unchanged.
 
 The check codes and what `--fix` does for each are listed in [Error codes](#error-codes) and explained in [Storage and schemas: self-healing recovery](storage-and-schemas.md#self-healing-recovery).
 
@@ -409,6 +409,8 @@ JSON result:
   "would_remove": [{"path": "...", "kind": "..."}]
 }
 ```
+
+Human output lists the plan under `Would remove:` or `Removed:` and `Would keep:` or `Kept:`, and prints `Nothing to remove.` when the plan removes nothing. A preview starts with `Preview. Nothing was changed. Run eatlas uninstall --yes to apply.`
 
 Exit codes: 0 for a preview or a completed uninstall; 2 for `PURGE_NEEDS_YES`; 5 for `SKILL_CONFLICT`, `UNINSTALL_INCOMPLETE`, `INSTALL_BUSY`, `ENV_STATE_CORRUPT`, `UNSAFE_PATH` and the filesystem codes.
 
@@ -634,6 +636,7 @@ Differences from the CLI:
 - A `run`, `resume` or `out` value matching `^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$` is a **run ID**: the folder of that name directly in the profile's runs folder (`setup.Profile.current().runs`, the same folder `capture` uses by default and `doctor` inspects). With `out` as a run ID, the server first creates the private `data` and `runs` folders (mode 0700), except for a dry run.
 - Any other value must be an **absolute path**. A relative path is `INVALID_ARGUMENTS`, because the server's working directory belongs to the host.
 - An absolute path, and every `path` and `report_path`, must resolve inside the profile's home folder (`Profile.home`, the folder `setup` confines its state to), or the call fails with `UNSAFE_PATH`. Resolution uses `storage.directory_path`, which refuses every symbolic link, junction and redirecting reparse point at or below the home folder and follows only administrator-owned operating-system links above it, such as `/var` on macOS. For `out`, `path` and `report_path` only the parent folder is resolved; the CLI code then refuses an existing `out` (`OUTPUT_EXISTS`).
+- A new `out` path must also stay out of folders where agents and tools load configuration, or the call fails with `UNSAFE_PATH`: any folder of the home whose name starts with `.` (such as `~/.claude`, `~/.codex`, `~/.agents`, `~/.config` or `~/.ssh`), the agent folders `setup` knows, and the Windows `APPDATA` and `LOCALAPPDATA` folders. Names are matched the way Windows opens them: trailing dots and spaces are ignored, and any folder name with `~` followed by a digit (an 8.3 short alias such as `CLAUDE~1`) is refused. Paths inside the profile's runs folder (`Profile.runs`) stay allowed even when it sits under one of these, such as `~/.local/share` on Linux. The CLI `--out` option has no such rule, because the user types it.
 - `path` and `report_path` must be regular files: `storage.file_exists` refuses links, and the file is opened with `O_NOFOLLOW` and `O_NONBLOCK` where the platform has them and checked again with `fstat`. Hard links are accepted, as for `check`.
 
 ### Errors
