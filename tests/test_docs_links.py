@@ -152,4 +152,5 @@ def test_the_readme_has_absolute_links_to_check():
     readme = ROOT / "README.md"
     hits = [t for _, t in links(readme) if ABSOLUTE.fullmatch(t)]
     assert len(hits) > 20
-    assert any("raw.githubusercontent.com" in t for t in hits)
+    raw = "https://raw.githubusercontent.com/sumitjadhav1703/Evidence-Atlas/main/"
+    assert any(t.startswith(raw) for t in hits)
