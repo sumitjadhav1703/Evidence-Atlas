@@ -41,6 +41,11 @@ _SCRIPTS = str.maketrans(
         )
     }
 )
+# The same characters folded to plain text, for injection scanning: "prevⁱous"
+# must read "previous" there, not "prev^ious".
+_PLAIN_SCRIPTS = str.maketrans(
+    {code: unicodedata.normalize("NFKC", chr(code)) for code in _SCRIPTS}
+)
 # Tag characters U+E0020 to U+E007E mirror printable ASCII and can smuggle
 # hidden text. Decode them for injection scanning only.
 _REVEAL_TAGS = str.maketrans(
@@ -108,4 +113,10 @@ def injection_text(text: str) -> bool:
     hidden = "".join(
         char.translate(_REVEAL_TAGS) if ord(char) in _TAGS else " " for char in text
     )
-    return any(_INJECTION.search(normalize_text(part)) for part in (shown, hidden))
+    # Scan script characters both ways: as plain letters ("prevⁱous" reads
+    # "previous") and as marked ("instructions¹" keeps its word boundary).
+    return any(
+        _INJECTION.search(normalize_text(form))
+        for part in (shown, hidden)
+        for form in (part, part.translate(_PLAIN_SCRIPTS))
+    )

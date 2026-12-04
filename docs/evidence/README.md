@@ -41,6 +41,7 @@
 | [bughunt-check.md](bughunt-check.md) | Bug hunt B1–B6 and review round 1: citation checks mask only parsed literals and end HTML constructs where browsers do, read entity, fullwidth, guillemet, corner-bracket and escaped quotation marks, match at word boundaries in spaced scripts, keep superscripts distinct (parser version 3) and strip container prefixes. | Branched from `e02b733` | Historical |
 | [release-prep.md](release-prep.md) | Release prep before 0.1.0: Python 3.14 support, 0.1.0 changelog, local-state guards, the determinism gate (audit A1-3) and CodeQL alerts #1 and #2. | Branched from `93faf33` | Historical |
 | [root-plugin-layout.md](root-plugin-layout.md) | Roadmap 7.1: the repository root is the plugin (superpowers layout), contributor rules moved out of `AGENTS.md`, shorter README; host checks for Claude Code, Codex and Antigravity. | Stacked on `fix/release-prep` | Historical |
+| [audit-capture.md](audit-capture.md) | Audit A3-1, A3-2, A3-3 and A2-2: closed dialogs and body titles are hidden text, `<sup>`/`<sub>` text uses Unicode script forms (parser version 3, unreleased), the `<meta>` charset prescan follows WHATWG, and invalid charset labels are not echoed. | Branched from `93faf33` | Historical |
 
 PR numbers for the wave notes come from the merge commits on `main` (`git log --oneline`). Progress across the audit is summarized in [docs/todo.md](../todo.md).
 

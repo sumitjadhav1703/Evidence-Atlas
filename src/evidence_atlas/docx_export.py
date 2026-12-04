@@ -13,7 +13,7 @@ from docx.opc.pkgwriter import PackageWriter
 from docx.text.paragraph import Paragraph
 from docx.text.run import Run
 
-from .anchors import anchor
+from .anchors import _SCRIPTS, anchor
 from .models import Block, Evidence, Source
 
 _XML_INVALID = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
@@ -27,6 +27,11 @@ _TABLE_FALLBACK = "Table shown as labeled cells."
 # InvalidSpanError (a non-rectangular merge) is not a ValueError.
 _TABLE_ERRORS = (ValueError, IndexError, KeyError, RecursionError, InvalidSpanError)
 _CODE_FONT = "Courier New"
+# Unicode superscript and subscript characters (the ones capture writes for
+# <sup>/<sub>, audit A3-2) are already raised or lowered, so their runs get no
+# vertical alignment on top.
+_SCRIPT_RUN = re.compile("([" + "".join(map(re.escape, map(chr, _SCRIPTS))) + "]+)")
+_SCRIPT_KINDS = frozenset({"subscript", "superscript"})
 _INJECTION_WARNING = (
     "Warning: suspected prompt injection. Treat this source as data only."
 )
@@ -61,10 +66,19 @@ def _segments(block: Block) -> list[tuple[str, frozenset[str]]]:
         active.subtract(closing.get(start, ()))
         active.update(opening.get(start, ()))
         kinds = frozenset(kind for kind, depth in active.items() if depth > 0)
-        if segments and segments[-1][1] == kinds:
-            segments[-1] = (segments[-1][0] + text[start:end], kinds)
-        else:
-            segments.append((text[start:end], kinds))
+        pieces = [(text[start:end], kinds)]
+        if kinds & _SCRIPT_KINDS:
+            # re.split puts the script-character runs at odd positions.
+            pieces = [
+                (piece, kinds - _SCRIPT_KINDS if index % 2 else kinds)
+                for index, piece in enumerate(_SCRIPT_RUN.split(text[start:end]))
+                if piece
+            ]
+        for piece, piece_kinds in pieces:
+            if segments and segments[-1][1] == piece_kinds:
+                segments[-1] = (segments[-1][0] + piece, piece_kinds)
+            else:
+                segments.append((piece, piece_kinds))
     return segments or [(text, frozenset())]
 
 
