@@ -652,7 +652,9 @@ assert not attempts, attempts
         capture_output=True,
         check=False,
         encoding="utf-8",
-        timeout=15,
+        # A cold interpreter loads lxml and trafilatura from scratch; a busy
+        # Windows runner took over 15 s (PR #41). 60 s still catches a hang.
+        timeout=60,
     )
 
     assert result.returncode == 0, (result.stdout, result.stderr)
