@@ -32,7 +32,7 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 - Collection is HTTPS by default and validates every destination, redirect and robots.txt request at connect time against private, loopback, link-local, CGNAT, multicast and metadata addresses.
 - Captured text is marked untrusted, anchor look-alikes are escaped, injection-style phrases are flagged and exports are inert.
 - Release gates in CI: a drift check between `uv.lock` and the hash-pinned `requirements-release.txt`, a `pip-audit` audit of the runtime pins with dated exceptions, a static skill scanner, and a byte comparison of fixed-clock packs across Windows, Linux and macOS on Python 3.11 to 3.14.
-- Pillow is no longer a project dependency, which resolves 43 development-only Dependabot alerts. The demo GIF renderer, `bench/render_gif.py`, declares `pillow==13.0.0` inline and runs with `uv run --script`.
+- Pillow is no longer a project dependency, which resolves 43 development-only Dependabot alerts. The README demo GIF is recorded with VHS from `docs/assets/tapes/hero.tape` by `tools/record_demos.py`, and the Pillow renderer is removed.
 - pytest is updated to 9.0.3 for GHSA-6w46-j5rx-g56g.
 - Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 - Upgraded the transitive `lxml-html-clean` from 0.4.6 to 0.4.7 for CVE-2026-141555 (GHSA-vfhw-gfwp-vxfj). The release is inside the 14-day `exclude-newer` cooldown, so `pyproject.toml` allows it with a per-package `exclude-newer-package` override, to be removed once 0.4.7 is older than 14 days.
@@ -135,7 +135,6 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 - `verify_report` counts line numbers correctly for CR-only and CRLF line endings. It now reads every line ending as LF, so a multi-line `quote` in its result contains `\n` where the input had `\r\n`. `eatlas check` output is unchanged.
 - CI (bug hunt C3): every `run:` step defaults to `bash`, so on Windows a failing command in a multi-line step fails the step even when it is not the last command. Before, `pwsh` checked only the last exit code.
 - CI (bug hunt C4): the 12 OS and Python test lanes run `pytest -q -W error`, like the release gate, so a warning seen only on one OS or Python fails CI.
-- Benchmarks (bug hunt C7): `bench/render_gif.py` saves the GIF to a temporary file next to the target and replaces it, so a failed save keeps the old `demo.gif`.
 - Benchmarks (bug hunt C8): the install report no longer says the wheel pins direct dependencies exactly. They are version ranges; the locked, hash-pinned set is `requirements-release.txt`.
 - A robots.txt rule that is rejected, such as `Disallow: my-files/` with no leading slash, still ends its group, so the next `User-agent` group (for example `GPTBot` with `Disallow: /`) no longer applies to Evidence Atlas. A space in a rule path is accepted, as RFC 9309 allows, and matches the `%20` in a request path (bug hunt A4).
 - `--scope same-origin` admits the redirect of an HTTP seed on port 80 to its own HTTPS URL on port 443, as `seeds-only` already did. A redirect to another origin is still blocked. In both modes an HTTP seed on another port, such as 8080, no longer admits HTTPS on port 443 (bug hunt A7).

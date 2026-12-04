@@ -37,7 +37,7 @@ Synthetic tests for the shipped part cover missing input, invalid arguments, too
 
 Nothing in this section is implemented. It is the future to-do list for the upgrade waves that follow the audit remediation. It is condensed from the original Kiro spec, a local file that is not in Git. Each task lands as its own reviewed PR, with a failing test first and an evidence note, following [the contributor rules](dev/contributor-rules.md). Before a task starts, its scope should be re-checked against `main`.
 
-The open follow-ups from Waves 1–5 stay in [docs/todo.md](todo.md#follow-ups-raised-in-review) and are not repeated here. Examples: the in-flight redirect race, the POSIX no-replace restore, CSS hiding gaps, MCP batches and envelope drift, the demo GIF, the Dependabot re-export and the plugin icon.
+The open follow-ups from Waves 1–5 stay in [docs/todo.md](todo.md#follow-ups-raised-in-review) and are not repeated here. Examples: the in-flight redirect race, the POSIX no-replace restore, CSS hiding gaps, MCP batches and envelope drift, the Dependabot re-export and the plugin icon.
 
 ### Wave 6: HTML5 engine, sharded documents and scale
 

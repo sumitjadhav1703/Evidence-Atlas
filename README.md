@@ -6,13 +6,13 @@ AI research agents invent quotes and citations. Evidence Atlas captures each sou
 
 ```text
 $ cat report.md
-"The median leaf width was 99 mm in week four." [S1#B4]
-$ eatlas check report.md --run RUN
-1:1 quote_mismatch [S1#B4]
+The team "counted 15 herons at dawn" [S1#B1].
+$ eatlas check report.md --run demo-run
+1:10 quote_mismatch [S1#B1]
 [exit 4]
 ```
 
-The source says 32 mm, so the made-up quote is rejected. This is recorded CLI output (see [the transcript](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/assets/demo-transcript.txt)). A bare anchor without a quote is checked only for existence, so a paraphrase still needs a person or an agent to read the cited block.
+The source says 12 herons, so the made-up quote is rejected. This is recorded CLI output (see [the transcript](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/assets/demo-transcript.txt)). A bare anchor without a quote is checked only for existence, so a paraphrase still needs a person or an agent to read the cited block.
 
 Evidence Atlas is a command-line tool, `eatlas`, plus two agent skills that call it. It runs locally, makes no model or provider calls, and sends no telemetry.
 

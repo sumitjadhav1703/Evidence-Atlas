@@ -111,9 +111,9 @@ def test_first_three_lines_state_the_problem_and_the_fix():
 def test_the_caught_quote_example_is_real_recorded_output():
     top = README[: README.index("\n## How it works\n")]
     for line in (
-        '"The median leaf width was 99 mm in week four." [S1#B4]',
-        "$ eatlas check report.md --run RUN",
-        "1:1 quote_mismatch [S1#B4]",
+        'The team "counted 15 herons at dawn" [S1#B1].',
+        "$ eatlas check report.md --run demo-run",
+        "1:10 quote_mismatch [S1#B1]",
         "[exit 4]",
     ):
         assert line in top, line
@@ -287,11 +287,6 @@ def test_every_number_in_the_readme_comes_from_a_result_file():
 def test_no_unmeasured_speed_claim():
     lowered = README.lower()
     assert "30 seconds" not in lowered and "30-second" not in lowered
-
-
-def test_gif_follow_up_is_tracked_in_docs_dev():
-    todo = (ROOT / "docs" / "dev" / "TODO.md").read_text(encoding="utf-8")
-    assert "GIF" in todo and "exit code 4" in todo
 
 
 def test_links_work_on_the_pypi_page():
