@@ -16,6 +16,8 @@ DERIVED = [
     "tools/install_smoke.py",
     ".github/workflows/ci.yml",
     ".github/workflows/release.yml",
+    ".github/workflows/testpypi.yml",
+    "tests/test_testpypi_workflow.py",
     "tests/test_agent_hosts.py",
     "tests/test_distribution_metadata.py",
     *sorted(

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="250" viewBox="0 0 900 250" role="img" aria-labelledby="title desc">
+<title id="title">How Evidence Atlas works</title>
+<desc id="desc">1. Capture: eatlas capture or collect splits each source into anchored blocks such as S1#B4. 2. Draft: the agent writes quotes followed by the anchor they came from. 3. Verify: eatlas check compares every quote with the block it cites. Exit code 0 means every quote was found; exit code 4 means a quote is not in its block, so the report goes back to be fixed.</desc>
+<rect x="10" y="30" width="210" height="104" rx="12" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1.5"/>
+<text x="28" y="62" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#1f2328">1  Capture</text>
+<text x="28" y="90" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#59636e">eatlas capture / collect</text>
+<text x="28" y="114" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#0f766e">source → [S1#B1] blocks</text>
+<path d="M220 82 H242" stroke="#59636e" stroke-width="2"/><path d="M240 76 L250 82 L240 88z" fill="#59636e"/>
+<rect x="250" y="30" width="210" height="104" rx="12" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1.5"/>
+<text x="268" y="62" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#1f2328">2  Draft</text>
+<text x="268" y="90" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#59636e">agent quotes the blocks</text>
+<text x="268" y="114" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#0f766e">"…12 herons…" [S1#B1]</text>
+<path d="M460 82 H482" stroke="#59636e" stroke-width="2"/><path d="M480 76 L490 82 L480 88z" fill="#59636e"/>
+<rect x="490" y="30" width="210" height="104" rx="12" fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1.5"/>
+<text x="508" y="62" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#1f2328">3  Verify</text>
+<text x="508" y="90" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" fill="#59636e">eatlas check report.md</text>
+<text x="508" y="114" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#0f766e">each quote vs. its block</text>
+<path d="M700 82 H744" stroke="#1a7f37" stroke-width="2"/><path d="M742 76 L752 82 L742 88z" fill="#1a7f37"/>
+<text x="726" y="72" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#1a7f37">exit 0</text>
+<rect x="752" y="54" width="140" height="56" rx="28" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.5"/>
+<text x="822" y="88" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#1a7f37">Report ready</text>
+<path d="M595 134 V196 H355 V142" fill="none" stroke="#cf222e" stroke-width="2"/>
+<path d="M349 144 L355 134 L361 144z" fill="#cf222e"/>
+<rect x="378" y="180" width="194" height="32" rx="16" fill="#ffebe9" stroke="#cf222e" stroke-width="1.5"/>
+<text x="475" y="201" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#cf222e">exit 4: fix the quote</text>
+</svg>

@@ -143,7 +143,7 @@ The offline suite reports a few skips on every platform. Count them and report t
 - **PowerShell.** `test_m5_launchers.py` skips its PowerShell tests when neither `pwsh` nor `powershell` is on PATH.
 - **POSIX-only.** Symlink, directory-fsync and pseudo-terminal tests skip on Windows (for example in `test_m8_selfheal.py`, `test_m6_transactions.py`, `test_uninstall.py`, `test_m4_bench_demo.py`).
 - **Windows-only.** Junction tests in `test_m6_transactions.py`, `test_uninstall.py` and `test_m8_selfheal.py` skip elsewhere.
-- **Tools.** Some tests skip when `git` or `uv` is missing, or when Pillow is not importable (`test_m4_bench_demo.py`).
+- **Tools.** Some tests skip when `git` or `uv` is missing.
 
 ## Benchmarks
 
@@ -158,10 +158,10 @@ uv run --locked python bench/run.py install --wheel dist/<wheel file>
 uv run --locked python bench/make_corpus.py
 uv run --locked python bench/render.py
 uv run --locked python bench/demo.py
-uv run --script bench/render_gif.py
+uv run --locked python tools/record_demos.py
 ```
 
-`bench/README.md` gives the exact wheel file name. The test suite runs the smallest sizes (`quality --per-kind 2 --no-tokens`, `perf --smoke`, `research --smoke --no-tokens`). Every number in `bench/README.md` must come from a committed result file; `tests/test_m4_bench_readme.py` checks this.
+`bench/demo.py` records the README example as `docs/assets/demo-transcript.txt`. `tools/record_demos.py` records `docs/assets/hero.gif` with [VHS](https://github.com/charmbracelet/vhs) from `docs/assets/tapes/hero.tape`; install VHS first (`brew install vhs`), the script never downloads it. `bench/README.md` gives the exact wheel file name. The test suite runs the smallest sizes (`quality --per-kind 2 --no-tokens`, `perf --smoke`, `research --smoke --no-tokens`). Every number in `bench/README.md` must come from a committed result file; `tests/test_m4_bench_readme.py` checks this.
 
 ## Parallel work
 

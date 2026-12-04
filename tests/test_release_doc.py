@@ -1,4 +1,4 @@
-"""docs/dev/RELEASE.md: correct publisher values, safe token handling, no real-PyPI twine upload."""
+"""docs/dev/RELEASE.md: correct publisher values, trusted publishing only, no twine upload."""
 
 from __future__ import annotations
 
@@ -22,6 +22,10 @@ DOC = (ROOT / "docs" / "dev" / "RELEASE.md").read_text(encoding="utf-8")
 FLOW = yaml.safe_load(
     (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
 )
+TESTPYPI = yaml.safe_load(
+    (ROOT / ".github" / "workflows" / "testpypi.yml").read_text(encoding="utf-8")
+)
+REHEARSAL = "gh workflow run testpypi.yml --ref main"
 
 
 def commands(text: str) -> list[str]:
@@ -40,30 +44,41 @@ def commands(text: str) -> list[str]:
     return lines
 
 
-def test_publisher_values_match_the_workflow():
-    environment = FLOW["jobs"]["publish"]["environment"]["name"]
+def publisher_rows(section: str, workflow: str, environment: str) -> None:
+    body = DOC[DOC.index(section) :]
+    body = body[: body.index("\n### ", 1)]
     for label, value in (
         ("PyPI project name", "evidence-atlas"),
         ("Owner", "sumitjadhav1703"),
         ("Repository name", "Evidence-Atlas"),
-        ("Workflow name", "release.yml"),
+        ("Workflow name", workflow),
         ("Environment name", environment),
     ):
-        assert re.search(rf"\| {re.escape(label)} \| `{re.escape(value)}` \|", DOC), (
-            label
+        assert re.search(rf"\| {re.escape(label)} \| `{re.escape(value)}` \|", body), (
+            section,
+            label,
         )
+
+
+def test_publisher_values_match_the_workflows():
+    environment = FLOW["jobs"]["publish"]["environment"]["name"]
     assert environment == "pypi"
+    publisher_rows("### PyPI pending publisher", "release.yml", environment)
+    rehearsal = TESTPYPI["jobs"]["publish"]["environment"]["name"]
+    assert rehearsal == "testpypi"
+    publisher_rows("### TestPyPI pending publisher", "testpypi.yml", rehearsal)
 
 
-def test_testpypi_upload_uses_a_token_from_the_environment():
-    uploads = [line for line in commands(DOC) if "twine upload" in line]
-    assert uploads, "expected one TestPyPI upload"
-    for line in uploads:
-        assert "--repository testpypi" in line, line
-        assert 'TWINE_PASSWORD="$TEST_PYPI_TOKEN"' in line, line
-        assert "TWINE_USERNAME=__token__" in line, line
-    assert "read -rs TEST_PYPI_TOKEN" in DOC
-    assert "unset TEST_PYPI_TOKEN" in DOC
+def test_testpypi_runs_through_the_workflow_on_the_recorded_commit():
+    assert REHEARSAL in commands(DOC)
+    rehearsal = DOC.index(REHEARSAL)
+    check = DOC.index('--json headSha --jq .headSha)" = "$RELEASE_SHA"')
+    watch = DOC.index('gh run watch "$TESTPYPI_RUN" --exit-status')
+    assert rehearsal < check < watch
+    # No token step is left: nothing reads, exports or uploads with one.
+    assert not [line for line in commands(DOC) if "twine upload" in line]
+    for gone in ("TEST_PYPI_TOKEN", "TWINE_PASSWORD", "read -rs"):
+        assert gone not in DOC, gone
 
 
 def test_no_real_pypi_upload_and_no_literal_token():
@@ -78,7 +93,7 @@ def test_order_merge_alerts_testpypi_tag_approve_release():
     steps = [
         DOC.index("Merge the pull request"),
         DOC.index(ALERTS),
-        DOC.index("--repository testpypi"),
+        DOC.index(REHEARSAL),
         DOC.index(f"git tag -a v{VERSION}"),
         DOC.index("Review deployments"),
         DOC.index(f"gh release create v{VERSION} dist/* --generate-notes"),
@@ -86,7 +101,7 @@ def test_order_merge_alerts_testpypi_tag_approve_release():
     assert steps == sorted(steps)
     assert f"gh release view v{VERSION}" in DOC
     # TestPyPI is built from the merged main, the same commit that gets the tag.
-    upload = DOC.index("--repository testpypi")
+    upload = DOC.index(REHEARSAL)
     switch = DOC.rfind('git switch --detach "$RELEASE_SHA"', 0, upload)
     assert switch > DOC.index(PIN) > DOC.index("Merge the pull request")
 
@@ -132,4 +147,4 @@ def test_ci_is_checked_before_the_tag_is_created():
     watch = DOC.index("gh run watch")
     assert "--workflow ci.yml" in DOC
     assert watch < DOC.index(f"git tag -a v{VERSION}")
-    assert DOC.index("--repository testpypi") < DOC.index(f"git tag -a v{VERSION}")
+    assert DOC.index(REHEARSAL) < DOC.index(f"git tag -a v{VERSION}")

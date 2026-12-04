@@ -15,6 +15,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 CI = ROOT / ".github" / "workflows" / "ci.yml"
 RELEASE = ROOT / ".github" / "workflows" / "release.yml"
+TESTPYPI = ROOT / ".github" / "workflows" / "testpypi.yml"
 DEPENDABOT = ROOT / ".github" / "dependabot.yml"
 SETUP_UV = "astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9"
 
@@ -29,10 +30,10 @@ def runs(job) -> str:
 
 
 def test_workflows_parse_and_never_interpolate_expressions_into_scripts():
-    for path in (CI, RELEASE, DEPENDABOT):
+    for path in (CI, RELEASE, TESTPYPI, DEPENDABOT):
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
         assert isinstance(data, dict), path
-    for path in (CI, RELEASE):
+    for path in (CI, RELEASE, TESTPYPI):
         flow = yaml.safe_load(path.read_text(encoding="utf-8"))
         for name, job in flow["jobs"].items():
             for step in job.get("steps", []):

@@ -591,7 +591,7 @@ def test_m28_demo_redacts_report_and_workdir_paths(demo, monkeypatch, tmp_path):
     leaks = [
         str(workdir / "report.md"),
         str((tmp_path / "work dir").resolve() / "report.md"),
-        str(workdir / "run" / "evidence.json"),
+        str(workdir / "demo-run" / "evidence.json"),
         str(workdir / "other.txt"),
     ]
 
@@ -602,7 +602,7 @@ def test_m28_demo_redacts_report_and_workdir_paths(demo, monkeypatch, tmp_path):
     transcript = demo.record_transcript(workdir)
     for leak in (str(tmp_path), str(tmp_path.resolve()), "work dir"):
         assert leak not in transcript, leak
-    assert "report.md" in transcript and "RUN/evidence.json" in transcript
+    assert "report.md" in transcript and "demo-run/evidence.json" in transcript
 
 
 # --- Section 10: atomic writes and perf harness ---------------------------------------

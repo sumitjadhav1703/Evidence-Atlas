@@ -1,6 +1,8 @@
 """Distribution: the README states the problem, shows a caught quote, and installs in two lines.
 
-The README follows the obra/superpowers order. The per-agent table lives in docs/agents.md.
+README.md is also the permanent PyPI page, so every link and image is absolute, and
+every claim, number and demo traces to a committed file or a real run. The full
+per-agent table lives in docs/agents.md; the README's "Works with" table copies it.
 """
 
 from __future__ import annotations
@@ -100,40 +102,84 @@ def section(title: str, text: str = README) -> str:
     return text[start : end if end != -1 else len(text)]
 
 
-def test_first_three_lines_state_the_problem_and_the_fix():
-    assert LINES[0] == "# Evidence Atlas"
-    assert LINES[1] == ""
-    pitch = LINES[2].lower()
-    assert "invent" in pitch and "quote" in pitch and "citation" in pitch
-    assert "exit code 4" in pitch or "fails" in pitch
+RAW = "https://raw.githubusercontent.com/sumitjadhav1703/Evidence-Atlas/main/"
+TOP = README[: README.index("\n## Why\n")]
+
+
+def test_the_top_names_the_tool_states_the_problem_and_the_fix():
+    assert LINES[0] == '<h1 align="center">'
+    assert 'alt="Evidence Atlas"' in README[: README.index("</h1>")]
+    assert "<strong>Spellcheck for made-up quotes.</strong>" in TOP
+    [pitch] = [line for line in LINES if line.startswith("AI research agents")]
+    lowered = pitch.lower()
+    assert "invent" in lowered and "quote" in lowered and "citation" in lowered
+    assert "exit code 4" in lowered
+    for banned in ("lie detector", "fact-check", "proves", "guarantee"):
+        assert banned not in TOP.lower(), banned
 
 
 def test_the_caught_quote_example_is_real_recorded_output():
-    top = README[: README.index("\n## How it works\n")]
+    example = section("Try it")
     for line in (
-        '"The median leaf width was 99 mm in week four." [S1#B4]',
-        "$ eatlas check report.md --run RUN",
-        "1:1 quote_mismatch [S1#B4]",
-        "[exit 4]",
+        "The field team counted 12 herons at dawn on the north marsh.",
+        "eatlas capture notes.txt --format text --out demo-run",
+        "eatlas show demo-run --source S1 --block B1",
+        'The team "counted 15 herons at dawn" [S1#B1].',
+        "$ eatlas check report.md --run demo-run",
+        "1:10 quote_mismatch [S1#B1]",
+        "1:10 verified [S1#B1]",
     ):
-        assert line in top, line
+        assert line in example, line
         assert line in TRANSCRIPT, line
+    assert "exits with code 4" in example and "exits 0" in example
 
 
-def test_no_gif_or_placeholder_ships():
+def test_the_hero_gif_is_the_vhs_recording_and_nothing_is_a_placeholder():
+    assert f'src="{RAW}docs/assets/hero.gif"' in TOP
+    assert "docs/assets/tapes/hero.tape" in TOP
+    assert "docs/assets/demo-transcript.txt" in TOP
     assert "demo.gif" not in README
     assert "placeholder" not in README.lower()
     assert "TODO" not in README
 
 
-def test_install_section_has_the_two_paths():
-    install = section("Installation")
-    assert "uv tool install evidence-atlas\n" in install
-    assert "eatlas setup --yes" in install
-    assert "uv tool update-shell" in install
-    assert "/plugin marketplace add sumitjadhav1703/Evidence-Atlas" in install
-    assert f"/plugin install evidence-atlas@{MARKETPLACE['name']}" in install
+def images() -> list[tuple[str, str]]:
+    """(tag, url) for every <img src> and <source srcset> in the README."""
+    found = re.findall(r'<(img|source)\b[^>]*?\b(?:src|srcset)="([^"]+)"', README)
+    assert found
+    return found
+
+
+def test_every_image_is_absolute_tracked_and_described():
+    for tag, url in images():
+        assert url.startswith(RAW), url
+        path = ROOT / url[len(RAW) :]
+        assert path.is_file(), url
+        assert path.stat().st_size < 3_000_000, url
+    for img in re.findall(r"<img\b[^>]*>", README):
+        alt = re.search(r'\balt="([^"]+)"', img)
+        assert alt and len(alt.group(1)) >= 12 or 'alt="Evidence Atlas"' in img, img
+    # Light and dark variants come in pairs.
+    for dark in [u for _, u in images() if "-dark." in u]:
+        assert dark.replace("-dark.", "-light.") in README, dark
+
+
+def test_install_is_two_lines_and_works_with_has_both_paths():
+    assert "```text\nuv tool install evidence-atlas\neatlas setup --yes\n```" in TOP
+    works = section("Works with")
+    for text in (
+        "eatlas setup --dry-run",
+        "eatlas doctor --json",
+        "uv tool update-shell",
+        "/plugin marketplace add sumitjadhav1703/Evidence-Atlas",
+        f"/plugin install evidence-atlas@{MARKETPLACE['name']}",
+    ):
+        assert text in works, text
     assert MARKETPLACE["name"] == "evidence-atlas"
+    # Each main agent's plugin commands are shown, not folded away.
+    assert "<details>" not in works
+    for agent in ("Claude Code", "Codex", "GitHub Copilot CLI", "Antigravity CLI"):
+        assert f"\n### {agent}\n\n```text\n" in works, agent
 
 
 def test_local_wheel_instructions_live_only_in_the_development_guide():
@@ -149,28 +195,44 @@ def test_local_wheel_instructions_live_only_in_the_development_guide():
 def test_production_sections_appear_in_order():
     titles = [line[3:] for line in LINES if line.startswith("## ")]
     assert titles == [
+        "Why",
         "How it works",
-        "Installation",
-        "The basic workflow",
+        "Try it",
+        "Works with",
         "What's inside",
+        "Security and privacy",
+        "Limitations",
+        "FAQ",
+        "Evidence and benchmarks",
         "Updating",
         "Uninstall",
-        "Security",
-        "Evidence and benchmarks",
         "Documentation",
         "Contributing",
         "License",
     ]
+    assert len(LINES) <= 250
 
 
-def test_badges_are_ci_and_license_only():
-    top = README[: README.index("\n## How it works\n")]
-    badges = re.findall(r"!\[[^\]]*\]\((https://[^)]+)\)", top)
-    assert len(badges) == 2, badges
-    ci, license_badge = badges
+def test_limitations_name_what_the_check_does_not_prove():
+    limits = section("Limitations")
+    assert "not a true claim" in limits
+    assert "Paraphrases are not checked" in limits
+    assert "synthetic" in limits and "one macOS arm64 machine" in limits
+    assert "untested" in limits
+
+
+def test_badges_are_ci_license_and_python_only():
+    badges = re.findall(r"!\[[^\]]*\]\((https://[^)]+)\)", TOP)
+    assert len(badges) == 3, badges
+    ci, license_badge, python = badges
     assert "sumitjadhav1703/Evidence-Atlas/actions/workflows/ci.yml/badge.svg" in ci
     assert "license" in license_badge.lower()
-    assert "pypi" not in top.lower()
+    assert "python-3.11%20%E2%80%93%203.14" in python
+    requires = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
+        "project"
+    ]["requires-python"]
+    assert requires == ">=3.11,<3.15"
+    assert "pypi" not in TOP.lower()
 
 
 def table_rows(text: str) -> list[list[str]]:
@@ -213,6 +275,31 @@ def test_not_supported_cells_give_a_reason():
                 assert len(cell.split()) >= 8, (name, kind, cell)
             else:
                 assert not cell.startswith("Not supported"), (name, kind)
+
+
+# Short names in the README table for the docs/agents.md harness names.
+README_NAMES = {
+    "Antigravity CLI": "Antigravity CLI (formerly Gemini CLI)",
+    "Windsurf": "Windsurf (Devin Desktop)",
+}
+
+
+def test_works_with_table_copies_the_status_from_docs_agents():
+    rows = agent_rows()
+    header, *table = table_rows(section("Works with"))
+    assert header == ["Agent", "Plugin", "Skill install"]
+    listed = set()
+    for names, plugin, skills in table:
+        for short in names.split(", "):
+            name = README_NAMES.get(short, short)
+            assert name in rows, name
+            assert (plugin, skills) == (rows[name]["Plugin"], rows[name]["Skills"]), (
+                name
+            )
+            listed.add(name)
+    # Only a harness with nothing to install may be left out.
+    for name in set(rows) - listed:
+        assert rows[name]["Plugin"] == rows[name]["Skills"] == "Not supported", name
 
 
 # Their plugin PASS rows predate the root plugin layout and were not re-run
@@ -275,7 +362,8 @@ def prose(text: str) -> str:
     text = re.sub(r"```.*?```", "", text, flags=re.DOTALL)
     text = re.sub(r"`[^`]*`", "", text)
     text = re.sub(r"\]\([^)]*\)", "]", text)
-    return re.sub(r"!\[[^\]]*\]", "", text)
+    text = re.sub(r"!\[[^\]]*\]", "", text)
+    return re.sub(r"<[^>]+>", "", text)
 
 
 def test_every_number_in_the_readme_comes_from_a_result_file():
@@ -286,12 +374,10 @@ def test_every_number_in_the_readme_comes_from_a_result_file():
 
 def test_no_unmeasured_speed_claim():
     lowered = README.lower()
-    assert "30 seconds" not in lowered and "30-second" not in lowered
-
-
-def test_gif_follow_up_is_tracked_in_docs_dev():
-    todo = (ROOT / "docs" / "dev" / "TODO.md").read_text(encoding="utf-8")
-    assert "GIF" in todo and "exit code 4" in todo
+    for claim in ("30 seconds", "30-second", "60 seconds", "60-second", "a minute"):
+        assert claim not in lowered, claim
+    for word in ("blazing", "lightning", "instant"):
+        assert word not in lowered, word
 
 
 def test_links_work_on_the_pypi_page():
