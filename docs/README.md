@@ -56,6 +56,7 @@ Check [docs/todo.md](todo.md) before starting audit work, to see which tasks own
 | [docs/dev/RELEASE.md](dev/RELEASE.md) | The owner's release guide. | Owner |
 | [docs/dev/bugfix-workflow.md](dev/bugfix-workflow.md) | Tracker and resumable workflow for fixing the December 2026 bug-hunt findings. | Maintainers, agents fixing bugs |
 | [docs/dev/TODO.md](dev/TODO.md) | Detailed notes for the pre-audit product follow-ups (Dependabot re-export, plugin icon). | Maintainers |
+| [docs/dev/readme-research.md](dev/readme-research.md) | Notes from six reference READMEs that shaped the 0.1.0 README. | Maintainers |
 | [docs/audit/evidence-atlas-audit.md](audit/evidence-atlas-audit.md) | The line-by-line code audit that Waves 1–5 fix. | Contributors working on audit tasks |
 | [docs/audit/bug-hunt-2026-12.md](audit/bug-hunt-2026-12.md) | Second line-by-line bug hunt on `main` after Waves 1–5: 25 reproduced findings, not yet fixed. | Contributors fixing bugs, maintainers |
 | [docs/evidence/README.md](evidence/README.md) | Index of the evidence records for each milestone and PR. | Reviewers, maintainers |
