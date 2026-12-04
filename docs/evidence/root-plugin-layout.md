@@ -27,3 +27,14 @@ Branch `feat/root-plugin-layout`, stacked on `fix/release-prep` (from `main` at 
 
 - Copilot CLI and Factory Droid on the root layout. Their earlier passing runs in [agent-plugins.md](agent-plugins.md) used the nested layout. They read the same `.claude-plugin/marketplace.json` that Claude Code installed from in this run.
 - `agy plugin install https://github.com/sumitjadhav1703/Evidence-Atlas` from the URL, Cursor, Kiro, Devin and Goose.
+
+## Review round 1
+
+The independent reviewer approved the code, packaging and gates. The reviewer ran 1943 passed and 20 skipped on `f306808`, compared the wheel's `_bundled_skill` byte for byte with release-prep, and ran `claude plugin validate .`, which passed with the `ICON_MISSING` and root `CLAUDE.md` warnings. One blocker was found: `docs/agents.md` still listed the GitHub Copilot CLI and Factory Droid plugins as Tested, but their only passing runs used the nested layout.
+
+Fixes after the review:
+
+- Both plugin cells are now "Documented, untested", with a note under the table that links the nested-layout runs. `test_every_tested_cell_has_a_recorded_passing_host_check` now accepts those two historical PASS rows by name (`NESTED_LAYOUT_ONLY`).
+- `docs/development.md` links the contributor rules instead of AGENTS.md, and documents the expected root `CLAUDE.md` warning from `claude plugin validate .`.
+- README: the older CI run is labeled as being from before Python 3.14 support. The contributor command uses `pytest -q -W error`. Double blank lines are removed, and "agent checks above" is reworded now that the table lives in `docs/agents.md`.
+- The roadmap names this PR correctly.

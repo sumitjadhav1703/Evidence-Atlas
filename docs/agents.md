@@ -31,7 +31,7 @@ Each agent's documentation was checked on 2026-11-29. "Tested" in the [table bel
 | Codex | `~/.agents/skills` | `codex plugin marketplace add sumitjadhav1703/Evidence-Atlas`, then `codex plugin add evidence-atlas@evidence-atlas` | Skills: Documented, untested. Plugin: Tested. |
 | Cursor | `~/.cursor/skills` | In Customize, import `https://github.com/sumitjadhav1703/Evidence-Atlas` with From GitHub Repository, then install `evidence-atlas` | Skills: Documented, untested. Plugin: Documented, untested. |
 | Antigravity CLI (formerly Gemini CLI) | `~/.gemini/skills` and `~/.agents/skills` | From a clone, `agy plugin install ./Evidence-Atlas`, or `agy plugin import claude` after the Claude Code plugin | Skills: Documented, untested. Plugin: Tested. |
-| GitHub Copilot CLI | `~/.copilot/skills` | `copilot plugin marketplace add sumitjadhav1703/Evidence-Atlas`, then `copilot plugin install evidence-atlas@evidence-atlas` | Skills: Tested. Plugin: Tested. |
+| GitHub Copilot CLI | `~/.copilot/skills` | `copilot plugin marketplace add sumitjadhav1703/Evidence-Atlas`, then `copilot plugin install evidence-atlas@evidence-atlas` | Skills: Tested. Plugin: Documented, untested. |
 | OpenCode | `~/.config/opencode/skills` | Not supported: OpenCode plugins are JavaScript or TypeScript code packages, and its docs describe no way to ship skills in one. | Skills: Documented, untested. Plugin: Not supported. |
 | Kiro | `~/.kiro/skills` | In the Powers panel, import the power from `https://github.com/sumitjadhav1703/Evidence-Atlas` | Skills: Documented, untested. Plugin: Documented, untested. |
 | Windsurf (Devin Desktop) | `~/.agents/skills` | `devin plugins install sumitjadhav1703/Evidence-Atlas` | Skills: Documented, untested. Plugin: Documented, untested. |
@@ -39,7 +39,9 @@ Each agent's documentation was checked on 2026-11-29. "Tested" in the [table bel
 | Amp | `~/.agents/skills` | Not supported: Amp plugins are TypeScript modules, and its one-command install takes a single file that cannot carry the skill folders. | Skills: Documented, untested. Plugin: Not supported. |
 | Cline | `~/.cline/skills` | Not supported: Cline plugins are TypeScript modules that add tools and hooks to its CLI and SDK, not skills. | Skills: Documented, untested. Plugin: Not supported. |
 | Roo Code | Not supported: the Roo Code extension was shut down, according to its documentation site. | Not supported: the Roo Code extension was shut down, according to its documentation site. | Skills: Not supported. Plugin: Not supported. |
-| Factory Droid | `~/.agents/skills` | `droid plugin marketplace add sumitjadhav1703/Evidence-Atlas`, then `droid plugin install evidence-atlas@Evidence-Atlas --scope user` | Skills: Documented, untested. Plugin: Tested. |
+| Factory Droid | `~/.agents/skills` | `droid plugin marketplace add sumitjadhav1703/Evidence-Atlas`, then `droid plugin install evidence-atlas@Evidence-Atlas --scope user` | Skills: Documented, untested. Plugin: Documented, untested. |
+
+The GitHub Copilot CLI and Factory Droid plugin installs passed when the plugin lived in `plugins/evidence-atlas/` ([host checks](evidence/agent-plugins.md#host-checks)). Neither has been run since the plugin moved to the repository root, so both are listed as untested.
 
 ## Claude Code
 

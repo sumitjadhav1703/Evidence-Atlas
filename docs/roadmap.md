@@ -73,7 +73,7 @@ The open follow-ups from Waves 1–5 stay in [docs/todo.md](todo.md#follow-ups-r
 
 ### Wave 7: root plugin layout and one-line connect
 
-- [x] **7.1 Promote the plugin manifests and `skills/` to the repository root, and shorten the README.** Done in the release-prep root layout PR, except duplicate-skill detection, which is open as 7.1b below.
+- [x] **7.1 Promote the plugin manifests and `skills/` to the repository root, and shorten the README.** Done in the root plugin layout PR (`feat/root-plugin-layout`), except duplicate-skill detection, which is open as 7.1b below.
   - Files: plugin manifests, the three marketplaces, `pyproject.toml`, `setup.py`, `tools/skill_scan.py`, `README.md`, the docs, and `tests/test_{agent_plugins,distribution_marketplace,distribution_readme}.py`.
   - Change:
     - Move the manifests and `skills/` from `plugins/evidence-atlas/` to the root (`"source": "./"`), keeping `ACTIVE_KEYS` empty ([ADR 0004](adr/0004-zero-active-plugin-hooks.md)).

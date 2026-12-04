@@ -52,12 +52,12 @@ The commands themselves are defined in [the contributor rules](dev/contributor-r
 2. `uv run --locked ruff check .`: lint, including import order (`extend-select = ["I"]`).
 3. `uv run --locked ruff format --check .`: formatting.
 4. `uv run --locked pytest -q -W error --ignore=tests/test_m2_collect.py`: the offline suite, with warnings as errors.
-5. `uv run --locked pytest -q -W error tests/test_m2_collect.py`: end-to-end collection against the loopback HTTP fixture. Run it separately so its skips are counted separately ([docs/verification.md](verification.md)). Plain `uv run --locked pytest -q -W error`, as listed in AGENTS.md, runs gates 4 and 5 together.
+5. `uv run --locked pytest -q -W error tests/test_m2_collect.py`: end-to-end collection against the loopback HTTP fixture. Run it separately so its skips are counted separately ([docs/verification.md](verification.md)). Plain `uv run --locked pytest -q -W error`, as listed in [the contributor rules](dev/contributor-rules.md#commands), runs gates 4 and 5 together.
 6. `python3 tools/check_release_lock.py`: `requirements-release.txt` equals the `uv.lock` export. When a runtime dependency changes, re-export it with the command in [the contributor rules](dev/contributor-rules.md#commands).
 7. `python3 tools/skill_scan.py --format text`: the static scan of skills, launchers and plugin manifests ([security model](security-model.md#malicious-skill-or-plugin-content)).
 8. `uv run --locked python tools/determinism_manifest.py --out determinism.json`: hashes of fixed-clock packs, used to compare bytes across OS lanes.
 9. `uv build --out-dir dist && python3 tools/check_artifacts.py dist`: the wheel and sdist contain exactly the expected files.
-10. `claude plugin validate .`: the Claude Code marketplace and plugin manifests are valid. Needs Claude Code installed; the known `ICON_MISSING` warning is tracked in [docs/dev/TODO.md](dev/TODO.md).
+10. `claude plugin validate .`: the Claude Code marketplace and plugin manifests are valid. Needs Claude Code installed; the known `ICON_MISSING` warning is tracked in [docs/dev/TODO.md](dev/TODO.md), and the warning that a `CLAUDE.md` at the plugin root is not loaded as project context is expected ([ADR 0004](adr/0004-zero-active-plugin-hooks.md)).
 11. The dependency audit: `pip-audit` over `requirements-release.txt` with a fresh cache, then `tools/audit_report.py` to interpret the JSON. The exact two commands are in [the contributor rules](dev/contributor-rules.md#commands).
 12. `git diff --check`: no whitespace errors or conflict markers.
 

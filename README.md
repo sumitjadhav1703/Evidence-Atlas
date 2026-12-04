@@ -16,7 +16,6 @@ The source says 32 mm, so the made-up quote is rejected. This is recorded CLI ou
 
 Evidence Atlas is a command-line tool, `eatlas`, plus two agent skills that call it. It runs locally, makes no model or provider calls, and sends no telemetry.
 
-
 ## How it works
 
 1. **Capture.** `eatlas capture` (one page or file) or `eatlas collect` (a bounded crawl of approved public pages) writes an evidence pack. Each source is split into blocks with stable anchors such as `[S1#B4]`, and captured text is marked as untrusted.
@@ -130,12 +129,11 @@ Report vulnerabilities privately as described in [SECURITY.md](https://github.co
 
 ## Evidence and benchmarks
 
-
 The numbers on this page and in the benchmark report come from committed result files and dated logs:
 
 - [bench/README.md](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/bench/README.md) has the method and results. On 44 synthetic pages, block recall was 1.000 against 0.795 for a Trafilatura baseline. In 100 seeded reports, all 100 injected citation errors were caught with 0 false alarms. These are synthetic pages measured on one macOS arm64 machine.
-- [docs/evidence/](https://github.com/sumitjadhav1703/Evidence-Atlas/tree/main/docs/evidence) records the commands, environment and results behind each milestone, including the agent checks above.
-- The installed wheel passed the hosted CI matrix on Windows, Linux, Apple Silicon and Intel macOS with Python 3.11 to 3.13, including a byte comparison of fixed-clock packs across all 12 test lanes ([CI run 46153352122](https://github.com/sumitjadhav1703/Evidence-Atlas/actions/runs/46153352122)). The `uv tool install` smoke test passed on all four operating systems ([CI run 46169209058](https://github.com/sumitjadhav1703/Evidence-Atlas/actions/runs/46169209058)).
+- [docs/evidence/](https://github.com/sumitjadhav1703/Evidence-Atlas/tree/main/docs/evidence) records the commands, environment and results behind each milestone, including the agent install checks.
+- Before Python 3.14 support was added, the installed wheel passed the hosted CI matrix on Windows, Linux, Apple Silicon and Intel macOS with Python 3.11 to 3.13, including a byte comparison of fixed-clock packs across all 12 test lanes ([CI run 46153352122](https://github.com/sumitjadhav1703/Evidence-Atlas/actions/runs/46153352122)). The `uv tool install` smoke test passed on all four operating systems ([CI run 46169209058](https://github.com/sumitjadhav1703/Evidence-Atlas/actions/runs/46169209058)).
 
 ## Documentation
 
@@ -147,7 +145,7 @@ The numbers on this page and in the benchmark report come from committed result 
 
 ## Contributing
 
-Read [CONTRIBUTING.md](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/CONTRIBUTING.md) for the workflow and checks, and the [contributor rules](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/dev/contributor-rules.md) for coding agents. Run from a checkout with `uv run --locked eatlas --version` and `uv run --locked pytest -q`.
+Read [CONTRIBUTING.md](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/CONTRIBUTING.md) for the workflow and checks, and the [contributor rules](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/dev/contributor-rules.md) for coding agents. Run from a checkout with `uv run --locked eatlas --version` and `uv run --locked pytest -q -W error`.
 
 ## License
 

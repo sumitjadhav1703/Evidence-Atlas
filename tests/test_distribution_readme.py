@@ -215,6 +215,11 @@ def test_not_supported_cells_give_a_reason():
                 assert not cell.startswith("Not supported"), (name, kind)
 
 
+# Their plugin PASS rows predate the root plugin layout and were not re-run
+# (docs/evidence/root-plugin-layout.md), so docs/agents.md lists them untested.
+NESTED_LAYOUT_ONLY = {("GitHub Copilot CLI", "Plugin"), ("Factory Droid", "Plugin")}
+
+
 def test_every_tested_cell_has_a_recorded_passing_host_check():
     checks = HOSTS.split("\n## Host checks\n", 1)[1].split("\n## ", 1)[0]
     rows = table_rows(checks)
@@ -226,7 +231,7 @@ def test_every_tested_cell_has_a_recorded_passing_host_check():
             if row[kind] == "Tested":
                 tested += 1
                 assert recorded and all(r[-1] == "PASS" for r in recorded), (name, kind)
-            else:
+            elif (name, kind) not in NESTED_LAYOUT_ONLY:
                 assert not any(r[-1] == "PASS" for r in recorded), (name, kind)
     assert tested >= 4
 
