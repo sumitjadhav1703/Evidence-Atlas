@@ -1,12 +1,12 @@
 # Releasing Evidence Atlas 0.1.0
 
-The owner runs every step here. No agent uploads packages, pushes tags or creates releases. Never paste a token into a chat, an issue or a file. Read it into a shell variable in your own terminal.
+The owner runs every step here. No agent uploads packages, pushes tags or creates releases. No step needs an API token: both uploads use trusted publishing. Never paste a token into a chat, an issue or a file.
 
 ## Why the order matters
 
 PyPI is published by [release.yml](../../.github/workflows/release.yml) through trusted publishing, from the commit the tag points at. The `pyproject.toml` and `README.md` on that commit become the permanent PyPI page for 0.1.0. So the release branch must be **merged before** anything is uploaded or tagged, and TestPyPI is built from that same merged commit. TestPyPI and PyPI never accept the same version twice, so check each step before moving on.
 
-There is no twine upload to the real PyPI anywhere in this process. The workflow does that.
+There is no twine upload and no stored token anywhere in this process. [testpypi.yml](../../.github/workflows/testpypi.yml) publishes the rehearsal to TestPyPI and `release.yml` publishes to PyPI, both through trusted publishing.
 
 Before merging, confirm on the branch that `CHANGELOG.md` has the dated heading `## [0.1.0] - YYYY-MM-DD` with the date you want, and that every CI job on the pull request is green.
 
@@ -26,6 +26,18 @@ On pypi.org: Account settings → Publishing → Add a new pending publisher →
 
 Fill in the environment. PyPI treats it as optional, but without it any job in the workflow with an OIDC token could publish. A pending publisher does not reserve the name until the first upload, and it cannot be edited later, only removed and added again.
 
+### TestPyPI pending publisher
+
+On test.pypi.org (a separate account from pypi.org): Account settings → Publishing → Add a new pending publisher → GitHub. Enter exactly these values, read from `testpypi.yml`:
+
+| Field | Value |
+| --- | --- |
+| PyPI project name | `evidence-atlas` |
+| Owner | `sumitjadhav1703` |
+| Repository name | `Evidence-Atlas` |
+| Workflow name | `testpypi.yml` |
+| Environment name | `testpypi` |
+
 ### GitHub `pypi` environment
 
 On GitHub: Settings → Environments → New environment → `pypi`.
@@ -33,6 +45,8 @@ On GitHub: Settings → Environments → New environment → `pypi`.
 - Required reviewers: add yourself, so every publish waits for your approval.
 - Leave "Prevent self-review" OFF. You are the only reviewer, so you must be able to approve your own deployment.
 - Deployment branches and tags: Selected branches and tags → add the tag rule `v*`.
+
+Create a second environment, `testpypi`. Under Deployment branches and tags choose Selected branches and tags and add the branch rule `main`. Required reviewers are optional here, because TestPyPI is only a rehearsal.
 
 Also protect `main` (require the CI checks and a pull request) and the `v*` tag pattern (Settings → Rules → New tag ruleset). For tags, enable "Restrict updates" and keep yourself on the bypass list. If you also enable "Restrict deletions", the tag rollback at the end of this guide needs that bypass.
 
@@ -63,20 +77,17 @@ If it is not `0`, stop. List the open alerts with `gh api "repos/sumitjadhav1703
 
 ## 3. Upload to TestPyPI from the merged commit
 
-Create an API token on test.pypi.org (Account settings → API tokens). Its scope is the whole account until the project exists, so scope a new one to the project after the first upload. Then, still on the recorded commit:
+Start the rehearsal from `main`, then check that the run built the recorded commit and wait for it to finish:
 
 ```sh
-test "$(git rev-parse HEAD)" = "$RELEASE_SHA" && echo "building $RELEASE_SHA"
-read -rs TEST_PYPI_TOKEN
-rm -rf dist
-SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" uv build --out-dir dist
-python3 tools/check_artifacts.py dist
-uv run --locked --only-group release twine check --strict dist/*
-TWINE_USERNAME=__token__ TWINE_PASSWORD="$TEST_PYPI_TOKEN" uv run --locked --only-group release twine upload --repository testpypi dist/*
-unset TEST_PYPI_TOKEN
+test "$(git rev-parse HEAD)" = "$RELEASE_SHA" && echo "rehearsing $RELEASE_SHA"
+gh workflow run testpypi.yml --ref main
+TESTPYPI_RUN="$(gh run list --workflow testpypi.yml --branch main --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId')"
+test "$(gh run view "$TESTPYPI_RUN" --json headSha --jq .headSha)" = "$RELEASE_SHA"
+gh run watch "$TESTPYPI_RUN" --exit-status
 ```
 
-`read -rs` waits for you to paste the token and does not echo it or store it in your shell history. The variable is not exported, so only the upload command sees it.
+The workflow runs the same gates, build, `twine check --strict` and install smoke test as `release.yml`, then publishes to TestPyPI. If `gh run list` prints nothing, the run has not been created yet; wait a few seconds and run that line again. If the `headSha` test fails, something else was merged into `main` after step 1: stop and restart from step 1.
 
 Check the TestPyPI package in a fresh environment. The dependencies come from PyPI with hashes checked. Only `evidence-atlas` comes from TestPyPI: `--no-deps` stops dependencies and `--no-build` stops build tools from being pulled from it.
 
@@ -153,4 +164,4 @@ Then in Claude Code:
 - **A tag you have not pushed yet:** `git tag -d v0.1.0`.
 - **A pushed tag whose workflow failed before publishing:** fix the problem on a branch, merge it, then `git push origin :refs/tags/v0.1.0` (needs the ruleset bypass if tag deletions are restricted), `git tag -d v0.1.0`, and restart from step 1 so `RELEASE_SHA` records the fixed commit.
 - **A bad release on PyPI:** yank it (project → Manage → Releases → Options → Yank) and release `0.1.1`. PyPI never lets you upload `0.1.0` again.
-- **A bad TestPyPI upload:** TestPyPI is only a rehearsal and is separate from PyPI, so you can still publish `0.1.0` to PyPI. Fix the problem first. TestPyPI will reject a second `0.1.0` upload, so check the fix with the local build steps in step 3 instead.
+- **A bad TestPyPI upload:** TestPyPI is only a rehearsal and is separate from PyPI, so you can still publish `0.1.0` to PyPI. Fix the problem first. TestPyPI will reject a second `0.1.0` upload, so a rerun of `testpypi.yml` fails at the publish step. Check the fix by confirming that its gates and build jobs pass.
