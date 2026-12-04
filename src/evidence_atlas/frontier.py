@@ -1,6 +1,7 @@
 """Choose bounded, relevant links within the origins approved by the seeds."""
 
 import re
+import warnings
 from collections import Counter
 from functools import lru_cache
 from pathlib import PurePosixPath
@@ -106,6 +107,17 @@ class _OfflineSuffixParser(MozillaTLDSourceParser):
     @classmethod
     def update_tld_names(cls, fail_silently: bool = False) -> bool:
         raise TldIOError("The bundled public suffix list is unavailable")
+
+    @classmethod
+    def get_tld_names(cls, *args, **kwargs):
+        # tld 0.13.2 reads its bundled list with codecs.open, deprecated in Python 3.14.
+        with warnings.catch_warnings():
+            warnings.filterwarnings(
+                "ignore",
+                message=r"codecs\.open\(\) is deprecated",
+                category=DeprecationWarning,
+            )
+            return super().get_tld_names(*args, **kwargs)
 
 
 @lru_cache(maxsize=4096)

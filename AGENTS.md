@@ -10,7 +10,7 @@ Assign disjoint ownership to at most three active subagents. The verifier writes
 
 ## Commands
 
-Run these from the repository root with Python 3.11–3.13 and `uv`:
+Run these from the repository root with Python 3.11–3.14 and `uv`:
 
 ```sh
 uv lock --check
@@ -19,7 +19,7 @@ uv run --locked ruff format --check .
 uv run --locked pytest -q -W error
 python3 tools/check_release_lock.py
 python3 tools/skill_scan.py --format text
-python3 tools/determinism_manifest.py --out determinism.json
+uv run --locked python tools/determinism_manifest.py --out determinism.json
 uv build --out-dir dist && python3 tools/check_artifacts.py dist
 claude plugin validate .
 ```

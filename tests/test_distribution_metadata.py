@@ -27,7 +27,7 @@ def test_identity_and_license():
 
 
 def test_python_range_has_an_upper_bound():
-    assert PROJECT["requires-python"] == ">=3.11,<3.14"
+    assert PROJECT["requires-python"] == ">=3.11,<3.15"
 
 
 def test_author_is_named_without_an_email():
@@ -39,9 +39,9 @@ def test_keywords_and_classifiers():
     keywords = PROJECT["keywords"]
     assert keywords and len(keywords) == len(set(keywords))
     classifiers = PROJECT["classifiers"]
-    for version in ("3.11", "3.12", "3.13"):
+    for version in ("3.11", "3.12", "3.13", "3.14"):
         assert f"Programming Language :: Python :: {version}" in classifiers
-    assert "Programming Language :: Python :: 3.14" not in classifiers
+    assert "Programming Language :: Python :: 3.15" not in classifiers
     # PEP 639: the license expression replaces License classifiers.
     assert not [c for c in classifiers if c.startswith("License ::")]
     assert classifiers == sorted(set(classifiers))
@@ -52,6 +52,8 @@ def test_project_urls():
         "Homepage": REPO,
         "Issues": f"{REPO}/issues",
         "Source": REPO,
+        "Changelog": f"{REPO}/blob/main/CHANGELOG.md",
+        "Documentation": f"{REPO}/blob/main/docs/README.md",
     }
 
 

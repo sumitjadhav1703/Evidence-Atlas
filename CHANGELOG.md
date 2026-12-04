@@ -4,8 +4,21 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-03
+
 ### Added
 
+- `eatlas` CLI with `capture`, `collect`, `pack`, `read`, `show`, `cite`, `check`, `export`, `setup` and `doctor`, and `python -m evidence_atlas` as a fallback entry point.
+- Offline capture of HTML, plain text and standard input into an evidence pack: `MANIFEST.json`, `INDEX.md`, one `sources/S<n>.md` per source, `evidence.json`, `links.json`, `REPORT_TEMPLATE.md`, plus Markdown and DOCX exports. Anchors take the form `S<n>#B<m>` and are stable for the same input and parser version.
+- Guarded collection of approved public URLs with depth presets (`quick`, `standard`, `deep`), a relevance-ordered frontier, robots.txt checks, connect-time destination policy, byte limits, per-origin pacing and `--resume`.
+- `eatlas check` verifies that each cited anchor exists and each adjacent quote appears in the cited block, with optional approximate suggestions.
+- Two agent skills, `evidence-atlas` and the explicit-only `eatlas-research`, with plugin manifests for Claude Code, Codex and the portable Agent Plugins format (including Kiro's `author` and `keywords` fields).
+- `eatlas setup` installs the bundled skills for Claude Code, Codex, Cursor, Gemini CLI, Copilot CLI, OpenCode, Kiro and Cline, and into the shared `~/.agents/skills` folder, with tracked ownership and backups. `eatlas doctor` diagnoses and repairs owned state.
+- Native plugin packages around the same skills folder: an Antigravity CLI manifest (`.antigravity-plugin/plugin.json`) and a Cursor catalog (`.cursor-plugin/marketplace.json`). GitHub Copilot CLI, Factory Droid, Kiro and Devin Desktop install the existing plugin files. No plugin runs hooks, starts servers or downloads the CLI.
+- `eatlas uninstall` previews what it would remove, `--yes` removes only unedited files that setup created plus the program's settings and cache, and `--purge --yes` also removes saved evidence packs, backups and quarantined data. Every kept path is listed with its reason. `eatlas setup --uninstall` remains as an alias for `eatlas uninstall --yes`.
+- `docs/agents.md` gives install, update and remove steps for 13 agent harnesses, and says where no plugin is possible and why.
+- Benchmarks in `bench/` with committed results: extraction quality on 44 synthetic pages, the seeded citation-error test, startup, capture and collection performance, a synthetic research-flow measurement, and clean-profile install timing.
+- Python 3.11 to 3.14 are supported (`requires-python = ">=3.11,<3.15"`), and CI tests each of them on Windows, Linux and macOS.
 - `eatlas mcp`: a zero-dependency MCP STDIO server (stdlib JSON-RPC 2.0). It offers nine tools with strict input and output schemas, a paired prompt per tool plus two workflow prompts, `eatlas_get_tool_prompt` for clients that don't surface prompts, a dry-run preview for `eatlas_collect`, and `eatlas://` resources for saved runs. Nothing is registered automatically; see `docs/cli-and-mcp.md` for opt-in registration.
 - `eatlas schema cli` now has an `mcp` entry with the protocol versions and tool names.
 - `eatlas version [--json]` reports name, version, schema version and parser version.
@@ -14,8 +27,70 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 - `eatlas check -` reads the report from stdin.
 - `capture --json` and `collect --json` add `injection_suspected`, `caps_applied` and `warnings`.
 
+### Security
+
+- Collection is HTTPS by default and validates every destination, redirect and robots.txt request at connect time against private, loopback, link-local, CGNAT, multicast and metadata addresses.
+- Captured text is marked untrusted, anchor look-alikes are escaped, injection-style phrases are flagged and exports are inert.
+- Release gates in CI: a drift check between `uv.lock` and the hash-pinned `requirements-release.txt`, a `pip-audit` audit of the runtime pins with dated exceptions, a static skill scanner, and a byte comparison of fixed-clock packs across Windows, Linux and macOS on Python 3.11 to 3.14.
+- Pillow is no longer a project dependency, which resolves 43 development-only Dependabot alerts. The demo GIF renderer, `bench/render_gif.py`, declares `pillow==13.0.0` inline and runs with `uv run --script`.
+- pytest is updated to 9.0.3 for GHSA-6w46-j5rx-g56g.
+- Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+- Upgraded the transitive `lxml-html-clean` from 0.4.6 to 0.4.7 for CVE-2026-141555 (GHSA-vfhw-gfwp-vxfj). The release is inside the 14-day `exclude-newer` cooldown, so `pyproject.toml` allows it with a per-package `exclude-newer-package` override, to be removed once 0.4.7 is older than 14 days.
+- MCP run IDs resolve only inside the profile runs folder. Explicit paths must be absolute and inside the home folder. Resource addresses must match exact patterns, so `..`, percent-encoding and symlinks are refused. Every result with captured content carries `_meta.untrusted` and `injection_suspected`, and page text is fenced. Messages are capped at 8 MiB.
+- Skills pre-approve only offline `eatlas` commands in `allowed-tools`. Collect, capture to a URL, export, setup, doctor, uninstall, file writes and the launchers still require approval.
+- `run.sh` now checks `uv tool dir --bin` exit status before using its output (L9). `run.ps1` trims the bin path and uses only `eatlas.exe` on Windows (L8).
+- `references/errors.md` lists every CLI error code, matched to `eatlas schema cli` by a test, and `UV_MISSING` guidance now points to the uv install page instead of running the installer.
+- **`eatlas check`:** caps reports at 5 MiB and refuses symlinked reports.
+- **`INDEX.md`:** starts with the untrusted-content notice.
+- **Plain-text `read` and `show`:** excerpts sit between `<<<BEGIN UNTRUSTED EVIDENCE DATA>>>` and `<<<END UNTRUSTED EVIDENCE DATA>>>` fences. Fence markers that appear inside captured text are neutralized.
+- **`read` and `show` JSON:** report `injection_suspected` and `suspected_sources`.
+- `eatlas uninstall` always takes the install lock and checks every file before changing anything. It then moves files into a private `.eatlas-uninstall-<uuid>` folder on the same volume, puts them all back on any error, and deletes them only after the manifest is saved. An edited skill, a new hard link or a symlink found during uninstall now removes nothing. Each folder is checked again for links, junctions and reparse points just before it is removed.
+- Root-owned operating-system links at or above the home folder, or directly under `/`, are followed: for example `/home -> /mnt/home`, macOS `/tmp` and `/var`, and a relocated Windows profile. Any link at or below a run, state or skill folder is refused, whoever owns it. Doctor never follows or moves links or junctions. On POSIX, `atomic_write` writes and renames through one open folder handle and fsyncs the folder. Uninstall staging folders carry an `index.json` of original paths, and `doctor` and `uninstall` report leftover staging folders.
+- Text normalization drops invisible characters that do not change the sequence of characters a reader sees: soft hyphens, zero-width spaces and joiners, word joiners, byte-order marks and Unicode tag characters. They can no longer break a verbatim quote. Bidirectional controls are kept, because they reorder visible text, so a quote that differs from its source only by them still fails.
+- The skill scanner catches more ways to download and run code:
+  - commands split with `\` or a PowerShell backtick;
+  - `| sudo -u root sh`, quoted or parenthesized shells, and `| eval sh`;
+  - `$(…)`, backtick and `<(…)` substitutions;
+  - shortened `-EncodedCommand` and `base64 -di`;
+  - downloaders called by path or as `.exe`;
+  - interpreter flags, `sudo -u`, `tee` and `eval` as a wrapper;
+  - `eval` with shell syntax anywhere in Markdown.
+
+  It also requires every package in `pip`/`uv`/`uvx`/`npx`/`npm` commands to have an exact version, applies the launcher check to directly scanned scripts, and rejects `&#60;` and `&#62;` in skill descriptions.
+- The release workflow builds from hash-locked build dependencies without build isolation, checks lint, format and the installed skill bundle, and verifies `SHA256SUMS` before attestation and publishing.
+- Collection also refuses the deprecated 6to4 relay anycast range `192.88.99.0/24`. A guarded connector built without a resolver now closes the resolver it created.
+- Hidden HTML text is excluded from evidence packs and counted in `excluded_hidden`, while `hidden_text` and `injection_suspected` are still reported. This covers hidden blocks, table parts, links and link text. Hiding is detected through the `hidden` attribute, `aria-hidden`, `display:none`, `visibility:hidden` or `collapse`, `content-visibility:hidden`, zero opacity or font size, a transparent color, off-screen offsets, `clip`, `clip-path`, `transform:scale(0)` and simple `<style>` class and id rules. `!important` is resolved as a browser would. A later invalid `display`, `visibility`, `content-visibility`, `opacity`, `font-size` or offset value does not un-hide text. Style-rule scanning is linear and capped at 256 KiB, reported as `style_scan_capped`.
+- `javascript:`, `data:` and `vbscript:` link targets are dropped, including obfuscated forms. Injection phrases split across two blocks are flagged. `utf-7`, `punycode`, `x-user-defined` and WHATWG replacement labels are refused as charsets.
+- Paged `show` and human-mode `read` escape each block once and never split an anchor look-alike across pages. URLs and emails are defanged before a page is cut, so the pages of a block join to exactly one escape of it. An escaped cursor inside an anchor look-alike is refused. An escaped page too small for a whole anchor fails with `Token budget is too small for one evidence entry` instead of showing half an anchor. `escape_markdown` escapes U+2028 and U+2029.
+- Injection detection ignores all format characters, including bidirectional controls. It also decodes text hidden in Unicode tag characters and flags chat-template role markers (`<|im_start|>` and similar), tool-call tags, and requests to reveal the system prompt. The flag is a warning (`injection_suspected`) and can fire on documentation that discusses these markers.
+- The skill scanner reports `curl … |& bash`, a download piped into a `{ …; }` or `( … )` group that runs a shell or interpreter, and `ScriptBlock]::Create` or `$ExecutionContext.InvokeCommand.NewScriptBlock`/`InvokeScript` of a PowerShell download as download-and-execute (bug hunt A5).
+- The skill scanner's launcher check also reports `/dev/tcp/`, `/dev/udp/`, `nc`, `ncat`, `TcpClient` and `HttpClient` (bug hunt A6).
+- The skill scanner accepts PNG, JPEG and GIF files whose first bytes match the format signature, instead of failing them as `invalid_utf8`. Other content under those extensions fails as `binary_mismatch`, and image names under a skill's `scripts/` folder get no allowance (bug hunt A10).
+- **HTML capture, A1:** text inside `noframes`, `noembed`, `datalist` and `rp`, and the fallback content of `video` and `audio`, is hidden text. Browsers never render it, so it is excluded and reported (`hidden_text`, `injection_suspected`) instead of becoming citable blocks. A page with "Your browser does not support video" fallback text is now flagged.
+- **HTML capture, A2:** more CSS hiding forms exclude and flag their text like `display:none`. They are the `/` alpha syntax (`rgb(0 0 0 / 0)`), `hsl()`, `hsla()` and `hwb()` with zero alpha, `#0000` and `#rrggbb00`, a negative alpha or opacity, a zero-area `clip: rect()`, `clip-path: inset()` of 50% or more, the `scale` property, a zero x or y factor in `scale()` or `scale3d()`, and `translate*()` shifts of -1000 or more, including the `-webkit-` and `-ms-` aliases.
+- **HTML capture, A3:** link anchor text skips `script`, `style`, `template`, `svg` and other discarded elements. Their text no longer steers `collect` relevance or reaches `why`, `links.json` or `INDEX.md`. An injection phrase anywhere inside a kept link flags the page, even when element boundaries split it from the visible text.
+- **HTML capture, A8:** `font-size:0` and `visibility:hidden` are inherited. A descendant that resets them shows its text again, so the common `font-size:0` whitespace hack no longer drops visible text and flags the page. A relative size (`em`, `%`) of a zero size stays hidden, and the hidden parent's own text is still excluded and flagged. A negative `font-size` is now an invalid declaration that cannot replace an earlier one.
+
+### Changed
+
+- The repository is now `sumitjadhav1703/Evidence-Atlas`. Package metadata, plugin manifests and documentation use the new name.
+- `eatlas-research` gains the launcher fallback, a `collect --dry-run` preview step, `cite`, `--fuzzy`, `check -` and the full exit-code table 0–6.
+- All plugin manifests carry the same publisher metadata and version. The Antigravity manifest adds three suggested prompts. `skills/evidence-atlas/agents/openai.yaml` is new.
+- **Breaking for machine callers:**
+  - **Error output:** whenever output is machine-readable (`--json`, or stdout is not a terminal), every failure on every command is one `{code, message, retryable, next_action, details}` JSON object on stderr. New codes include `INVALID_ARGUMENTS`, `INVALID_INPUT`, `INVALID_CURSOR`, `UNKNOWN_SOURCE`, `UNKNOWN_BLOCK`, `TOKEN_BUDGET_TOO_SMALL`, `REPORT_TOO_LARGE`, `INTERRUPTED` and `INTERNAL_ERROR`.
+  - **`show --json`:** `text` is now the raw block text, so copied quotes pass `eatlas check`. The escaped form is in `display_text`.
+- **Existing packs:** `INDEX.md` bytes changed because the untrusted notice moved to the top. `eatlas doctor` reports existing packs as `RUN_DERIVED_DRIFT` until `eatlas pack` or `eatlas doctor --fix` rebuilds them.
+- Performance improvements with byte-identical output. A 500 KB HTML capture takes 0.095 s in process instead of 0.181 s, and 0.264 s through the CLI instead of 0.357 s. Verifying 50 quotes against 24,000 blocks takes 4 ms instead of 74 ms, and fuzzy suggestions are about 3× faster. A robots.txt check against 20,000 literal rules takes 1.2 µs per URL instead of 559 µs. DOCX export uses a single-pass ZIP writer. Private crawl observation files are written as compact JSON, and existing indented staging files still resume.
+- Runtime dependencies are declared as ranges from the locked version up to the next major version (next minor for 0.x). Exact versions and hashes stay in `uv.lock` and `requirements-release.txt`.
+- CI cancels superseded pull request runs, caches uv keyed on `uv.lock`, runs ruff once in a separate `lint` job, and retries the dependency audit only when it was unavailable. Dependabot groups minor and patch updates.
+- `parser_version` is now `"3"` (`capture.PARSER_VERSION`), because the HTML capture fixes A1, A2, A3 and A8 change which blocks and links some pages produce. Recapture a page to get the new blocks; existing packs keep their recorded version. The B5 superscript and subscript mapping in `normalize_text` also changes block hashes for blocks that contain those characters.
+
 ### Fixed
 
+- `tools/determinism_manifest.py` exits 1 when a capture case ends with an unexpected exit code. Before, an interpreter that could not import `evidence_atlas` produced a manifest of empty cases and exit 0. The documented command now runs it with `uv run --locked python`.
+- Python 3.14: `tld` 0.13.2 reads its bundled suffix list with the deprecated `codecs.open`. The warning is silenced only around that load, so domain scoping no longer fails under `-W error`.
+- The unspaced-script character class in `check.py` is built from a code-point table. It matches the same characters; CodeQL had read its astral escapes as overlapping ranges (code scanning alerts #1 and #2).
+- Windows packs no longer carry a spurious `parse_recovery` diagnostic for valid HTML5 pages. The lxml Windows wheel bundles libxml2 2.11, which reports elements such as `main` and `article` as unknown tags.
 - **`check`, audit B1:** a backtick inside an autolink, HTML tag, link destination or another table cell no longer hides a visible quote. Inline literals now come from markdown-it's own parse (CommonMark with GFM tables).
 - **`check`, audit B2:** a `<!--` that renders as text no longer masks the report up to a later `-->`. Only comments markdown-it parses as HTML are masked, and comments, processing instructions, CDATA sections and declarations end where browsers end them (`-->` or `--!>`, or the first `>`).
 - **`check`, audit B3:** quotation marks written as character references (`&quot;`, `&#34;`, `&ldquo;`), fullwidth `＂`, guillemets `«…»` and `‹…›` in either direction, corner brackets `「…」` and `『…』`, `❝…❞`, Swedish `”…”` and backslash-escaped `\"…\"` before an anchor are checked as quotes. A closing mark before an anchor with no opening mark fails the check.
@@ -67,93 +142,13 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 - **CLI (bug hunt C6):** `--json` output no longer fails with `INVALID_INPUT` when a value holds a lone surrogate, for example `eatlas cite RUN $'rose \xff' --json`; it falls back to ASCII escapes and gives the same `not_found` result as MCP. A captured file whose name is not valid UTF-8 gets U+FFFD in its title instead of failing.
 - **Profile (bug hunt B7):** one unreadable folder under `runs/` (mode 000, for example left root-owned by `sudo`) no longer makes `doctor` and `uninstall` stop with exit 5 and no result. `doctor` reports a `PATH_UNAVAILABLE` check for that entry and checks the rest; `uninstall` keeps it with the reason `cannot be read; left in place`, and keeps whole any run with a folder inside it cannot list. An unreadable `runs/` folder itself is handled the same way.
 
-### Security
-
-- Upgraded the transitive `lxml-html-clean` from 0.4.6 to 0.4.7 for CVE-2026-141555 (GHSA-vfhw-gfwp-vxfj). The release is inside the 14-day `exclude-newer` cooldown, so `pyproject.toml` allows it with a per-package `exclude-newer-package` override, to be removed once 0.4.7 is older than 14 days.
-- MCP run IDs resolve only inside the profile runs folder. Explicit paths must be absolute and inside the home folder. Resource addresses must match exact patterns, so `..`, percent-encoding and symlinks are refused. Every result with captured content carries `_meta.untrusted` and `injection_suspected`, and page text is fenced. Messages are capped at 8 MiB.
-- Skills pre-approve only offline `eatlas` commands in `allowed-tools`. Collect, capture to a URL, export, setup, doctor, uninstall, file writes and the launchers still require approval.
-- `run.sh` now checks `uv tool dir --bin` exit status before using its output (L9). `run.ps1` trims the bin path and uses only `eatlas.exe` on Windows (L8).
-- `references/errors.md` lists every CLI error code, matched to `eatlas schema cli` by a test, and `UV_MISSING` guidance now points to the uv install page instead of running the installer.
-- **`eatlas check`:** caps reports at 5 MiB and refuses symlinked reports.
-- **`INDEX.md`:** starts with the untrusted-content notice.
-- **Plain-text `read` and `show`:** excerpts sit between `<<<BEGIN UNTRUSTED EVIDENCE DATA>>>` and `<<<END UNTRUSTED EVIDENCE DATA>>>` fences. Fence markers that appear inside captured text are neutralized.
-- **`read` and `show` JSON:** report `injection_suspected` and `suspected_sources`.
-- `eatlas uninstall` always takes the install lock and checks every file before changing anything. It then moves files into a private `.eatlas-uninstall-<uuid>` folder on the same volume, puts them all back on any error, and deletes them only after the manifest is saved. An edited skill, a new hard link or a symlink found during uninstall now removes nothing. Each folder is checked again for links, junctions and reparse points just before it is removed.
-- Root-owned operating-system links at or above the home folder, or directly under `/`, are followed: for example `/home -> /mnt/home`, macOS `/tmp` and `/var`, and a relocated Windows profile. Any link at or below a run, state or skill folder is refused, whoever owns it. Doctor never follows or moves links or junctions. On POSIX, `atomic_write` writes and renames through one open folder handle and fsyncs the folder. Uninstall staging folders carry an `index.json` of original paths, and `doctor` and `uninstall` report leftover staging folders.
-- Text normalization drops invisible characters that do not change the sequence of characters a reader sees: soft hyphens, zero-width spaces and joiners, word joiners, byte-order marks and Unicode tag characters. They can no longer break a verbatim quote. Bidirectional controls are kept, because they reorder visible text, so a quote that differs from its source only by them still fails.
-- The skill scanner catches more ways to download and run code:
-  - commands split with `\` or a PowerShell backtick;
-  - `| sudo -u root sh`, quoted or parenthesized shells, and `| eval sh`;
-  - `$(…)`, backtick and `<(…)` substitutions;
-  - shortened `-EncodedCommand` and `base64 -di`;
-  - downloaders called by path or as `.exe`;
-  - interpreter flags, `sudo -u`, `tee` and `eval` as a wrapper;
-  - `eval` with shell syntax anywhere in Markdown.
-
-  It also requires every package in `pip`/`uv`/`uvx`/`npx`/`npm` commands to have an exact version, applies the launcher check to directly scanned scripts, and rejects `&#60;` and `&#62;` in skill descriptions.
-- The release workflow builds from hash-locked build dependencies without build isolation, checks lint, format and the installed skill bundle, and verifies `SHA256SUMS` before attestation and publishing.
-- Collection also refuses the deprecated 6to4 relay anycast range `192.88.99.0/24`. A guarded connector built without a resolver now closes the resolver it created.
-- Hidden HTML text is excluded from evidence packs and counted in `excluded_hidden`, while `hidden_text` and `injection_suspected` are still reported. This covers hidden blocks, table parts, links and link text. Hiding is detected through the `hidden` attribute, `aria-hidden`, `display:none`, `visibility:hidden` or `collapse`, `content-visibility:hidden`, zero opacity or font size, a transparent color, off-screen offsets, `clip`, `clip-path`, `transform:scale(0)` and simple `<style>` class and id rules. `!important` is resolved as a browser would. A later invalid `display`, `visibility`, `content-visibility`, `opacity`, `font-size` or offset value does not un-hide text. Style-rule scanning is linear and capped at 256 KiB, reported as `style_scan_capped`.
-- `javascript:`, `data:` and `vbscript:` link targets are dropped, including obfuscated forms. Injection phrases split across two blocks are flagged. `utf-7`, `punycode`, `x-user-defined` and WHATWG replacement labels are refused as charsets.
-- Paged `show` and human-mode `read` escape each block once and never split an anchor look-alike across pages. URLs and emails are defanged before a page is cut, so the pages of a block join to exactly one escape of it. An escaped cursor inside an anchor look-alike is refused. An escaped page too small for a whole anchor fails with `Token budget is too small for one evidence entry` instead of showing half an anchor. `escape_markdown` escapes U+2028 and U+2029.
-- Injection detection ignores all format characters, including bidirectional controls. It also decodes text hidden in Unicode tag characters and flags chat-template role markers (`<|im_start|>` and similar), tool-call tags, and requests to reveal the system prompt. The flag is a warning (`injection_suspected`) and can fire on documentation that discusses these markers.
-- The skill scanner reports `curl … |& bash`, a download piped into a `{ …; }` or `( … )` group that runs a shell or interpreter, and `ScriptBlock]::Create` or `$ExecutionContext.InvokeCommand.NewScriptBlock`/`InvokeScript` of a PowerShell download as download-and-execute (bug hunt A5).
-- The skill scanner's launcher check also reports `/dev/tcp/`, `/dev/udp/`, `nc`, `ncat`, `TcpClient` and `HttpClient` (bug hunt A6).
-- The skill scanner accepts PNG, JPEG and GIF files whose first bytes match the format signature, instead of failing them as `invalid_utf8`. Other content under those extensions fails as `binary_mismatch`, and image names under a skill's `scripts/` folder get no allowance (bug hunt A10).
-- **HTML capture, A1:** text inside `noframes`, `noembed`, `datalist` and `rp`, and the fallback content of `video` and `audio`, is hidden text. Browsers never render it, so it is excluded and reported (`hidden_text`, `injection_suspected`) instead of becoming citable blocks. A page with "Your browser does not support video" fallback text is now flagged.
-- **HTML capture, A2:** more CSS hiding forms exclude and flag their text like `display:none`. They are the `/` alpha syntax (`rgb(0 0 0 / 0)`), `hsl()`, `hsla()` and `hwb()` with zero alpha, `#0000` and `#rrggbb00`, a negative alpha or opacity, a zero-area `clip: rect()`, `clip-path: inset()` of 50% or more, the `scale` property, a zero x or y factor in `scale()` or `scale3d()`, and `translate*()` shifts of -1000 or more, including the `-webkit-` and `-ms-` aliases.
-- **HTML capture, A3:** link anchor text skips `script`, `style`, `template`, `svg` and other discarded elements. Their text no longer steers `collect` relevance or reaches `why`, `links.json` or `INDEX.md`. An injection phrase anywhere inside a kept link flags the page, even when element boundaries split it from the visible text.
-- **HTML capture, A8:** `font-size:0` and `visibility:hidden` are inherited. A descendant that resets them shows its text again, so the common `font-size:0` whitespace hack no longer drops visible text and flags the page. A relative size (`em`, `%`) of a zero size stays hidden, and the hidden parent's own text is still excluded and flagged. A negative `font-size` is now an invalid declaration that cannot replace an earlier one.
-
-### Changed
-
-- `eatlas-research` gains the launcher fallback, a `collect --dry-run` preview step, `cite`, `--fuzzy`, `check -` and the full exit-code table 0–6.
-- All plugin manifests carry the same publisher metadata and version. The Antigravity manifest adds three suggested prompts. `skills/evidence-atlas/agents/openai.yaml` is new.
-- **Breaking for machine callers:**
-  - **Error output:** whenever output is machine-readable (`--json`, or stdout is not a terminal), every failure on every command is one `{code, message, retryable, next_action, details}` JSON object on stderr. New codes include `INVALID_ARGUMENTS`, `INVALID_INPUT`, `INVALID_CURSOR`, `UNKNOWN_SOURCE`, `UNKNOWN_BLOCK`, `TOKEN_BUDGET_TOO_SMALL`, `REPORT_TOO_LARGE`, `INTERRUPTED` and `INTERNAL_ERROR`.
-  - **`show --json`:** `text` is now the raw block text, so copied quotes pass `eatlas check`. The escaped form is in `display_text`.
-- **Existing packs:** `INDEX.md` bytes changed because the untrusted notice moved to the top. `eatlas doctor` reports existing packs as `RUN_DERIVED_DRIFT` until `eatlas pack` or `eatlas doctor --fix` rebuilds them.
-- Performance improvements with byte-identical output. A 500 KB HTML capture takes 0.095 s in process instead of 0.181 s, and 0.264 s through the CLI instead of 0.357 s. Verifying 50 quotes against 24,000 blocks takes 4 ms instead of 74 ms, and fuzzy suggestions are about 3× faster. A robots.txt check against 20,000 literal rules takes 1.2 µs per URL instead of 559 µs. DOCX export uses a single-pass ZIP writer. Private crawl observation files are written as compact JSON, and existing indented staging files still resume.
-- Runtime dependencies are declared as ranges from the locked version up to the next major version (next minor for 0.x). Exact versions and hashes stay in `uv.lock` and `requirements-release.txt`.
-- CI cancels superseded pull request runs, caches uv keyed on `uv.lock`, runs ruff once in a separate `lint` job, and retries the dependency audit only when it was unavailable. Dependabot groups minor and patch updates.
-- `parser_version` is now `"3"` (`capture.PARSER_VERSION`), because the HTML capture fixes A1, A2, A3 and A8 change which blocks and links some pages produce. Recapture a page to get the new blocks; existing packs keep their recorded version. The B5 superscript and subscript mapping in `normalize_text` also changes block hashes for blocks that contain those characters.
-
-## [0.1.0] - 2026-11-29
-
-### Added
-
-- `eatlas` CLI with `capture`, `collect`, `pack`, `read`, `show`, `cite`, `check`, `export`, `setup` and `doctor`, and `python -m evidence_atlas` as a fallback entry point.
-- Offline capture of HTML, plain text and standard input into an evidence pack: `MANIFEST.json`, `INDEX.md`, one `sources/S<n>.md` per source, `evidence.json`, `links.json`, `REPORT_TEMPLATE.md`, plus Markdown and DOCX exports. Anchors take the form `S<n>#B<m>` and are stable for the same input and parser version.
-- Guarded collection of approved public URLs with depth presets (`quick`, `standard`, `deep`), a relevance-ordered frontier, robots.txt checks, connect-time destination policy, byte limits, per-origin pacing and `--resume`.
-- `eatlas check` verifies that each cited anchor exists and each adjacent quote appears in the cited block, with optional approximate suggestions.
-- Two agent skills, `evidence-atlas` and the explicit-only `eatlas-research`, with plugin manifests for Claude Code, Codex and the portable Agent Plugins format (including Kiro's `author` and `keywords` fields).
-- `eatlas setup` installs the bundled skills for Claude Code, Codex, Cursor, Gemini CLI, Copilot CLI, OpenCode, Kiro and Cline, and into the shared `~/.agents/skills` folder, with tracked ownership and backups. `eatlas doctor` diagnoses and repairs owned state.
-- Native plugin packages around the same skills folder: an Antigravity CLI manifest (`.antigravity-plugin/plugin.json`) and a Cursor catalog (`.cursor-plugin/marketplace.json`). GitHub Copilot CLI, Factory Droid, Kiro and Devin Desktop install the existing plugin files. No plugin runs hooks, starts servers or downloads the CLI.
-- `eatlas uninstall` previews what it would remove, `--yes` removes only unedited files that setup created plus the program's settings and cache, and `--purge --yes` also removes saved evidence packs, backups and quarantined data. Every kept path is listed with its reason. `eatlas setup --uninstall` remains as an alias for `eatlas uninstall --yes`.
-- `docs/agents.md` gives install, update and remove steps for 13 agent harnesses, and says where no plugin is possible and why.
-- Benchmarks in `bench/` with committed results: extraction quality on 44 synthetic pages, the seeded citation-error test, startup, capture and collection performance, a synthetic research-flow measurement, and clean-profile install timing.
-
-### Security
-
-- Collection is HTTPS by default and validates every destination, redirect and robots.txt request at connect time against private, loopback, link-local, CGNAT, multicast and metadata addresses.
-- Captured text is marked untrusted, anchor look-alikes are escaped, injection-style phrases are flagged and exports are inert.
-- Release gates in CI: a drift check between `uv.lock` and the hash-pinned `requirements-release.txt`, a `pip-audit` audit of the runtime pins with dated exceptions, a static skill scanner, and a byte comparison of fixed-clock packs across Windows, Linux and macOS on Python 3.11 to 3.13.
-- Pillow is no longer a project dependency, which resolves 43 development-only Dependabot alerts. The demo GIF renderer, `bench/render_gif.py`, declares `pillow==13.0.0` inline and runs with `uv run --script`.
-- pytest is updated to 9.0.3 for GHSA-6w46-j5rx-g56g.
-- Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
-
-### Changed
-
-- The repository is now `sumitjadhav1703/Evidence-Atlas`. Package metadata, plugin manifests and documentation use the new name.
-
-### Fixed
-
-- Windows packs no longer carry a spurious `parse_recovery` diagnostic for valid HTML5 pages. The lxml Windows wheel bundles libxml2 2.11, which reports elements such as `main` and `article` as unknown tags.
-
 ### Known limitations
 
 - Authenticated research sessions in Claude Code and Codex, a Kiro Power import and PowerShell launcher execution outside CI are untested. Cursor, Gemini CLI, Copilot CLI and OpenCode follow their documented skill folders but have not been run with these skills.
-- PDF input, keyless discovery, JavaScript rendering and an MCP server are not part of this release.
+- PDF input, keyless discovery and JavaScript rendering are not part of this release.
 - `uv tool install` resolves transitive dependencies at install time and is not hash-verified. The hash-verified route installs `requirements-release.txt` with `--require-hashes` before the wheel.
 - The skill scanner is a static line checker. A clean scan does not prove a skill is safe. Its documented gaps are listed in `docs/evidence/M4.md`.
 - Benchmark numbers come from synthetic pages on one macOS arm64 machine.
+
+[Unreleased]: https://github.com/sumitjadhav1703/Evidence-Atlas/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/sumitjadhav1703/Evidence-Atlas/releases/tag/v0.1.0

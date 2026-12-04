@@ -39,6 +39,7 @@
 | [bughunt-capture.md](bughunt-capture.md) | Bug hunt 2026-12 group G5, HTML capture fixes A1, A2, A3 and A8. | Branched from `e02b733` | Historical |
 | [bughunt-check.md](bughunt-check.md) | Bug hunt B1–B6: citation checks mask only parsed literals, read every visible quotation mark, match at word boundaries, keep superscripts distinct (parser version 3) and strip container prefixes. | Branched from `e02b733` | Historical |
 | [bughunt-check.md](bughunt-check.md) | Bug hunt B1–B6 and review round 1: citation checks mask only parsed literals and end HTML constructs where browsers do, read entity, fullwidth, guillemet, corner-bracket and escaped quotation marks, match at word boundaries in spaced scripts, keep superscripts distinct (parser version 3) and strip container prefixes. | Branched from `e02b733` | Historical |
+| [release-prep.md](release-prep.md) | Release prep before 0.1.0: Python 3.14 support, 0.1.0 changelog, local-state guards, the determinism gate (audit A1-3) and CodeQL alerts #1 and #2. | Branched from `93faf33` | Historical |
 
 PR numbers for the wave notes come from the merge commits on `main` (`git log --oneline`). Progress across the audit is summarized in [docs/todo.md](../todo.md).
 

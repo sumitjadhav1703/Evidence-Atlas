@@ -4,7 +4,7 @@ This page explains how to set up a checkout, run the checks and find your way ar
 
 ## Local setup
 
-- **Python.** `pyproject.toml` sets `requires-python = ">=3.11,<3.14"`, and `.python-version` pins 3.13 for local work. CI tests 3.11, 3.12 and 3.13.
+- **Python.** `pyproject.toml` sets `requires-python = ">=3.11,<3.15"`, and `.python-version` pins 3.13 for local work. CI tests 3.11, 3.12, 3.13 and 3.14.
 - **uv.** All commands go through `uv` with the committed `uv.lock`. CI pins uv `0.12.5` in `.github/workflows/ci.yml`.
 - **Install.** Follow [CONTRIBUTING.md, Setting up](../CONTRIBUTING.md#setting-up): `uv sync --locked`, then `uv run --locked eatlas --version`.
 - **Dependency groups** (`[dependency-groups]` in `pyproject.toml`): `dev` (pytest, ruff, jsonschema, pyyaml, hatchling) is installed by default. `audit` (pip-audit), `bench` (tiktoken) and `release` (twine) are installed only when a command asks for them with `--group` or `--only-group`. None of them is part of the wheel or `requirements-release.txt`.
@@ -23,7 +23,7 @@ The commands themselves are defined in [AGENTS.md](../AGENTS.md#commands) and [d
 5. `uv run --locked pytest -q -W error tests/test_m2_collect.py`: end-to-end collection against the loopback HTTP fixture. Run it separately so its skips are counted separately ([docs/verification.md](verification.md)). Plain `uv run --locked pytest -q -W error`, as listed in AGENTS.md, runs gates 4 and 5 together.
 6. `python3 tools/check_release_lock.py`: `requirements-release.txt` equals the `uv.lock` export. When a runtime dependency changes, re-export it with the command in [AGENTS.md](../AGENTS.md#commands).
 7. `python3 tools/skill_scan.py --format text`: the static scan of skills, launchers and plugin manifests ([security model](security-model.md#malicious-skill-or-plugin-content)).
-8. `python3 tools/determinism_manifest.py --out determinism.json`: hashes of fixed-clock packs, used to compare bytes across OS lanes.
+8. `uv run --locked python tools/determinism_manifest.py --out determinism.json`: hashes of fixed-clock packs, used to compare bytes across OS lanes.
 9. `uv build --out-dir dist && python3 tools/check_artifacts.py dist`: the wheel and sdist contain exactly the expected files.
 10. `claude plugin validate .`: the Claude Code marketplace and plugin manifests are valid. Needs Claude Code installed; the known `ICON_MISSING` warning is tracked in [docs/dev/TODO.md](dev/TODO.md).
 11. The dependency audit: `pip-audit` over `requirements-release.txt` with a fresh cache, then `tools/audit_report.py` to interpret the JSON. The exact two commands are in [AGENTS.md](../AGENTS.md#commands).
@@ -72,7 +72,7 @@ The prefix gives the milestone or audit wave that added the module.
 | m7 audit wave 5.1 | `test_m7_skill_scan.py` | Skill scanner bypasses and false positives (H16, H17, H18, M24, L12). |
 | m7 audit wave 5.1 | `test_m7_tools.py` | Release tool robustness (H14, M25, M26, L13–L16). |
 | m7 audit wave 5.1 | `test_m7_versioning.py` | Tools and tests derive the version instead of hardcoding it (H14, M28). |
-| m7 audit wave 5.1 | `test_m7_workflows.py` | CI and Dependabot properties: no expression interpolation, pinned uv, hash-locked builds, 12 lanes. |
+| m7 audit wave 5.1 | `test_m7_workflows.py` | CI and Dependabot properties: no expression interpolation, pinned uv, hash-locked builds, 16 lanes. |
 | m8 self-heal | `test_m8_selfheal.py` | Audit task 2.2: doctor manifest rebuild, quarantine, pack hygiene, storage links and junctions, directory fsync. |
 | m9 bench audit | `test_m9_bench_audit.py` | Audit task 5.2: benchmark harness regressions (H19, L17, M28) with no network beyond loopback. |
 | m10 paging | `test_m10_paging.py` | Audit task 3.1: page escaping across boundaries (H10), separators and table order (M11), the paging cache and linear fitting, and characterization against the previous output. |

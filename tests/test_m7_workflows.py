@@ -67,7 +67,7 @@ def test_ruff_runs_once_and_not_in_every_test_lane(ci):
     assert "ruff format --check" in runs(job)
 
 
-def test_the_twelve_test_lanes_are_unchanged(ci):
+def test_the_sixteen_test_lanes_are_unchanged(ci):
     matrix = ci["jobs"]["test"]["strategy"]["matrix"]
     assert matrix["os"] == [
         "ubuntu-latest",
@@ -75,8 +75,10 @@ def test_the_twelve_test_lanes_are_unchanged(ci):
         "macos-latest",
         "macos-15-intel",
     ]
-    assert matrix["python"] == ["3.11", "3.12", "3.13"]
+    assert matrix["python"] == ["3.11", "3.12", "3.13", "3.14"]
     assert ci["jobs"]["test"]["strategy"]["fail-fast"] is False
+    # Every lane uploads one determinism manifest, and the compare job expects all of them.
+    assert "--expect 16" in runs(ci["jobs"]["determinism-compare"])
 
 
 def test_install_smoke_resolves_the_wheel_by_pattern(ci):

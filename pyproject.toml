@@ -7,7 +7,7 @@ name = "evidence-atlas"
 version = "0.1.0"
 description = "Capture source evidence and verify citations in agent-written reports."
 readme = "README.md"
-requires-python = ">=3.11,<3.14"
+requires-python = ">=3.11,<3.15"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Sumit Jadhav" }]
@@ -33,6 +33,7 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Scientific/Engineering :: Information Analysis",
     "Topic :: Text Processing",
 ]
@@ -55,6 +56,8 @@ dependencies = [
 Homepage = "https://github.com/sumitjadhav1703/Evidence-Atlas"
 Issues = "https://github.com/sumitjadhav1703/Evidence-Atlas/issues"
 Source = "https://github.com/sumitjadhav1703/Evidence-Atlas"
+Changelog = "https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/CHANGELOG.md"
+Documentation = "https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/README.md"
 
 [project.scripts]
 eatlas = "evidence_atlas.cli:main"

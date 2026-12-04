@@ -11,7 +11,7 @@ Some agents connect to tools only through MCP servers. Evidence Atlas reaches ag
 Constraints from the code on this branch:
 
 - Runtime dependencies must equal the package's direct third-party imports (`tests/test_distribution_metadata.py::test_runtime_dependencies_are_exactly_the_direct_imports`). Every runtime dependency is hash-pinned in `requirements-release.txt` and audited with `pip-audit` (see [AGENTS.md](../../AGENTS.md)). An MCP SDK would add a dependency and its transitive packages to that list.
-- The supported Python range is 3.11 to 3.13 (`requires-python` in `pyproject.toml`). Its standard library has `json`, `asyncio` and `sys` streams, which cover JSON-RPC message handling over standard input and output.
+- The supported Python range is 3.11 to 3.14 (`requires-python` in `pyproject.toml`). Its standard library has `json`, `asyncio` and `sys` streams, which cover JSON-RPC message handling over standard input and output.
 - The CLI's commands are thin wrappers over plain functions that return models, dicts or strings: `capture.capture_source`, `crawl.collect`, `paging.read_page`, `check.verify_report`, `check.find_anchors`, `render.evidence_markdown`, `doctor.diagnose`. A server can call them without new business logic.
 - Captured text is untrusted (`untrusted: true` in `MANIFEST.json`, `Evidence` and `read_page` results).
 
