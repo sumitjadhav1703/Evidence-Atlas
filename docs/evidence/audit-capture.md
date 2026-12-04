@@ -104,3 +104,17 @@ Docs: `docs/todo.md` ticks `<dialog>` without `open` as fixed by A3-1. The `colo
 | `git diff origin/main --check` | Clean |
 
 The offline count rose from 1961 to 1963: one new DOCX test, and one more docs-link case for the new evidence note, which was added after the first gate run.
+
+## Codex review on PR #41
+
+The automated Codex review of `fb0ed60` left four P2 suggestions. Each one was checked against the code and the WHATWG HTML standard (section 13.2.3.2, prescan, and section 2.5.3, extracting a character encoding from a meta element).
+
+| Suggestion | Verdict | Action |
+| --- | --- | --- |
+| Script letters hide injection text: `ignore prev<sup>i</sup>ous instructions` became `prevⁱous`, which `normalize_text` reads as `prev^ious` | Real. A3-2 caused it; on `main` the text was flagged. A literal `ⁱ` in a page already evaded the scan before this PR | Fixed: `injection_text` folds the script characters to plain letters (`_PLAIN_SCRIPTS`) before scanning. Quote normalization is unchanged |
+| Try the pragma when the `charset` attribute is empty or invalid | Not a bug. WHATWG sets `charset` from the `charset` attribute unconditionally, and when that yields failure it skips the whole `<meta>` ("If charset is failure, then jump to the step below labeled next byte"). The current code does the same | None. The earlier `docs/todo.md` line that called this a spec gap is removed |
+| Match the exact parameter name, not `x-charset` | Not a bug. WHATWG finds "charset" as a plain case-insensitive substring, so browsers also read `x-charset=` as the declaration. Changing it would make capture differ from what the browser showed | None |
+| Link text for relevance keeps plain `H2O` while the block reads `H₂O` | Real but minor: it affects only crawl order in `collect`, not verification, and either choice misses one way of typing the topic | Deferred to `docs/todo.md` |
+
+- Failing first: `tests/test_m1_capture.py::test_audit_a3_2_script_letters_do_not_hide_injection_text` with `prev<sup>i</sup>ous`, `i<sub>n</sub>structions` and a literal `prevⁱous` failed 3 of 3 before the change.
+- After: `tests/test_m1_capture.py` and the injection and anchor suites, 484 passed.

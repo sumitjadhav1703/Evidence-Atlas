@@ -162,7 +162,8 @@ A read-only audit before the 0.1.0 release ([docs/dev/bugfix-workflow.md](dev/bu
 
 - [ ] **A3-5, capture:** `<select>` options and ruby annotations are joined to the neighbouring text with no separator. `<option>Low dose</option><option>High dose</option>` becomes `Low doseHigh dose`, so a correct quote of `Low dose` is not found.
 - [ ] **A3-7, `INDEX.md`:** "Read in order" sorts by relevance score. Seeds always score 0, so the seed pages the user approved come last, and sources with no text (`network_error`, `blocked`) are listed too.
-- [ ] **Capture:** a footnote marker now reads as a Unicode superscript (`sharply[³]`), so a quote that copies it as `[3]` fails. Document this. When a `<meta>` has both an empty or invalid `charset` attribute and a charset pragma, WHATWG uses the pragma but capture ignores it. A `<title>` inside `<math>` is flagged hidden with no test for it.
+- [ ] **Capture:** a footnote marker now reads as a Unicode superscript (`sharply[³]`), so a quote that copies it as `[3]` fails. Document this. A `<title>` inside `<math>` is flagged hidden with no test for it.
+- [ ] **Link text relevance:** block text writes `<sup>`/`<sub>` as Unicode script characters, but the link text that `collect` scores for relevance is still plain (`H2O` where the block reads `H₂O`). This affects only crawl order, not verification (Codex review on #41).
 - [ ] **MCP `out`:** `%USERPROFILE%\AppData\LocalLow` is not refused. `resume` can still write into a pack the user already placed inside a dot folder.
 - [ ] **Setup:** an install whose launcher bytes are unchanged keeps mode 0600, because `doctor` compares bytes only, so upgraded users get the 0700 launcher mode only when the file changes.
 - [ ] **Output escaping:** `render.CONTROL_CHARACTERS` leaves out U+200E, U+200F and U+061C. The human output of `capture`, `collect` and `export` still prints paths unescaped.
