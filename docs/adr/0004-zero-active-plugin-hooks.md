@@ -4,7 +4,7 @@
 
 ## Context
 
-Evidence Atlas ships one plugin folder, the repository root (since the root layout change of 2026-12, modeled on `obra/superpowers`; it was `plugins/evidence-atlas/` before), with four manifests: `plugin.json` (Agent Plugins), `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json` and `.antigravity-plugin/plugin.json`. Three marketplace catalogs point at it: `.claude-plugin/marketplace.json`, `.agents/plugins/marketplace.json` and `.cursor-plugin/marketplace.json`.
+Evidence Atlas ships one plugin folder, the repository root (since the root layout change of 2026-12, modeled on `obra/superpowers`; it was `plugins/evidence-atlas/` before), with five manifests: `plugin.json` (Agent Plugins), `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `.antigravity-plugin/plugin.json` and, since 2026-12-05, `gemini-extension.json` for Gemini CLI and Qwen Code. A Gemini extension's `contextFileName` would load a context file into every session, so it counts as an active key. Three marketplace catalogs point at it: `.claude-plugin/marketplace.json`, `.agents/plugins/marketplace.json` and `.cursor-plugin/marketplace.json`.
 
 Agent plugin systems can do more than add skills. A plugin can declare hooks, MCP servers, commands, sub-agents, LSP servers or rules. A Claude Code plugin, for example, can ship `hooks/hooks.json` with a `SessionStart` hook that runs a shell command every time a session starts, before the user asks for anything. Such a command runs with the user's permissions, can reach the network, and changes with every plugin update.
 
