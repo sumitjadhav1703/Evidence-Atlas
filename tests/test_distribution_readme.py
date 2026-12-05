@@ -377,6 +377,7 @@ def test_no_unmeasured_speed_claim():
     lowered = README.lower()
     for claim in ("30 seconds", "30-second", "60 seconds", "60-second", "a minute"):
         assert claim not in lowered, claim
+    assert not re.search(r"\b\d+ (second|minute)s?\b", lowered)
     for word in ("blazing", "lightning", "instant"):
         assert word not in lowered, word
 
@@ -390,7 +391,7 @@ def test_links_work_on_the_pypi_page():
 
 def test_absolute_repository_links_point_at_real_paths():
     base = "https://github.com/sumitjadhav1703/Evidence-Atlas/"
-    paths = re.findall(re.escape(base) + r"(?:blob|tree)/main/([^)#\s`]+)", README)
+    paths = re.findall(re.escape(base) + r'(?:blob|tree)/main/([^)#\s`"]+)', README)
     assert paths
     missing = [path for path in paths if not (ROOT / path).exists()]
     assert missing == []

@@ -7,13 +7,27 @@
 
 <p align="center"><strong>Spellcheck for made-up quotes.</strong></p>
 
-AI research agents invent quotes and citations. Evidence Atlas captures each source into anchored blocks and checks every double-quoted phrase in a report against the block it cites, so `eatlas check` fails with exit code 4 when the words are not in the source.
+<div align="center">
 
 [![CI](https://github.com/sumitjadhav1703/Evidence-Atlas/actions/workflows/ci.yml/badge.svg)](https://github.com/sumitjadhav1703/Evidence-Atlas/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/LICENSE) [![PyPI](https://img.shields.io/pypi/v/evidence-atlas.svg)](https://pypi.org/project/evidence-atlas/) [![Python versions](https://img.shields.io/pypi/pyversions/evidence-atlas.svg)](https://pypi.org/project/evidence-atlas/)
 
-<img alt="Terminal recording. The source note says the team counted 12 herons. A report that quotes &quot;counted 15 herons at dawn&quot; fails eatlas check with quote_mismatch and exit code 4. After the report is changed to 12, the check prints verified and exits 0." src="https://raw.githubusercontent.com/sumitjadhav1703/Evidence-Atlas/main/docs/assets/hero.gif">
+</div>
 
-*Real `eatlas` output, recorded by [VHS](https://github.com/charmbracelet/vhs) from [a committed tape](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/assets/tapes/hero.tape). The heron count is the only thing made up, on purpose. [Plain-text transcript](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/assets/demo-transcript.txt).*
+AI research agents invent quotes and citations. Evidence Atlas captures each source into anchored blocks and checks every double-quoted phrase in a report against the block it cites, so `eatlas check` fails with exit code 4 when the words are not in the source.
+
+<p align="center">
+  <img alt="Terminal recording. The source note says the team counted 12 herons. A report that quotes &quot;counted 15 herons at dawn&quot; fails eatlas check with quote_mismatch and exit code 4. After the report is changed to 12, the check prints verified and exits 0." src="https://raw.githubusercontent.com/sumitjadhav1703/Evidence-Atlas/main/docs/assets/hero.gif" width="880">
+</p>
+
+<p align="center"><sub>Real <code>eatlas</code> output, recorded by <a href="https://github.com/charmbracelet/vhs">VHS</a> from <a href="https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/assets/tapes/hero.tape">a committed tape</a>. The heron count is the only thing made up, on purpose. <a href="https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/assets/demo-transcript.txt">Plain-text transcript</a>.</sub></p>
+
+<table>
+<tr>
+<td width="33%" valign="top"><h3>🎯 Strict</h3><p>Every quoted phrase must appear in the block it cites. One missing quote makes the check exit with code <code>4</code>.</p></td>
+<td width="33%" valign="top"><h3>🔒 Local</h3><p>No AI model calls and no telemetry. Only capturing a URL and <code>collect</code> use the network.</p></td>
+<td width="33%" valign="top"><h3>🤖 Agent-ready</h3><p>Two skills, plugins for the main coding agents, and an opt-in MCP server.</p></td>
+</tr>
+</table>
 
 ```text
 uv tool install evidence-atlas
@@ -28,11 +42,11 @@ A research agent can write a clean report with a confident quote, a bracketed so
 
 Evidence Atlas gives the agent a deterministic test to run before you read anything: the same report and the same evidence pack always give the same result.
 
-| What it does | What it does not do |
+| ✓ What it does | ✗ What it does not do |
 | --- | --- |
-| Checks that quoted words are really in the source | Judge whether the claim around the quote is true |
-| Runs locally, with the same result every time | Make model or provider calls |
-| Works offline after capture | Send telemetry |
+| ✓ Checks that quoted words are really in the source | ✗ Judge whether the claim around the quote is true |
+| ✓ Runs locally, with the same result every time | ✗ Make model or provider calls |
+| ✓ Works offline after capture | ✗ Send telemetry |
 
 See [Limitations](#limitations) for the details.
 
@@ -222,3 +236,7 @@ Read [CONTRIBUTING.md](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/ma
 ## License
 
 MIT. See [LICENSE](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/LICENSE).
+
+---
+
+<p align="center"><sub><a href="https://pypi.org/project/evidence-atlas/">PyPI</a> · <a href="https://github.com/sumitjadhav1703/Evidence-Atlas/releases">Releases</a> · <a href="https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/CHANGELOG.md">Changelog</a> · <a href="https://github.com/sumitjadhav1703/Evidence-Atlas/issues">Issues</a> · <a href="https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/SECURITY.md">Security</a></sub></p>
