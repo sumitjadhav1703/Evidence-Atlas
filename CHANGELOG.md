@@ -4,8 +4,15 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- `gemini-extension.json` at the repository root, so Gemini CLI and Qwen Code install Evidence Atlas as an extension.
+- `eatlas setup` also fills `~/.hermes/skills`, `~/.letta/skills` and `~/.qoder/skills` when it finds Hermes Agent, Letta Code or Qoder, and detects the `grok` and `agy` commands.
+- `docs/agents.md` covers OpenClaw, Hermes Agent, Qwen Code, Mistral Vibe, Letta Code and Qoder, and lists nine more agents that read `~/.agents/skills`.
+
 ### Changed
 
+- Agent statuses re-checked on 2026-12-05 with host checks in disposable profiles. GitHub Copilot CLI, Factory Droid, Goose, Gemini CLI, OpenClaw, Hermes Agent, Qwen Code, OpenCode and Amp now have tested installs. Cursor is listed as Grok Build, and Antigravity CLI installs from the GitHub URL.
 - README: PyPI version and Python versions badges, a centered demo with three highlight cards, check and cross marks on the "what it does" table, and a link footer.
 
 ## [0.1.0] - 2026-12-03

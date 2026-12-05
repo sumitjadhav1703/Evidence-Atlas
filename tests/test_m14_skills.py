@@ -325,7 +325,7 @@ def test_roadmap_counts_match_setup_and_the_agents_page():
 
     roadmap = (ROOT / "docs" / "roadmap.md").read_text(encoding="utf-8")
     agents = (ROOT / "docs" / "agents.md").read_text(encoding="utf-8")
-    words = {8: "eight", 13: "13"}
+    words = {11: "11", 20: "20"}
     assert f"writes both skills to {words[len(_AGENT_ROOTS)]} agent folders" in roadmap
     sections = [line for line in agents.splitlines() if line.startswith("## ")]
     hosts = [

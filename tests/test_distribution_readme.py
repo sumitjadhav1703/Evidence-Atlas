@@ -30,39 +30,60 @@ AGENTS_DOC_PATH = ROOT / "docs" / "agents.md"
 AGENTS_DOC = (
     AGENTS_DOC_PATH.read_text(encoding="utf-8") if AGENTS_DOC_PATH.exists() else ""
 )
-HOSTS_PATH = ROOT / "docs" / "evidence" / "agent-plugins.md"
+# The latest host-check run; every "Tested" cell must have a PASS row in it.
+HOSTS_PATH = ROOT / "docs" / "evidence" / "agent-compat.md"
 HOSTS = HOSTS_PATH.read_text(encoding="utf-8") if HOSTS_PATH.exists() else ""
 HARNESSES = (
     "Claude Code",
     "Codex",
-    "Cursor",
-    "Antigravity CLI (formerly Gemini CLI)",
     "GitHub Copilot CLI",
+    "Gemini CLI",
+    "Antigravity CLI",
+    "Goose",
+    "OpenClaw",
+    "Hermes Agent",
+    "Qwen Code",
+    "Factory Droid",
     "OpenCode",
+    "Amp",
+    "Grok Build (formerly Cursor)",
     "Kiro",
     "Windsurf (Devin Desktop)",
-    "Goose",
-    "Amp",
+    "Mistral Vibe",
     "Cline",
+    "Letta Code",
+    "Qoder",
     "Roo Code",
-    "Factory Droid",
 )
 SETUP_NAMES = {
     "claude": "Claude Code",
     "codex": "Codex",
-    "cursor": "Cursor",
-    "gemini": "Antigravity CLI (formerly Gemini CLI)",
+    "cursor": "Grok Build (formerly Cursor)",
+    "gemini": "Gemini CLI",
     "copilot": "GitHub Copilot CLI",
     "opencode": "OpenCode",
     "kiro": "Kiro",
     "cline": "Cline",
+    "hermes": "Hermes Agent",
+    "letta": "Letta Code",
+    "qoder": "Qoder",
 }
 # Folder each harness reads from setup: its own, or the shared ~/.agents/skills.
 FOLDERS = {SETUP_NAMES[key]: folder.as_posix() for key, _, _, folder in _AGENT_ROOTS}
 FOLDERS |= {
-    name: ".agents/skills" for name in ("Windsurf (Devin Desktop)", "Goose", "Amp")
+    name: ".agents/skills"
+    for name in (
+        "Windsurf (Devin Desktop)",
+        "Goose",
+        "Amp",
+        "Factory Droid",
+        "OpenClaw",
+        "Qwen Code",
+        "Mistral Vibe",
+    )
 }
-FOLDERS["Factory Droid"] = ".agents/skills"
+# Antigravity CLI reads the folder setup writes for Gemini CLI.
+FOLDERS["Antigravity CLI"] = ".gemini/skills"
 STATUSES = ("Tested", "Documented, untested", "Not supported")
 STATUS = re.compile(
     r"Skills: (Tested|Documented, untested|Not supported)\. "
@@ -72,7 +93,10 @@ STATUS = re.compile(
 PLUGIN_REMOVAL = {
     "Claude Code": "/plugin uninstall evidence-atlas@evidence-atlas",
     "Codex": "codex plugin remove evidence-atlas@evidence-atlas",
-    "Antigravity CLI (formerly Gemini CLI)": "agy plugin uninstall evidence-atlas",
+    "Antigravity CLI": "agy plugin uninstall evidence-atlas",
+    "Gemini CLI": "gemini extensions uninstall evidence-atlas",
+    "OpenClaw": "openclaw plugins uninstall evidence-atlas",
+    "Qwen Code": "qwen extensions uninstall evidence-atlas",
     "GitHub Copilot CLI": "copilot plugin uninstall evidence-atlas",
     "Kiro": "/powers uninstall evidence-atlas",
     "Windsurf (Devin Desktop)": "devin plugins remove evidence-atlas",
@@ -245,7 +269,8 @@ def table_rows(text: str) -> list[list[str]]:
 
 
 def agent_rows() -> dict[str, dict[str, str]]:
-    header, *rows = table_rows(section("Supported agents", AGENTS_DOC))
+    supported = section("Supported agents", AGENTS_DOC).split("\n### ", 1)[0]
+    header, *rows = table_rows(supported)
     assert header == ["Harness", "Skill install", "Plugin install", "Status"]
     found = {}
     for harness, skills, plugin, status in rows:
@@ -280,7 +305,7 @@ def test_not_supported_cells_give_a_reason():
 
 # Short names in the README table for the docs/agents.md harness names.
 README_NAMES = {
-    "Antigravity CLI": "Antigravity CLI (formerly Gemini CLI)",
+    "Grok Build": "Grok Build (formerly Cursor)",
     "Windsurf": "Windsurf (Devin Desktop)",
 }
 
@@ -303,11 +328,6 @@ def test_works_with_table_copies_the_status_from_docs_agents():
         assert rows[name]["Plugin"] == rows[name]["Skills"] == "Not supported", name
 
 
-# Their plugin PASS rows predate the root plugin layout and were not re-run
-# (docs/evidence/root-plugin-layout.md), so docs/agents.md lists them untested.
-NESTED_LAYOUT_ONLY = {("GitHub Copilot CLI", "Plugin"), ("Factory Droid", "Plugin")}
-
-
 def test_every_tested_cell_has_a_recorded_passing_host_check():
     checks = HOSTS.split("\n## Host checks\n", 1)[1].split("\n## ", 1)[0]
     rows = table_rows(checks)
@@ -319,9 +339,9 @@ def test_every_tested_cell_has_a_recorded_passing_host_check():
             if row[kind] == "Tested":
                 tested += 1
                 assert recorded and all(r[-1] == "PASS" for r in recorded), (name, kind)
-            elif (name, kind) not in NESTED_LAYOUT_ONLY:
+            else:
                 assert not any(r[-1] == "PASS" for r in recorded), (name, kind)
-    assert tested >= 4
+    assert tested >= 16
 
 
 def agents_section(name: str) -> str:

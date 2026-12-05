@@ -6,10 +6,10 @@ This page lists work beyond what `main` does today. Nothing here is current beha
 
 The v0.1 line has the offline-first `eatlas` CLI, the `evidence-atlas` and `eatlas-research` skills, and two ways to install the skills:
 
-- `eatlas setup` writes both skills to eight agent folders when it finds the agent (`_AGENT_ROOTS` in `src/evidence_atlas/setup.py`: Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot CLI, OpenCode, Kiro and Cline), and always to `~/.claude/skills` and `~/.agents/skills`. Windsurf, Goose, Amp and Factory Droid read the shared `~/.agents/skills` folder.
+- `eatlas setup` writes both skills to 11 agent folders when it finds the agent (`_AGENT_ROOTS` in `src/evidence_atlas/setup.py`: Claude Code, Codex, Cursor (now Grok Build), Gemini CLI and Antigravity CLI, GitHub Copilot CLI, OpenCode, Kiro, Cline, Hermes Agent, Letta Code and Qoder), and always to `~/.claude/skills` and `~/.agents/skills`. Windsurf, Goose, Amp, Factory Droid, OpenClaw, Qwen Code and the other agents in [docs/agents.md](agents.md) read the shared `~/.agents/skills` folder.
 - Plugin manifests at the repository root and the marketplace files in `.claude-plugin/`, `.agents/` and `.cursor-plugin/` wrap the same skills folder.
 
-[docs/agents.md](agents.md) gives the per-agent steps for all 13 agents it covers, and the README table records which installs were tested. Release history and unreleased changes are in [CHANGELOG.md](../CHANGELOG.md).
+[docs/agents.md](agents.md) gives the per-agent steps for all 20 agents it covers, and the README table records which installs were tested. Release history and unreleased changes are in [CHANGELOG.md](../CHANGELOG.md).
 
 ## More agents
 
