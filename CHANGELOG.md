@@ -4,6 +4,10 @@ All notable changes to Evidence Atlas are recorded here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- README: PyPI version and Python versions badges, a centered demo with three highlight cards, check and cross marks on the "what it does" table, and a link footer.
+
 ## [0.1.0] - 2026-12-03
 
 ### Added
