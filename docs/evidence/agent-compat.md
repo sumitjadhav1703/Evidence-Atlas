@@ -34,6 +34,7 @@ Every agent CLI that was not already on this Mac went into a temporary folder. E
 - npm installs ran with `--ignore-scripts`.
 - The OpenCode and Amp entry points need a postinstall step that only links the platform binary. That step was read, and the binary was linked by hand instead.
 - OpenClaw ran without its postinstall script.
+- One early Hermes run did not get the temporary home and created a default `~/.hermes` state folder in the real home, with an empty `skills/` folder. It was found during cleanup and moved to the Trash. No skill folder in the real home changed.
 - Hermes publishes no release files, so the tag commit stands in for a checksum. Installing the package from git without its lock file failed on conflicting `pillow` pins.
 
 ## Code changes
