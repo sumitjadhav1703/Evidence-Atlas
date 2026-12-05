@@ -6,7 +6,7 @@ calls. Every finding has severity "high" and fails the gate.
 Usage: python tools/skill_scan.py [PATH ...] [--installed] [--format json|text]
 
 With no PATH the scan covers skills/, the plugin manifests (plugin.json,
-.claude-plugin, .codex-plugin, .antigravity-plugin) and the marketplaces in
+.claude-plugin, .codex-plugin, .antigravity-plugin, gemini-extension.json) and the marketplaces in
 .agents and .cursor-plugin, never the whole repository. `--installed` adds the skill bundle shipped inside the installed
 evidence_atlas package.
 
@@ -36,6 +36,7 @@ DEFAULT_ROOTS = (
     ROOT / ".claude-plugin",
     ROOT / ".codex-plugin",
     ROOT / ".antigravity-plugin",
+    ROOT / "gemini-extension.json",
     ROOT / ".agents",
     ROOT / ".cursor-plugin",
 )

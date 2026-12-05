@@ -17,31 +17,52 @@ Use one way per agent. With both, the agent lists each skill twice. The copies a
 
 To update the skills from setup, run `uv tool upgrade evidence-atlas` and then `eatlas setup --yes`. Each section below gives the agent's own plugin update command.
 
-Each agent's documentation was checked on 2026-11-29. "Tested" in the [table below](#supported-agents) means the check was run in a disposable profile. The commands and results are in [docs/evidence/agent-plugins.md](evidence/agent-plugins.md).
+Each agent's documentation was checked on 2026-12-05. "Tested" in the [table below](#supported-agents) means the check was run in a disposable profile. The commands and results are in [docs/evidence/agent-compat.md](evidence/agent-compat.md), and the earlier runs in [docs/evidence/agent-plugins.md](evidence/agent-plugins.md).
 
 ## Supported agents
 
-"Skill install" is `eatlas setup --yes`, which writes both skills to the folder shown. Setup fills the agent folders it finds in your home folder, and always `~/.claude/skills` and `~/.agents/skills`. "Plugin install" uses the agent's own plugin system. Use one or the other for each agent, or the agent lists each skill twice.
+"Skill install" is `eatlas setup --yes`, which writes both skills to the folder shown. Setup fills the agent folders it finds in your home folder, and always `~/.claude/skills` and `~/.agents/skills`. "Plugin install" uses the agent's own plugin or extension system. Use one or the other for each agent, or the agent may list each skill twice.
 
-"Tested" means the install was run in a disposable profile and the agent listed both skills. The commands and results are in [docs/evidence/agent-plugins.md](evidence/agent-plugins.md). No model session was run in any agent. "Documented, untested" means the files are where the agent's documentation says it reads them, but the agent was not run.
+"Tested" means the install was run in a disposable profile and the agent listed both skills. For a skill install it also means each skill was listed once, even though setup writes both `~/.claude/skills` and `~/.agents/skills`. No model session was run in any agent. "Documented, untested" means the files are where the agent's documentation says it reads them, but the agent was not run.
 
 | Harness | Skill install | Plugin install | Status |
 | --- | --- | --- | --- |
 | Claude Code | `~/.claude/skills` | `/plugin marketplace add sumitjadhav1703/Evidence-Atlas`, then `/plugin install evidence-atlas@evidence-atlas` | Skills: Documented, untested. Plugin: Tested. |
 | Codex | `~/.agents/skills` | `codex plugin marketplace add sumitjadhav1703/Evidence-Atlas`, then `codex plugin add evidence-atlas@evidence-atlas` | Skills: Documented, untested. Plugin: Tested. |
-| Cursor | `~/.cursor/skills` | In Customize, import `https://github.com/sumitjadhav1703/Evidence-Atlas` with From GitHub Repository, then install `evidence-atlas` | Skills: Documented, untested. Plugin: Documented, untested. |
-| Antigravity CLI (formerly Gemini CLI) | `~/.gemini/skills` and `~/.agents/skills` | From a clone, `agy plugin install ./Evidence-Atlas`, or `agy plugin import claude` after the Claude Code plugin | Skills: Documented, untested. Plugin: Tested. |
-| GitHub Copilot CLI | `~/.copilot/skills` | `copilot plugin marketplace add sumitjadhav1703/Evidence-Atlas`, then `copilot plugin install evidence-atlas@evidence-atlas` | Skills: Tested. Plugin: Documented, untested. |
-| OpenCode | `~/.config/opencode/skills` | Not supported: OpenCode plugins are JavaScript or TypeScript code packages, and its docs describe no way to ship skills in one. | Skills: Documented, untested. Plugin: Not supported. |
-| Kiro | `~/.kiro/skills` | In the Powers panel, import the power from `https://github.com/sumitjadhav1703/Evidence-Atlas` | Skills: Documented, untested. Plugin: Documented, untested. |
+| GitHub Copilot CLI | `~/.copilot/skills` | `copilot plugin marketplace add sumitjadhav1703/Evidence-Atlas`, then `copilot plugin install evidence-atlas@evidence-atlas` | Skills: Tested. Plugin: Tested. |
+| Gemini CLI | `~/.gemini/skills` and `~/.agents/skills` | `gemini extensions install https://github.com/sumitjadhav1703/Evidence-Atlas`, or from a clone, `gemini extensions install ./Evidence-Atlas` | Skills: Tested. Plugin: Tested. |
+| Antigravity CLI | `~/.gemini/skills` | `agy plugin install https://github.com/sumitjadhav1703/Evidence-Atlas` | Skills: Documented, untested. Plugin: Tested. |
+| Goose | `~/.agents/skills` | `goose plugin install https://github.com/sumitjadhav1703/Evidence-Atlas.git` | Skills: Tested. Plugin: Tested. |
+| OpenClaw | `~/.agents/skills` | `openclaw plugins install evidence-atlas --marketplace sumitjadhav1703/Evidence-Atlas --force --accept-capabilities` | Skills: Tested. Plugin: Tested. |
+| Hermes Agent | `~/.hermes/skills` | Not supported: Hermes plugins are Python packages that run code, and Evidence Atlas ships no code plugins. | Skills: Tested. Plugin: Not supported. |
+| Qwen Code | `~/.agents/skills` | `qwen extensions install https://github.com/sumitjadhav1703/Evidence-Atlas:evidence-atlas`, or from a clone, `qwen extensions install ./Evidence-Atlas:evidence-atlas` | Skills: Documented, untested. Plugin: Tested. |
+| Factory Droid | `~/.agents/skills` | `droid plugin marketplace add sumitjadhav1703/Evidence-Atlas`, then `droid plugin install evidence-atlas@Evidence-Atlas --scope user` | Skills: Documented, untested. Plugin: Tested. |
+| OpenCode | `~/.config/opencode/skills` | Not supported: OpenCode plugins add skills only through JavaScript or TypeScript code, and Evidence Atlas ships no code plugins. | Skills: Tested. Plugin: Not supported. |
+| Amp | `~/.agents/skills` | Not supported: Amp plugins add skills only through TypeScript or JavaScript code, and Evidence Atlas ships no code plugins. | Skills: Tested. Plugin: Not supported. |
+| Grok Build (formerly Cursor) | `~/.cursor/skills` and `~/.agents/skills` | An admin imports `https://github.com/sumitjadhav1703/Evidence-Atlas` as a team marketplace, then users install `evidence-atlas` | Skills: Documented, untested. Plugin: Documented, untested. |
+| Kiro | `~/.kiro/skills` | In the Powers panel, import the power from `https://github.com/sumitjadhav1703/Evidence-Atlas`, or `kiro-cli powers install ./Evidence-Atlas` from a clone | Skills: Documented, untested. Plugin: Documented, untested. |
 | Windsurf (Devin Desktop) | `~/.agents/skills` | `devin plugins install sumitjadhav1703/Evidence-Atlas` | Skills: Documented, untested. Plugin: Documented, untested. |
-| Goose | `~/.agents/skills` | Not supported: no Goose run has confirmed the root plugin yet, so use the skill install. | Skills: Tested. Plugin: Not supported. |
-| Amp | `~/.agents/skills` | Not supported: Amp plugins are TypeScript modules, and its one-command install takes a single file that cannot carry the skill folders. | Skills: Documented, untested. Plugin: Not supported. |
+| Mistral Vibe | `~/.agents/skills` | Copy a clone of the repository to `~/.vibe/plugins/evidence-atlas` | Skills: Documented, untested. Plugin: Documented, untested. |
 | Cline | `~/.cline/skills` | Not supported: Cline plugins are TypeScript modules that add tools and hooks to its CLI and SDK, not skills. | Skills: Documented, untested. Plugin: Not supported. |
+| Letta Code | `~/.letta/skills` | Not supported: Letta Code installs single skill folders and documents no plugin format. | Skills: Documented, untested. Plugin: Not supported. |
+| Qoder | `~/.qoder/skills` | Not supported: Qoder documents skill folders but no plugin format that carries skills. | Skills: Documented, untested. Plugin: Not supported. |
 | Roo Code | Not supported: the Roo Code extension was shut down, according to its documentation site. | Not supported: the Roo Code extension was shut down, according to its documentation site. | Skills: Not supported. Plugin: Not supported. |
-| Factory Droid | `~/.agents/skills` | `droid plugin marketplace add sumitjadhav1703/Evidence-Atlas`, then `droid plugin install evidence-atlas@Evidence-Atlas --scope user` | Skills: Documented, untested. Plugin: Documented, untested. |
 
-The GitHub Copilot CLI and Factory Droid plugin installs passed when the plugin lived in `plugins/evidence-atlas/` ([host checks](evidence/agent-plugins.md#host-checks)). Neither has been run since the plugin moved to the repository root, so both are listed as untested.
+### Other agents that read `~/.agents/skills`
+
+These agents read the shared `~/.agents/skills` folder, which `eatlas setup --yes` always fills, so they need nothing else. None was run. Update with `uv tool upgrade evidence-atlas`, then `eatlas setup --yes`, and remove with `eatlas uninstall --yes`.
+
+| Agent | Docs |
+| --- | --- |
+| Augment Auggie CLI | [Skills](https://docs.augmentcode.com/cli/skills) |
+| Charm Crush | [Skills](https://crush.charm.land/integrations/skills) |
+| JetBrains Junie | [Agent skills](https://junie.jetbrains.com/docs/agent-skills.html) |
+| Kilo Code | [Skills](https://kilo.ai/docs/customize/skills) |
+| Kimi Code CLI | [Skills](https://www.kimi.com/code/docs/en/kimi-code-cli/customization/skills.html) |
+| OpenHands | [Skills](https://docs.openhands.dev/overview/skills) |
+| pi coding agent | [Skills](https://docs.pi.dev/latest/skills) |
+| Warp | [Skills](https://docs.warp.dev/agents/capabilities/skills) |
+| Zed | [Skills](https://zed.dev/docs/ai/skills) |
 
 ## Claude Code
 
@@ -59,51 +80,103 @@ The GitHub Copilot CLI and Factory Droid plugin installs passed when the plugin 
 - **Remove:** `codex plugin remove evidence-atlas@evidence-atlas`, then `codex plugin marketplace remove evidence-atlas` to delete the cloned marketplace. For the setup copy, run `eatlas uninstall --yes`.
 - **Docs:** [Build skills](https://learn.chatgpt.com/docs/build-skills).
 
-## Cursor
-
-- **Install:** open **Customize**, import the repository `https://github.com/sumitjadhav1703/Evidence-Atlas` with **From GitHub Repository**, then select **Install** on `evidence-atlas` and choose user scope. Cursor reads the catalog from `.cursor-plugin/marketplace.json` and the plugin from the root `plugin.json`. Without the plugin, `eatlas setup --yes` writes the skills to `~/.cursor/skills` when a `~/.cursor` folder exists or `cursor` or `cursor-agent` is on `PATH`.
-- **Use:** type `/` in Agent chat and pick `evidence-atlas` or `eatlas-research`.
-- **Update:** refresh the imported repository in **Customize**.
-- **Remove:** uninstall the plugin in **Customize**. For the setup copy, run `eatlas uninstall --yes`.
-- **Docs:** [Plugins](https://cursor.com/docs/plugins) and [Agent Skills](https://cursor.com/docs/skills).
-
-## Antigravity CLI (formerly Gemini CLI)
-
-Google is replacing Gemini CLI with Antigravity CLI (`agy`), and Gemini extensions become Antigravity plugins.
-
-- **Install:** `agy plugin install` takes a local folder, so clone the repository first:
-
-  ```text
-  git clone https://github.com/sumitjadhav1703/Evidence-Atlas.git
-  agy plugin install ./Evidence-Atlas
-  ```
-
-  If the Claude Code plugin is already installed, `agy plugin import claude` copies it into Antigravity instead. Without the plugin, `eatlas setup --yes` writes the skills to `~/.agents/skills`, which Antigravity CLI reads from version 1.5.16, and to `~/.gemini/skills` for Gemini CLI.
-- **Use:** describe the task, type `/evidence-atlas` or `/eatlas-research`, or pick one of the plugin's three starter prompts.
-- **Update:** `git -C Evidence-Atlas pull`, then run `agy plugin install ./Evidence-Atlas` again. It replaces the installed copy.
-- **Remove:** `agy plugin uninstall evidence-atlas`. For the setup copy, run `eatlas uninstall --yes`.
-- **Gemini CLI:** Gemini CLI remains available on paid and enterprise plans. There is no Gemini extension, because the repository ships no `gemini-extension.json`. Use `eatlas setup --yes`, or `gemini skills install https://github.com/sumitjadhav1703/Evidence-Atlas.git --path skills --consent`. The same command with the earlier `plugins/evidence-atlas/skills` path worked in Gemini CLI 0.68.0; the root path has not been run. In 0.70.0 and 0.71.1, every install from a git URL failed with `Use of "GIT_CONFIG_SYSTEM" is not permitted`.
-- **Docs:** [Antigravity plugins](https://antigravity.google/docs/plugins), [Gemini CLI to Antigravity CLI](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/) and [Gemini CLI skills](https://geminicli.com/docs/cli/skills/).
-
 ## GitHub Copilot CLI
 
-- **Install:** `copilot plugin marketplace add sumitjadhav1703/Evidence-Atlas`, then `copilot plugin install evidence-atlas@evidence-atlas`. Copilot CLI reads the `.claude-plugin/marketplace.json` catalog and the Agent Plugins manifest `plugin.json` at the repository root. Without the plugin, `eatlas setup --yes` writes the skills to `~/.copilot/skills` when a `~/.copilot` folder exists or `copilot` is on `PATH`.
+- **Install:** `copilot plugin marketplace add sumitjadhav1703/Evidence-Atlas`, then `copilot plugin install evidence-atlas@evidence-atlas`. Copilot CLI reads the `.claude-plugin/marketplace.json` catalog and the Agent Plugins manifest `plugin.json` at the repository root. `copilot plugin install sumitjadhav1703/Evidence-Atlas` also works, but Copilot CLI 1.0.121 warns that direct installs are deprecated. Without the plugin, `eatlas setup --yes` writes the skills to `~/.copilot/skills` when a `~/.copilot` folder exists or `copilot` is on `PATH`. Copilot CLI also reads `~/.agents/skills`, and lists each skill once.
 - **Use:** include `/evidence-atlas` or `/eatlas-research` in your prompt. `copilot skill list` shows both.
 - **Update:** `copilot plugin marketplace update evidence-atlas`, then `copilot plugin update evidence-atlas`.
 - **Remove:** `copilot plugin uninstall evidence-atlas`, then `copilot plugin marketplace remove evidence-atlas`. For the setup copy, run `eatlas uninstall --yes`.
 - **Docs:** [Copilot CLI plugin reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-plugin-reference) and [Adding agent skills for Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills).
 
+## Gemini CLI
+
+Gemini CLI remains available on paid and enterprise plans; Google points other users to Antigravity CLI.
+
+- **Install:** `gemini extensions install https://github.com/sumitjadhav1703/Evidence-Atlas`. Gemini reads `gemini-extension.json` and the `skills/` folder at the repository root, and asks you to trust the source first. Gemini CLI 0.70.0 and 0.71.1 failed every install from a git URL with `Use of "GIT_CONFIG_SYSTEM" is not permitted`; if that happens, clone the repository and run `gemini extensions install ./Evidence-Atlas`. Without the extension, `eatlas setup --yes` writes the skills to `~/.gemini/skills` when a `~/.gemini` folder exists or `gemini` or `agy` is on `PATH`. Gemini also reads `~/.agents/skills`; when both folders have a skill, it reports a conflict and keeps the `~/.agents/skills` copy, so each skill is listed once.
+- **Use:** describe the task, or type `/evidence-atlas` or `/eatlas-research`. `gemini skills list` shows both.
+- **Update:** `gemini extensions update evidence-atlas`.
+- **Remove:** `gemini extensions uninstall evidence-atlas`. For the setup copy, run `eatlas uninstall --yes`.
+- **Docs:** [Extensions reference](https://geminicli.com/docs/extensions/reference/) and [Gemini CLI skills](https://geminicli.com/docs/cli/skills/).
+
+## Antigravity CLI
+
+Google is replacing Gemini CLI with Antigravity CLI (`agy`), and Gemini extensions become Antigravity plugins.
+
+- **Install:** `agy plugin install https://github.com/sumitjadhav1703/Evidence-Atlas`. Antigravity reads `.antigravity-plugin/plugin.json` at the repository root. A local clone works too: `agy plugin install ./Evidence-Atlas`. If the Claude Code plugin is already installed, `agy plugin import claude` copies it into Antigravity instead. Without the plugin, `eatlas setup --yes` writes the skills to `~/.gemini/skills`, which Antigravity CLI reads. The Antigravity app reads `~/.gemini/config/skills` instead, which setup does not write.
+- **Use:** describe the task, type `/evidence-atlas` or `/eatlas-research`, or pick one of the plugin's three starter prompts.
+- **Update:** run the same `agy plugin install` command again. It replaces the installed copy.
+- **Remove:** `agy plugin uninstall evidence-atlas`. For the setup copy, run `eatlas uninstall --yes`.
+- **Docs:** [Antigravity plugins](https://antigravity.google/docs/plugins), [Antigravity skills](https://antigravity.google/docs/skills/) and [Gemini CLI to Antigravity CLI](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/).
+
+## Goose
+
+- **Install:** `goose plugin install https://github.com/sumitjadhav1703/Evidence-Atlas.git`. Goose reads the Agent Plugins manifest `plugin.json` at the repository root, installs to `~/.agents/plugins/evidence-atlas`, and names the skills `evidence-atlas:evidence-atlas` and `evidence-atlas:eatlas-research`. Without the plugin, `eatlas setup --yes` writes the skills to `~/.agents/skills`, which Goose reads as global skills. Goose also reads `~/.claude/skills` and lists each skill once. With both the plugin and the setup copy, Goose lists each skill under both names.
+- **Use:** describe the task. `goose skills list` shows both skills.
+- **Update:** `goose plugin update evidence-atlas`.
+- **Remove:** Goose 1.61.1 has no command to remove a plugin, so delete `~/.agents/plugins/evidence-atlas`. For the setup copy, run `eatlas uninstall --yes`.
+- **Docs:** [Plugins](https://goose-docs.ai/docs/guides/context-engineering/plugins) and [Skills](https://goose-docs.ai/docs/guides/context-engineering/using-skills).
+
+## OpenClaw
+
+- **Install:** `openclaw plugins install evidence-atlas --marketplace sumitjadhav1703/Evidence-Atlas --force --accept-capabilities`. OpenClaw reads the Claude Code marketplace and loads the plugin as a bundle whose only capability is skills. `--force` is needed because the source is outside ClawHub review, and `--accept-capabilities` confirms the one capability, skills. `openclaw plugins install git:github.com/sumitjadhav1703/Evidence-Atlas` failed in 2026.12.3 with `extracted package missing package.json`. Without the plugin, `eatlas setup --yes` writes the skills to `~/.agents/skills`, which OpenClaw reads unless `OPENCLAW_STATE_DIR` points to a folder other than the default.
+- **Use:** describe the task. `openclaw skills list` shows both skills.
+- **Update:** `openclaw plugins update evidence-atlas`.
+- **Remove:** `openclaw plugins uninstall evidence-atlas`. For the setup copy, run `eatlas uninstall --yes`.
+- **Docs:** [Skills](https://docs.openclaw.ai/skills) and [Plugin bundles](https://docs.openclaw.ai/plugins/bundles).
+
+## Hermes Agent
+
+- **Install:** `eatlas setup --yes` writes the skills to `~/.hermes/skills` when a `~/.hermes` folder exists or `hermes` is on `PATH`. Hermes does not read `~/.agents/skills` unless you add it under `skills: external_dirs` in `~/.hermes/config.yaml`. There is no plugin: Hermes plugins are Python packages that run code. `hermes skills install sumitjadhav1703/Evidence-Atlas/skills/evidence-atlas` is documented, but it failed with `Could not download` in a disposable profile without GitHub credentials.
+- **Use:** describe the task. `hermes skills list` shows both skills.
+- **Update:** `uv tool upgrade evidence-atlas`, then `eatlas setup --yes`.
+- **Remove:** `eatlas uninstall --yes`.
+- **Docs:** [Skills](https://hermes-agent.nousresearch.com/docs/user-guide/features/skills) and [Plugins](https://hermes-agent.nousresearch.com/docs/user-guide/features/plugins).
+
+## Qwen Code
+
+- **Install:** `qwen extensions install https://github.com/sumitjadhav1703/Evidence-Atlas:evidence-atlas`. Qwen Code reads the repository's marketplace, installs the `evidence-atlas` extension and lists both skills. Without the extension, `eatlas setup --yes` writes the skills to `~/.agents/skills`, which Qwen Code reads. Qwen Code reads `allowedTools`, not the skills' `allowed-tools`, so the skills pre-approve no commands there.
+- **Use:** describe the task, or type `/skills`.
+- **Update:** `qwen extensions update evidence-atlas`.
+- **Remove:** `qwen extensions uninstall evidence-atlas`. For the setup copy, run `eatlas uninstall --yes`.
+- **Docs:** [Skills](https://qwenlm.github.io/qwen-code-docs/en/users/features/skills/) and [Extensions](https://qwenlm.github.io/qwen-code-docs/en/users/extension/introduction/).
+
+## Factory Droid
+
+- **Install:** `droid plugin marketplace add sumitjadhav1703/Evidence-Atlas`, then `droid plugin install evidence-atlas@Evidence-Atlas --scope user`. Droid names the marketplace after the repository, so the plugin ID ends in `@Evidence-Atlas`. It reads the `.claude-plugin` marketplace and plugin files. Without the plugin, `eatlas setup --yes` writes the skills to `~/.agents/skills`, which Droid reads as personal skills.
+- **Use:** run `/skills`, or describe the task.
+- **Update:** `droid plugin marketplace update Evidence-Atlas`, then `droid plugin update evidence-atlas@Evidence-Atlas --scope user`.
+- **Remove:** `droid plugin uninstall evidence-atlas@Evidence-Atlas --scope user`, then `droid plugin marketplace remove Evidence-Atlas`. For the setup copy, run `eatlas uninstall --yes`.
+- **Docs:** [Plugins](https://docs.factory.com/harness/plugins) and [Skills](https://docs.factory.com/cli/configuration/skills).
+
 ## OpenCode
 
-- **Install:** `eatlas setup --yes` writes the skills to `~/.config/opencode/skills` when a `~/.config/opencode` folder exists or `opencode` is on `PATH`. There is no plugin: OpenCode plugins are JavaScript or TypeScript packages that add tools, hooks and commands, and the docs describe no way to ship skills in one.
+- **Install:** `eatlas setup --yes` writes the skills to `~/.config/opencode/skills` when a `~/.config/opencode` folder exists or `opencode` is on `PATH`. OpenCode also reads `~/.claude/skills` and `~/.agents/skills`, and lists each skill once. There is no plugin: OpenCode plugins can add skills only through JavaScript or TypeScript code that runs inside OpenCode.
 - **Use:** mention `@evidence-atlas` or `@eatlas-research` in your prompt.
 - **Update:** `uv tool upgrade evidence-atlas`, then `eatlas setup --yes`.
 - **Remove:** `eatlas uninstall --yes`.
 - **Docs:** [Agent Skills](https://opencode.ai/docs/skills/) and [Plugins](https://opencode.ai/docs/plugins/).
 
+## Amp
+
+- **Install:** `eatlas setup --yes` writes the skills to `~/.agents/skills`, which Amp reads, and Amp lists each skill once. Amp also documents `amp skill add <repository>` for skills from a repository; it was not run. There is no plugin: Amp plugins add skills only through TypeScript or JavaScript code that calls `amp.registerSkill`.
+- **Use:** describe the task. `amp skills list` shows both skills.
+- **Update:** `uv tool upgrade evidence-atlas`, then `eatlas setup --yes`.
+- **Remove:** `eatlas uninstall --yes`.
+- **Docs:** [Skills](https://ampcode.com/docs/customize/skills) and [Plugins](https://ampcode.com/docs/customize/plugins).
+
+## Grok Build (formerly Cursor)
+
+Cursor is now Grok Build, and the Cursor documentation redirects to docs.grok.com.
+
+- **Install:** an admin adds the repository as a team marketplace (Dashboard, **Plugins & MCPs**, **New marketplace**, **Import from a repository**) with `https://github.com/sumitjadhav1703/Evidence-Atlas`, then users install `evidence-atlas` from it. Grok Build reads the catalog from `.cursor-plugin/marketplace.json` and the plugin from the root `plugin.json`. Without the plugin, `eatlas setup --yes` writes the skills to `~/.cursor/skills` when a `~/.cursor` folder exists or `cursor`, `cursor-agent` or `grok` is on `PATH`. The Agents Window reads `~/.cursor/skills` and `~/.agents/skills`, and the terminal app `grok` reads `~/.grok/skills` and `~/.agents/skills`.
+- **Use:** type `/` in Agent chat and pick `evidence-atlas` or `eatlas-research`.
+- **Update:** refresh the marketplace in the dashboard.
+- **Remove:** uninstall the plugin where you installed it. For the setup copy, run `eatlas uninstall --yes`.
+- **Docs:** [Plugins](https://docs.grok.com/build/agents-window/plugins) and [Skills](https://docs.grok.com/build/agents-window/skills).
+
 ## Kiro
 
-- **Install:** in Kiro IDE, open the Powers panel, choose **Add Custom Power**, then **Import power from a repository URL**, and enter `https://github.com/sumitjadhav1703/Evidence-Atlas`. Kiro reads the Agent Plugins manifest `plugin.json` at the repository root. In Kiro CLI 2.25 or later, clone the repository and run `/powers install ./Evidence-Atlas` in a session. Without the power, `eatlas setup --yes` writes the skills to `~/.kiro/skills`, which the IDE and CLI share, when a `~/.kiro` folder exists or `kiro` or `kiro-cli` is on `PATH`.
+- **Install:** in Kiro IDE, open the Powers panel, choose **Add Custom Power**, then **Import power from a repository URL**, and enter `https://github.com/sumitjadhav1703/Evidence-Atlas`. Kiro reads the Agent Plugins manifest `plugin.json` at the repository root. In Kiro CLI 2.25 or later, clone the repository and run `kiro-cli powers install ./Evidence-Atlas`, or `/powers install ./Evidence-Atlas` in a session. Without the power, `eatlas setup --yes` writes the skills to `~/.kiro/skills`, which the IDE and CLI share, when a `~/.kiro` folder exists or `kiro` or `kiro-cli` is on `PATH`. Kiro CLI 3.7.1 or later also reads `~/.agents/skills`, and the `~/.kiro/skills` copy wins.
 - **Use:** type `/` in chat and pick a skill, or describe the task.
 - **Update:** Powers panel, select the power, then **Check for updates** and **Install updates**.
 - **Remove:** in Kiro CLI, `/powers uninstall evidence-atlas`. In the IDE, remove the power from the Powers panel. For the setup copy, run `eatlas uninstall --yes`.
@@ -119,29 +192,37 @@ The Windsurf documentation at docs.windsurf.com now redirects to Devin Desktop, 
 - **Remove:** `devin plugins remove evidence-atlas`. For the setup copy, run `eatlas uninstall --yes`.
 - **Docs:** [Devin CLI plugins](https://docs.devin.ai/cli/extensibility/plugins/overview) and [Devin Local customizations](https://docs.devin.ai/desktop/cascade/skills).
 
-## Goose
+## Mistral Vibe
 
-- **Install:** `eatlas setup --yes` writes the skills to `~/.agents/skills`, which Goose reads as global skills. The plugin route is not supported yet: `goose plugin install` reads a plugin at the repository root, where Evidence Atlas now keeps it, but no Goose run has confirmed it.
-- **Use:** describe the task. `goose skills list` shows both skills.
-- **Update:** `uv tool upgrade evidence-atlas`, then `eatlas setup --yes`.
-- **Remove:** `eatlas uninstall --yes`.
-- **Docs:** [Plugins](https://goose-docs.ai/docs/guides/context-engineering/plugins) and [Skills](https://goose-docs.ai/docs/guides/context-engineering/using-skills).
-
-## Amp
-
-- **Install:** `eatlas setup --yes` writes the skills to `~/.agents/skills`, which Amp reads. There is no plugin: Amp plugins are TypeScript or JavaScript modules, `amp plugins add` installs a single file, and a single-file plugin can register only skills it downloads or generates at run time.
-- **Use:** ask Amp to list the skills in the thread, or describe the task.
-- **Update:** `uv tool upgrade evidence-atlas`, then `eatlas setup --yes`.
-- **Remove:** `eatlas uninstall --yes`.
-- **Docs:** [Skills](https://ampcode.com/docs/customize/skills) and [Plugins](https://ampcode.com/docs/customize/plugins).
+- **Install:** clone the repository to `~/.vibe/plugins/evidence-atlas`. Vibe loads Agent Plugins from that folder, and the root `plugin.json` uses the schema Vibe expects. Vibe has no install command. Without the plugin, `eatlas setup --yes` writes the skills to `~/.agents/skills`, which Vibe reads.
+- **Use:** describe the task, or type `/skills`.
+- **Update:** `git -C ~/.vibe/plugins/evidence-atlas pull`.
+- **Remove:** delete `~/.vibe/plugins/evidence-atlas`. For the setup copy, run `eatlas uninstall --yes`.
+- **Docs:** [Skills](https://docs.mistral.ai/vibe/code/cli/skills) and [Plugins](https://docs.mistral.ai/vibe/code/cli/plugins).
 
 ## Cline
 
-- **Install:** `eatlas setup --yes` writes the skills to `~/.cline/skills` when a `~/.cline` folder exists or `cline` is on `PATH`. There is no plugin: Cline plugins are TypeScript or JavaScript modules that add tools and hooks to the Cline CLI and SDK, and the VS Code and JetBrains extensions do not load them.
+- **Install:** `eatlas setup --yes` writes the skills to `~/.cline/skills` when a `~/.cline` folder exists or `cline` is on `PATH`. There is no plugin: Cline plugins are TypeScript or JavaScript modules that add tools and hooks to the Cline CLI and SDK, and the VS Code and JetBrains extensions do not load them. Cline 3.0.76's `cline skill list` runs `npx add-skill`, which downloads another package, so it was not used to check the install.
 - **Use:** type `/` in chat and pick a skill, or manage them in the Skills tab.
 - **Update:** `uv tool upgrade evidence-atlas`, then `eatlas setup --yes`.
 - **Remove:** `eatlas uninstall --yes`.
 - **Docs:** [Skills](https://docs.cline.bot/customization/skills) and [Plugins](https://docs.cline.bot/customization/plugins).
+
+## Letta Code
+
+- **Install:** `eatlas setup --yes` writes the skills to `~/.letta/skills` when a `~/.letta` folder exists or `letta` is on `PATH`. Letta Code does not document `~/.agents/skills`. There is no plugin.
+- **Use:** describe the task.
+- **Update:** `uv tool upgrade evidence-atlas`, then `eatlas setup --yes`.
+- **Remove:** `eatlas uninstall --yes`.
+- **Docs:** [Skills](https://docs.letta.com/letta-code/skills).
+
+## Qoder
+
+- **Install:** `eatlas setup --yes` writes the skills to `~/.qoder/skills` when a `~/.qoder` folder exists or `qodercli` is on `PATH`. Qoder does not document `~/.agents/skills`. There is no plugin.
+- **Use:** type `/skills`, or describe the task.
+- **Update:** `uv tool upgrade evidence-atlas`, then `eatlas setup --yes`.
+- **Remove:** `eatlas uninstall --yes`.
+- **Docs:** [Skills](https://docs.qoder.com/cli/Skills).
 
 ## Roo Code
 
@@ -149,14 +230,6 @@ The Windsurf documentation at docs.windsurf.com now redirects to Devin Desktop, 
 - **Update:** not available.
 - **Remove:** if you used `eatlas setup` for other agents, `eatlas uninstall` still removes those copies.
 - **Docs:** [Roo Code documentation](https://roocodeinc.github.io/Roo-Code/).
-
-## Factory Droid
-
-- **Install:** `droid plugin marketplace add sumitjadhav1703/Evidence-Atlas`, then `droid plugin install evidence-atlas@Evidence-Atlas --scope user`. Droid names the marketplace after the repository, so the plugin ID ends in `@Evidence-Atlas`. It reads the `.claude-plugin` marketplace and plugin files. Without the plugin, `eatlas setup --yes` writes the skills to `~/.agents/skills`, which Droid reads as personal skills.
-- **Use:** run `/skills`, or describe the task.
-- **Update:** `droid plugin marketplace update Evidence-Atlas`, then `droid plugin update evidence-atlas@Evidence-Atlas --scope user`.
-- **Remove:** `droid plugin uninstall evidence-atlas@Evidence-Atlas --scope user`, then `droid plugin marketplace remove Evidence-Atlas`. For the setup copy, run `eatlas uninstall --yes`.
-- **Docs:** [Plugins](https://docs.factory.com/harness/plugins) and [Skills](https://docs.factory.com/cli/configuration/skills).
 
 ## Remove everything
 

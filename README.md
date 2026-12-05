@@ -109,13 +109,13 @@ Agents with a plugin system can install the plugin instead. Every plugin wraps t
 
 | Agent | Plugin | Skill install |
 | --- | --- | --- |
-| Claude Code | Tested | Documented, untested |
-| Codex | Tested | Documented, untested |
-| Antigravity CLI | Tested | Documented, untested |
-| GitHub Copilot CLI | Documented, untested | Tested |
-| Goose | Not supported | Tested |
-| Cursor, Kiro, Windsurf, Factory Droid | Documented, untested | Documented, untested |
-| OpenCode, Amp, Cline | Not supported | Documented, untested |
+| Claude Code, Codex, Antigravity CLI, Qwen Code, Factory Droid | Tested | Documented, untested |
+| GitHub Copilot CLI, Gemini CLI, Goose, OpenClaw | Tested | Tested |
+| Hermes Agent, OpenCode, Amp | Not supported | Tested |
+| Grok Build, Kiro, Windsurf, Mistral Vibe | Documented, untested | Documented, untested |
+| Cline, Letta Code, Qoder | Not supported | Documented, untested |
+
+Augment Auggie, Crush, Junie, Kilo Code, Kimi Code, OpenHands, pi, Warp and Zed read `~/.agents/skills`, which setup always fills; none of them was run.
 
 "Tested" means the install ran in a disposable profile and the agent listed both skills; no model session was run. "Documented, untested" means the files are where the agent's documentation says it reads them. [docs/agents.md](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/agents.md) has the install, update and remove steps for every agent and the reason behind each "Not supported".
 
@@ -143,8 +143,7 @@ copilot plugin install evidence-atlas@evidence-atlas
 ### Antigravity CLI
 
 ```text
-git clone https://github.com/sumitjadhav1703/Evidence-Atlas.git
-agy plugin install ./Evidence-Atlas
+agy plugin install https://github.com/sumitjadhav1703/Evidence-Atlas
 ```
 
 ## What's inside
@@ -171,7 +170,7 @@ Report vulnerabilities privately as described in [SECURITY.md](https://github.co
 - **A found quote is not a true claim.** `eatlas check` confirms that the quoted words appear in the cited block. It does not check that the sentence around the quote reads the source correctly or keeps its context, or that the source itself is right.
 - **Paraphrases are not checked.** A bare anchor without a quote is checked only for existence, so a paraphrase still needs a person or an agent to read the cited block.
 - **The benchmarks are synthetic.** The numbers below come from generated pages and seeded reports measured on one macOS arm64 machine, not from real research.
-- **Most agent integrations are untested.** The [Works with](#works-with) table shows which installs were run.
+- **Some agent integrations are untested.** The [Works with](#works-with) table shows which installs were run.
 
 ## FAQ
 

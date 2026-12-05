@@ -101,7 +101,8 @@ def local_marketplace(tmp_path: Path) -> Path:
         "skills",
     ):
         shutil.copytree(ROOT / name, target / name)
-    shutil.copy2(ROOT / "plugin.json", target / "plugin.json")
+    for name in ("plugin.json", "gemini-extension.json"):
+        shutil.copy2(ROOT / name, target / name)
     return target
 
 
@@ -203,16 +204,141 @@ def setup_skills(host: Host) -> None:
     host.run(sys.executable, "-m", "evidence_atlas", "setup", "--yes", "--json")
 
 
-def test_goose_finds_both_skills_after_setup(tmp_path):
+def listed_once(names: list[str]) -> None:
+    """Setup writes ~/.claude/skills and ~/.agents/skills; each skill must show once."""
+    for skill in SKILLS:
+        assert names.count(skill) == 1, (skill, names)
+
+
+def first_words(text: str) -> list[str]:
+    return [line.split()[0] for line in text.splitlines() if line.strip()]
+
+
+def json_after(text: str, opener: str):
+    """Parse the JSON a CLI prints after any log lines."""
+    return json.loads(text[text.index(opener) :])
+
+
+def git_copy(tmp_path: Path) -> Path:
+    """The plugin files as a one-commit git repository, as a clone would have them."""
+    source = local_marketplace(tmp_path)
+    for args in (
+        ("init", "-q"),
+        ("add", "-A"),
+        ("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "plugin"),
+    ):
+        subprocess.run(["git", "-C", str(source), *args], check=True)
+    return source
+
+
+def test_goose_lists_each_skill_once_after_setup(tmp_path):
     goose = tool("goose")
     host = Host(tmp_path)
     setup_skills(host)
-    assert_both(host.run(goose, "skills", "list"))
+    listed_once(first_words(host.run(goose, "skills", "list", cwd=tmp_path)))
 
 
-def test_gemini_cli_finds_both_skills_after_setup(tmp_path):
+def test_goose_installs_the_root_plugin(tmp_path):
+    goose = tool("goose")
+    host = Host(tmp_path)
+    source = git_copy(tmp_path)
+    report = host.run(goose, "plugin", "install", source.as_uri(), cwd=tmp_path)
+    assert "open-plugins plugin 'evidence-atlas'" in report, report
+    names = first_words(host.run(goose, "skills", "list", cwd=tmp_path))
+    for skill in SKILLS:
+        assert names.count(f"evidence-atlas:{skill}") == 1, (skill, names)
+    assert host.skill_files() == set(SKILLS)
+
+
+def test_gemini_cli_lists_each_skill_once_after_setup(tmp_path):
     gemini = tool("gemini")
     host = Host(tmp_path)
     (host.home / ".gemini").mkdir()
     setup_skills(host)
-    assert_both(host.run(gemini, "skills", "list"))
+    listing = host.run(gemini, "skills", "list", cwd=tmp_path)
+    listed_once([w for w in first_words(listing) if w in SKILLS])
+
+
+def test_gemini_cli_installs_the_extension(tmp_path):
+    gemini = tool("gemini")
+    host = Host(tmp_path)
+    source = local_marketplace(tmp_path)
+    # Gemini asks to trust a local source folder before it reads the manifest.
+    host.run(gemini, "extensions", "install", str(source), "--consent", stdin="y\n")
+    assert_both(host.run(gemini, "extensions", "list", cwd=tmp_path))
+    assert host.skill_files() == set(SKILLS)
+    host.run(gemini, "extensions", "uninstall", "evidence-atlas", cwd=tmp_path)
+    assert host.skill_files() == set()
+
+
+def test_qwen_code_installs_the_extension(tmp_path):
+    qwen = tool("qwen")
+    host = Host(tmp_path)
+    source = local_marketplace(tmp_path)
+    host.run(qwen, "extensions", "install", f"{source}:evidence-atlas", "--consent")
+    listing = host.run(qwen, "extensions", "list", cwd=tmp_path)
+    assert "evidence-atlas" in listing
+    assert_both(listing.split("Skills:", 1)[1])
+
+
+def test_copilot_cli_lists_each_skill_once_after_setup(tmp_path):
+    copilot = tool("copilot")
+    host = Host(tmp_path)
+    host.env["COPILOT_AUTO_UPDATE"] = "false"
+    (host.home / ".copilot").mkdir()
+    setup_skills(host)
+    listing = host.run(copilot, "skill", "list", cwd=tmp_path)
+    personal = listing.split("Personal skills:", 1)[1].split("\n\n", 1)[0]
+    listed_once(first_words(personal))
+
+
+def test_opencode_lists_each_skill_once_after_setup(tmp_path):
+    opencode = tool("opencode")
+    host = Host(tmp_path)
+    (host.home / ".config" / "opencode").mkdir(parents=True)
+    setup_skills(host)
+    skills = json_after(host.run(opencode, "debug", "skill", cwd=tmp_path), "[")
+    listed_once([skill["name"] for skill in skills])
+
+
+def test_amp_lists_each_skill_once_after_setup(tmp_path):
+    amp = tool("amp")
+    host = Host(tmp_path)
+    setup_skills(host)
+    listing = json_after(host.run(amp, "skills", "list", "--json", cwd=tmp_path), "{")
+    listed_once([skill["name"] for skill in listing["skills"]])
+
+
+def test_openclaw_lists_each_skill_once_after_setup(tmp_path):
+    openclaw = tool("openclaw")
+    host = Host(tmp_path)
+    setup_skills(host)
+    listing = host.run(openclaw, "skills", "list", "--json", cwd=tmp_path)
+    skills = json_after(listing, "{")["skills"]
+    listed_once([skill["name"] for skill in skills])
+    assert all(s["eligible"] for s in skills if s["name"] in SKILLS)
+
+
+def test_openclaw_installs_the_plugin_bundle(tmp_path):
+    openclaw = tool("openclaw")
+    host = Host(tmp_path)
+    source = local_marketplace(tmp_path)
+    # A local path is outside ClawHub review, so OpenClaw asks for --force; the
+    # only capability it reports for this bundle is skills.
+    host.run(
+        openclaw, "plugins", "install", str(source), "--force", "--accept-capabilities"
+    )
+    report = host.run(openclaw, "plugins", "inspect", "evidence-atlas", cwd=tmp_path)
+    assert "Bundle capabilities: skills" in report, report
+    assert "Status: enabled" in report, report
+    assert host.skill_files() == set(SKILLS)
+
+
+def test_hermes_agent_lists_each_skill_once_after_setup(tmp_path):
+    hermes = tool("hermes")
+    host = Host(tmp_path)
+    (host.home / ".hermes").mkdir()
+    setup_skills(host)
+    listing = host.run(hermes, "skills", "list", cwd=tmp_path)
+    rows = [line.strip("│ ").split()[0] for line in listing.splitlines() if "│" in line]
+    listed_once(rows)

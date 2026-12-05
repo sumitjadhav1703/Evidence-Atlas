@@ -38,7 +38,15 @@ ANTIGRAVITY_KEYS = {
     "extensions",
 }
 # Components that run code or start servers. A wrapper ships none of them.
-ACTIVE_KEYS = {"hooks", "mcpServers", "commands", "agents", "lspServers"}
+# contextFileName would make a Gemini or Qwen extension load a context file every session.
+ACTIVE_KEYS = {
+    "hooks",
+    "mcpServers",
+    "commands",
+    "agents",
+    "lspServers",
+    "contextFileName",
+}
 ACTIVE_FILES = (
     "mcp.json",
     ".mcp.json",
@@ -72,6 +80,7 @@ MANIFESTS = {
     "claude": PLUGIN / ".claude-plugin" / "plugin.json",
     "codex": PLUGIN / ".codex-plugin" / "plugin.json",
     "antigravity": PLUGIN / ".antigravity-plugin" / "plugin.json",
+    "gemini": PLUGIN / "gemini-extension.json",
 }
 MARKETPLACES = {
     "claude": ROOT / ".claude-plugin" / "marketplace.json",

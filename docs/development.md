@@ -122,7 +122,7 @@ The prefix gives the milestone or audit wave that added the module.
 | Docs and repo | `test_release_doc.py` | `docs/dev/RELEASE.md` matches the workflow and handles tokens safely. |
 | Agents | `test_agent_plugins.py` | Plugin manifests wrap one copy of the skills and validate against `tests/fixtures/schemas`. |
 | Agents | `test_agent_hosts.py` | Opt-in: real agent CLIs find, install and remove both skills in a disposable profile. |
-| Setup and uninstall | `test_setup_agents.py` | Setup installs for Kiro and Cline only when the agent is detected. |
+| Setup and uninstall | `test_setup_agents.py` | Setup installs for Kiro, Cline, Hermes Agent, Letta Code and Qoder only when the agent is detected. |
 | Setup and uninstall | `test_uninstall.py` | `eatlas uninstall`: preview, owned-only removal, `--purge`, symlink and junction refusal. |
 | CLI | `test_cli_smoke.py` | The installed `eatlas` script reports the version and `python -m evidence_atlas` shows help. |
 

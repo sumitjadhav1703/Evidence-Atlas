@@ -1,4 +1,7 @@
-"""Setup installs both skills for Kiro and Cline, which read only their own folders."""
+"""Setup installs both skills for agents that read only their own folders.
+
+Kiro, Cline, Hermes Agent, Letta Code and Qoder do not read ~/.agents/skills.
+"""
 
 from __future__ import annotations
 
@@ -9,7 +12,13 @@ import pytest
 from test_m3_acceptance import cli, profile  # noqa: F401
 
 SKILLS = ("evidence-atlas", "eatlas-research")
-FOLDERS = {"kiro": Path(".kiro/skills"), "cline": Path(".cline/skills")}
+FOLDERS = {
+    "kiro": Path(".kiro/skills"),
+    "cline": Path(".cline/skills"),
+    "hermes": Path(".hermes/skills"),
+    "letta": Path(".letta/skills"),
+    "qoder": Path(".qoder/skills"),
+}
 
 
 @pytest.mark.parametrize("agent", sorted(FOLDERS))
@@ -32,7 +41,17 @@ def test_a_detected_agent_gets_both_skills_and_loses_them_on_uninstall(
 
 
 @pytest.mark.parametrize(
-    ("agent", "binary"), [("kiro", "kiro-cli"), ("cline", "cline")]
+    ("agent", "binary"),
+    [
+        ("kiro", "kiro-cli"),
+        ("cline", "cline"),
+        ("hermes", "hermes"),
+        ("letta", "letta"),
+        ("qoder", "qodercli"),
+        # Cursor's terminal app is now Grok Build; Antigravity CLI replaces Gemini CLI.
+        ("cursor", "grok"),
+        ("gemini", "agy"),
+    ],
 )
 def test_the_agent_cli_on_path_counts_as_detected(profile, agent, binary):  # noqa: F811
     _home, uv = profile

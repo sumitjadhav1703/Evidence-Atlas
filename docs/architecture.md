@@ -19,7 +19,7 @@ In scope here: the Python package `evidence_atlas`, the JSON schemas in `schemas
 | Verification | `check.py`, `anchors.py` | Report citation and quote checks. |
 | Profile management | `setup.py`, `doctor.py`, `uninstall.py`, `errors.py` | Install the bundled skills into agent folders, inspect and repair local state, remove what setup created. |
 | Schemas | `schemas/evidence.schema.json`, `schemas/manifest.schema.json`, `schemas/seeds.schema.json` | JSON Schemas for `evidence.json`, `MANIFEST.json` and the `--seeds` file. The wheel ships them as `evidence_atlas/schemas` (`[tool.hatch.build.targets.wheel.force-include]`). `tests/test_m2_collect.py` and `tests/test_m8_selfheal.py` validate packs against them. |
-| Skills and plugin | `skills/`, `plugin.json`, `.claude-plugin/`, `.codex-plugin/`, `.antigravity-plugin/` | The `evidence-atlas` and `eatlas-research` skills, two launcher scripts (`scripts/run.sh`, `scripts/run.ps1`) and four plugin manifests. The wheel ships the skills as `evidence_atlas/_bundled_skill`. |
+| Skills and plugin | `skills/`, `plugin.json`, `.claude-plugin/`, `.codex-plugin/`, `.antigravity-plugin/`, `gemini-extension.json` | The `evidence-atlas` and `eatlas-research` skills, two launcher scripts (`scripts/run.sh`, `scripts/run.ps1`) four plugin manifests and a Gemini extension manifest. The wheel ships the skills as `evidence_atlas/_bundled_skill`. |
 
 ### Architecture diagram
 

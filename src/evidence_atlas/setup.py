@@ -28,8 +28,13 @@ _SKILLS = (_APP, "eatlas-research")
 _AGENT_ROOTS = (
     ("claude", ("claude",), Path(".claude"), Path(".claude/skills")),
     ("codex", ("codex",), Path(".codex"), Path(".agents/skills")),
-    ("cursor", ("cursor", "cursor-agent"), Path(".cursor"), Path(".cursor/skills")),
-    ("gemini", ("gemini",), Path(".gemini"), Path(".gemini/skills")),
+    (
+        "cursor",
+        ("cursor", "cursor-agent", "grok"),
+        Path(".cursor"),
+        Path(".cursor/skills"),
+    ),
+    ("gemini", ("gemini", "agy"), Path(".gemini"), Path(".gemini/skills")),
     ("copilot", ("copilot",), Path(".copilot"), Path(".copilot/skills")),
     (
         "opencode",
@@ -39,6 +44,9 @@ _AGENT_ROOTS = (
     ),
     ("kiro", ("kiro", "kiro-cli"), Path(".kiro"), Path(".kiro/skills")),
     ("cline", ("cline",), Path(".cline"), Path(".cline/skills")),
+    ("hermes", ("hermes",), Path(".hermes"), Path(".hermes/skills")),
+    ("letta", ("letta",), Path(".letta"), Path(".letta/skills")),
+    ("qoder", ("qodercli",), Path(".qoder"), Path(".qoder/skills")),
 )
 _DEFAULT_AGENTS = {"claude", "codex"}
 _CONFIG = {"schema_version": 1}
