@@ -82,6 +82,8 @@ Every agent CLI that was not already on this Mac went into a temporary folder. E
 | `cline skill list` | Not used: in Cline 3.0.76 it runs `npx add-skill list`, which downloads and runs another package. Cline stays untested |
 | `goose plugin` subcommands | `install`, `update` and `import-server` only; the docs tell users to delete `~/.agents/plugins/evidence-atlas` to remove it |
 | `openclaw plugins uninstall evidence-atlas --force`, `qwen extensions uninstall evidence-atlas` | Both removed the plugin |
+| After the push, `gemini extensions install https://github.com/sumitjadhav1703/Evidence-Atlas --ref feat/agent-compat --consent` | PASS: installed `evidence-atlas (0.1.0)` from git; `extensions list` showed both skills |
+| After the push, `qwen extensions install https://github.com/sumitjadhav1703/Evidence-Atlas:evidence-atlas --ref feat/agent-compat --consent` | PASS: installed at commit `c15ac75`; `extensions list` showed both skills. Without `:evidence-atlas` it stops at an interactive plugin picker |
 | `amp` run from a folder inside the real home | It found project skills in parent folders of the working directory. The host checks run from a temporary folder |
 
 ## Docs changes
@@ -117,6 +119,6 @@ CI results are on the pull request.
 ## Not tested here
 
 - **Not run:** Grok Build, Kiro, Devin Desktop, Mistral Vibe, Letta Code, Qoder and the nine agents in the short table. Grok Build, Kiro and Devin install only through `curl | bash` scripts with no published checksum. Letta lists skills only for an agent ID, which needs an account. Mistral Vibe and Qoder list skills only inside a session.
-- **Not run against GitHub:** the Gemini CLI and Qwen Code installs from a GitHub URL. `main` has no `gemini-extension.json` until this branch merges.
+- **GitHub `main`:** the Gemini CLI and Qwen Code installs from a GitHub URL ran only against this branch (see Other results). `main` has no `gemini-extension.json` until this branch merges.
 - **Skill discovery from setup:** not checked for Claude Code, Codex, Antigravity, Qwen Code and Factory Droid, which list skills only in a session.
 - **Platforms:** Windows and Linux.
