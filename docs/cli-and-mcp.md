@@ -329,12 +329,15 @@ Skills go to the agents that are detected (their config folder exists or one of 
 | --- | --- | --- | --- |
 | claude | `~/.claude` | `claude` | `~/.claude/skills` |
 | codex | `~/.codex` | `codex` | `~/.agents/skills` |
-| cursor | `~/.cursor` | `cursor`, `cursor-agent` | `~/.cursor/skills` |
-| gemini | `~/.gemini` | `gemini` | `~/.gemini/skills` |
+| cursor | `~/.cursor` | `cursor`, `cursor-agent`, `grok` | `~/.cursor/skills` |
+| gemini | `~/.gemini` | `gemini`, `agy` | `~/.gemini/skills` |
 | copilot | `~/.copilot` | `copilot` | `~/.copilot/skills` |
 | opencode | `~/.config/opencode` | `opencode` | `~/.config/opencode/skills` |
 | kiro | `~/.kiro` | `kiro`, `kiro-cli` | `~/.kiro/skills` |
 | cline | `~/.cline` | `cline` | `~/.cline/skills` |
+| hermes | `~/.hermes` | `hermes` | `~/.hermes/skills` |
+| letta | `~/.letta` | `letta` | `~/.letta/skills` |
+| qoder | `~/.qoder` | `qodercli` | `~/.qoder/skills` |
 
 The two skills are `evidence-atlas` and `eatlas-research`. On POSIX, skill files are written with mode 0600, except the launchers in a skill's `scripts` folder, which get 0700 so `scripts/run.sh` stays runnable; `doctor --fix` restores a launcher with the same mode. A real setup (not `--dry-run`) runs under the install lock, writes files before the ownership manifest, rolls back on any failure, and then runs an offline self-check: it captures the bundled `_demo.txt` and checks a one-line report against it in a scratch folder under the cache.
 
