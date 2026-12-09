@@ -46,6 +46,7 @@
 | [release-v0.1.0-prep.md](release-v0.1.0-prep.md) | Release audit A1 to A7 with evidence, the TestPyPI trusted-publishing rehearsal, the VHS-recorded README demo, the README rewrite and absolute-link checks. | Branched from `c8ed765` | Historical |
 | [readme-team-update.md](readme-team-update.md) | PyPI badges and README polish after two README pushes to `main` (PR #46). | Rebuilt on `adf9224`, 2026-12-05 | Historical |
 | [agent-compat.md](agent-compat.md) | Agent statuses re-checked with host checks in disposable profiles, new agents (OpenClaw, Hermes Agent, Qwen Code and others) and the Gemini extension manifest. | Branched from `adf9224`, 2026-12-05 | Historical |
+| [filelock-lock-bump.md](filelock-lock-bump.md) | `filelock` 4.2.10 to 4.3.1 in `uv.lock` for 30 Dependabot alerts; it is only in the `audit` group, not in the wheel. | Branched from `ad5e6b1`, 2026-12-09 | Historical |
 
 PR numbers for the wave notes come from the merge commits on `main` (`git log --oneline`). Progress across the audit is summarized in [docs/todo.md](../todo.md).
 
