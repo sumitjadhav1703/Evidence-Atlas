@@ -165,4 +165,4 @@ uv run --locked python tools/record_demos.py
 
 ## Parallel work
 
-[the contributor rules](dev/contributor-rules.md#workflow) allows at most three active subagents with disjoint file ownership. A separate `git worktree` per branch keeps their checkouts apart. [docs/todo.md](todo.md) lists which remaining audit tasks own which files and which can run together. Each worktree has its own `.venv`, so run `uv sync --locked` in each.
+[the contributor rules](dev/contributor-rules.md#workflow) allows at most three active subagents with disjoint file ownership. A separate `git worktree` per branch keeps their checkouts apart. [docs/plan.md](plan.md) gives the order of work and which tasks wait for others. Each worktree has its own `.venv`, so run `uv sync --locked` in each.

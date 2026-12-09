@@ -122,7 +122,7 @@ A contributed change hides instructions or a download-and-run command in a skill
 
 ## Known gaps
 
-These are open in [docs/todo.md](todo.md#follow-ups-raised-in-review):
+These are open in [docs/plan.md](plan.md#open-follow-ups):
 
 - HTML hiding that capture does not detect: compound, descendant, tag and attribute `<style>` selectors, `height:0;overflow:hidden`, CSS escapes, `<col>` with `visibility:collapse`, `@media` and `@supports` rules, and invalid later values on `color`, `clip` and `transform`.
 - Skill scanner patterns accepted for now: `eval` followed only by literal words, `eval` with backtick substitution in prose, and `| nice sh`, `| stdbuf sh` and `| busybox sh`.
