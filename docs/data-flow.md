@@ -253,7 +253,7 @@ Tests: `tests/test_mcp_server.py`, for example `test_stdout_carries_only_json_rp
 
 ## Planned (not implemented)
 
-These changes affect the pipelines above and are tracked in [docs/roadmap.md](roadmap.md#planned-waves-68), including the [MCP future items](roadmap.md#local-mcp-server). None exists in the code on `main`.
+These changes affect the pipelines above and are tracked in [docs/plan.md](plan.md), including the [MCP server items](plan.md#mcp-server). None exists in the code on `main`.
 
 - **Wave 6:** asynchronous MCP runs with `eatlas_job_status`, progress and cancellation, and collections beyond today's presets. Today a collection runs to completion inside one `tools/call`.
 - **Wave 7:** registering `eatlas mcp` with agent hosts from `eatlas setup`.

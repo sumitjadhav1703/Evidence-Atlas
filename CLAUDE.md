@@ -35,6 +35,6 @@ The repository root is the plugin, as in `obra/superpowers`: the canonical skill
 ## Docs and tracking
 
 - [docs/README.md](docs/README.md) is the handbook index. A PR that changes behavior, a CLI or MCP contract, or the architecture updates the affected handbook page in the same PR. Never describe unmerged work as current.
-- [docs/todo.md](docs/todo.md) tracks audit remediation and open follow-ups. [docs/evidence/audit-ledger.md](docs/evidence/audit-ledger.md) has the detail for each finding. Each PR adds a note under [docs/evidence/](docs/evidence/README.md) and a row in its index. Evidence notes are historical, so never rewrite them.
-- [docs/roadmap.md](docs/roadmap.md) holds the planned waves 6–8 work.
+- [docs/plan.md](docs/plan.md) is the only to-do list: the critical maintainability phase, the planned features and every open follow-up. Tick items there in the PR that lands them. [docs/todo.md](docs/todo.md) is the record of the finished audit. [docs/evidence/audit-ledger.md](docs/evidence/audit-ledger.md) has the detail for each finding. Each PR adds a note under [docs/evidence/](docs/evidence/README.md) and a row in its index. Evidence notes are historical, so never rewrite them.
+- [docs/roadmap.md](docs/roadmap.md) describes where v0.1 stands.
 - The `.kiro/` folder holds a local, gitignored copy of the original spec.

@@ -21,7 +21,7 @@ This is the index of the project's documentation. The [README](../README.md) is 
 5. The doc for the area you are changing, for example [docs/cli-and-mcp.md](cli-and-mcp.md), [docs/storage-and-schemas.md](storage-and-schemas.md) or [docs/security-model.md](security-model.md).
 6. [docs/verification.md](verification.md), then record results under [docs/evidence/](evidence/README.md).
 
-Check [docs/todo.md](todo.md) before starting audit work, to see which tasks own which files.
+Check [docs/plan.md](plan.md) before starting work: it is the only to-do list and gives the order of work.
 
 **Maintainers releasing**
 
@@ -51,8 +51,9 @@ Check [docs/todo.md](todo.md) before starting audit work, to see which tasks own
 | [docs/adr/0002-deterministic-anchors-and-verification.md](adr/0002-deterministic-anchors-and-verification.md) | ADR: deterministic anchors and citation verification. | Contributors |
 | [docs/adr/0003-stdlib-mcp-server.md](adr/0003-stdlib-mcp-server.md) | ADR: standard-library MCP server (accepted, implemented in task 4.2a). | Contributors |
 | [docs/adr/0004-zero-active-plugin-hooks.md](adr/0004-zero-active-plugin-hooks.md) | ADR: plugins define no active hooks. | Contributors, plugin reviewers |
-| [docs/roadmap.md](roadmap.md) | Work after the audit: MCP follow-ups, more agents, and the Waves 6–8 to-do list. | Everyone |
-| [docs/todo.md](todo.md) | Audit remediation record (Waves 1–5 complete), open follow-ups, documentation rule. | Contributors, maintainers |
+| [docs/plan.md](plan.md) | The only to-do list: the maintainability phase, Beast mode and the other planned features, the security review gate, and every open follow-up and owner decision. | Everyone |
+| [docs/roadmap.md](roadmap.md) | Where v0.1 stands: agents, plugin layout and the local MCP server. | Everyone |
+| [docs/todo.md](todo.md) | Audit remediation record (Waves 1–5 complete) and the documentation rule. | Contributors, maintainers |
 | [docs/dev/RELEASE.md](dev/RELEASE.md) | The owner's release guide. | Owner |
 | [docs/dev/bugfix-workflow.md](dev/bugfix-workflow.md) | Tracker and resumable workflow for fixing the December 2026 bug-hunt findings. | Maintainers, agents fixing bugs |
 | [docs/dev/TODO.md](dev/TODO.md) | Detailed notes for the pre-audit product follow-ups (Dependabot re-export, plugin icon). | Maintainers |
@@ -72,7 +73,7 @@ The skill files are bundled into the wheel byte for byte and checked by `tools/s
 
 - Docs describe the code on `main`. Ground each statement in the code and name the file and function it comes from.
 - Update the affected docs in the same pull request as any change to behavior, CLI or MCP contracts, or architecture. [docs/todo.md](todo.md#documentation-rule-applies-to-every-task-pr) lists which doc covers what.
-- Never describe Wave 6–8 work or unmerged work as current. Put it in [docs/roadmap.md](roadmap.md), or label it "Planned".
+- Never describe Wave 6–8 work or unmerged work as current. Put it in [docs/plan.md](plan.md), or label it "Planned".
 - Evidence records under [docs/evidence/](evidence/README.md) are historical. Do not rewrite them to match later code; add a new note instead.
 - Do not copy policy from docs/dev/contributor-rules.md, CONTRIBUTING.md or SECURITY.md into other pages. Link to it.
 - Docs must pass `tests/test_docs_links.py` (every relative link and heading anchor resolves), `tests/test_repo_docs.py`, `uv run --locked ruff check .`, the full pytest suite and `python3 tools/skill_scan.py --format text`.

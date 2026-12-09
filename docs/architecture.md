@@ -242,7 +242,7 @@ Captured text and metadata are data, never instructions.
 
 ## Planned (not implemented)
 
-These items are tracked in [docs/roadmap.md](roadmap.md#planned-waves-68) and [docs/todo.md](todo.md#follow-ups-from-wave-4). None of them exists in the code on `main`.
+These items are tracked in [docs/plan.md](plan.md), which also plans the module layering in [Phase A](plan.md#phase-a-critical-a-codebase-that-stays-easy-to-maintain). None of them exists in the code on `main`.
 
 - Asynchronous MCP runs (`eatlas_job_status`) and registration of `eatlas mcp` by `eatlas setup` (Waves 6 and 7). `eatlas mcp` itself is described in the module table, [data-flow.md](data-flow.md#5-eatlas-mcp) and [ADR 0003](adr/0003-stdlib-mcp-server.md).
 - A streaming, sharded pack with an `index.sqlite` anchor index, which would lift the 40-source and depth-2 limits (Wave 6.2).

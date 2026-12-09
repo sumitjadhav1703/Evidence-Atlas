@@ -727,7 +727,7 @@ Hosts start one server process per session. Remove the entry (for Claude Code, `
 
 ## Planned (not implemented)
 
-Nothing in this section exists on `main`. It is tracked in [docs/roadmap.md](roadmap.md#planned-waves-68) and [docs/todo.md](todo.md#follow-ups-from-wave-4).
+Nothing in this section exists on `main`. It is tracked in [docs/plan.md](plan.md).
 
 - `eatlas_job_status` and asynchronous runs: a collection runs to completion inside one `tools/call`, which blocks other requests until it ends. Progress notifications and cancellation are not implemented (Wave 6).
 - Collections larger than today's presets (more than 40 URLs, depth above 2, sharding, `confirm_scale`) (Wave 6).

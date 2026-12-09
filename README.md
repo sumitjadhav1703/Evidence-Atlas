@@ -226,7 +226,7 @@ The [uninstall reference](https://github.com/sumitjadhav1703/Evidence-Atlas/blob
 - [CLI and MCP reference](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/cli-and-mcp.md).
 - [Security model](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/security-model.md) and [architecture](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/architecture.md).
 - [Development](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/development.md): running from a checkout, local wheels, the test suite and re-recording the demo.
-- [Documentation index](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/README.md) and [roadmap](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/roadmap.md).
+- [Documentation index](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/README.md) and [plan](https://github.com/sumitjadhav1703/Evidence-Atlas/blob/main/docs/plan.md).
 
 ## Contributing
 
