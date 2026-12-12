@@ -66,9 +66,9 @@ eatlas = "evidence_atlas.cli:main"
 dev = [
     "hatchling==1.33.0",
     "jsonschema==4.26.0",
-    "pytest==9.0.3",
-    "pyyaml==6.0.3",
-    "ruff==0.17.4",
+    "pytest==9.2.0",
+    "pyyaml==6.0.4",
+    "ruff==0.17.6",
 ]
 # CI and local release checks only. Never part of the wheel or the release export.
 audit = ["pip-audit==2.10.1"]
